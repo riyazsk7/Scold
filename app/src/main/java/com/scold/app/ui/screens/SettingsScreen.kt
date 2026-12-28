@@ -2,6 +2,16 @@ package com.scold.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,20 +35,43 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +84,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,19 +93,109 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scold.app.BuildConfig
 import com.scold.app.data.model.CloudSyncConfig
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private enum class SettingsSection(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val keywords: String
+) {
+    Appearance(
+        "Appearance",
+        "Theme, accent, dynamic colors, font & density",
+        Icons.Rounded.Palette,
+        Color(0xFF8B5CF6),
+        "dark light system theme accent dynamic color background amoled font size density language grid badge"
+    ),
+    Player(
+        "Video Player",
+        "Player engine, hardware accel, speed & gestures",
+        Icons.Rounded.PlayCircle,
+        Color(0xFF38BDF8),
+        "default player quality auto hardware acceleration speed aspect ratio seek step double tap orientation next episode resume"
+    ),
+    Streaming(
+        "Streaming & Network",
+        "Wi-Fi/mobile quality, buffer, DoH & retries",
+        Icons.Rounded.Wifi,
+        Color(0xFF10B981),
+        "streaming wifi mobile data saver buffer low latency timeout retry dns cloudflare google user agent"
+    ),
+    Downloads(
+        "Downloads",
+        "Location, quality, Wi-Fi guard & storage",
+        Icons.Rounded.Download,
+        Color(0xFFF59E0B),
+        "download location quality wifi only notification auto manage storage clear"
+    ),
+    Home(
+        "Home Screen",
+        "Categories, continue watching, favorites & sort",
+        Icons.Rounded.Home,
+        Color(0xFFEC4899),
+        "home screen categories continue watching recently watched favorites sort default section"
+    ),
+    SubtitlesAudio(
+        "Subtitles & Audio",
+        "Languages, sync offset & caption style",
+        Icons.Rounded.Subtitles,
+        Color(0xFF06B6D4),
+        "subtitle audio language auto sync offset font color opacity outline track"
+    ),
+    Privacy(
+        "Privacy",
+        "History, cache, temp files & data controls",
+        Icons.Rounded.Security,
+        Color(0xFFFB7185),
+        "privacy search history watch history cache temp files analytics diagnostics"
+    ),
+    Notifications(
+        "Notifications",
+        "Downloads, new content, playback & updates",
+        Icons.Rounded.Notifications,
+        Color(0xFFFBBF24),
+        "notifications alerts download playback update new content system"
+    ),
+    StoragePerformance(
+        "Storage & Performance",
+        "120Hz mode, cache size, battery & cleanup",
+        Icons.Rounded.Speed,
+        Color(0xFF34D399),
+        "storage cache size 120hz refresh rate fps performance battery optimization background activity"
+    ),
+    App(
+        "App & Extensions",
+        "Updates, licenses, policies, repos & reset",
+        Icons.Rounded.Info,
+        Color(0xFF94A3B8),
+        "app version update licenses terms privacy policy about scold reset default extensions repo mirror"
+    )
+}
+
+private data class ConfirmAction(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val onConfirm: () -> Unit
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,19 +213,85 @@ fun SettingsScreen(
     onClearAllDownloads: () -> Unit,
     onClearSearchHistory: () -> Unit,
     onClearWatchHistory: () -> Unit,
-    onClearCache: () -> Unit
+    onClearCache: () -> Unit,
+    onClearTempFiles: () -> Unit,
+    onResetSettings: () -> Unit,
+    onRefreshStorageStats: () -> Unit
 ) {
     val context = LocalContext.current
+    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
     var showAuthDialog by remember { mutableStateOf(false) }
     var showCloudConfigDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showErrorLogDialog by remember { mutableStateOf(false) }
+    var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingConfirm by remember { mutableStateOf<ConfirmAction?>(null) }
 
-    var dirUrl by remember(state.settings.repoDirectoryUrl) {
-        mutableStateOf(state.settings.repoDirectoryUrl)
+    LaunchedEffect(activeSection) {
+        if (activeSection == SettingsSection.StoragePerformance ||
+            activeSection == SettingsSection.Downloads ||
+            activeSection == SettingsSection.Privacy
+        ) {
+            onRefreshStorageStats()
+        }
     }
-    var userAgent by remember(state.settings.customUserAgent) {
-        mutableStateOf(state.settings.customUserAgent)
+
+    // Back button inside a Settings category returns to the Settings hub first
+    BackHandler(enabled = activeSection != null) {
+        activeSection = null
+    }
+
+    // Confirmation dialog for all destructive actions
+    pendingConfirm?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingConfirm = null },
+            containerColor = ScoldColors.SurfaceElevated,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(action.title, color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(action.message, style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        action.onConfirm()
+                        pendingConfirm = null
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ScoldColors.Danger,
+                        contentColor = Color.White
+                    )
+                ) { Text(action.confirmLabel, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirm = null }) {
+                    Text("Cancel", color = ScoldColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    infoDialog?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { infoDialog = null },
+            containerColor = ScoldColors.SurfaceElevated,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(title, color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(body, style = MaterialTheme.typography.bodyMedium, lineHeight = 20.sp)
+            },
+            confirmButton = {
+                Button(
+                    onClick = { infoDialog = null },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ScoldColors.TextPrimary,
+                        contentColor = ScoldColors.Background
+                    )
+                ) { Text("Close", fontWeight = FontWeight.Bold) }
+            }
+        )
     }
 
     if (showAuthDialog) {
@@ -148,7 +338,8 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showErrorLogDialog = false },
             containerColor = ScoldColors.SurfaceElevated,
-            title = { Text("Diagnostics & Errors", color = Color.White) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Diagnostics & Errors", color = ScoldColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (pluginErrors.isEmpty() && repoErrors.isEmpty()) {
@@ -164,511 +355,1286 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showErrorLogDialog = false }) { Text("Close", color = Color.White) }
+                TextButton(onClick = { showErrorLogDialog = false }) { Text("Close", color = ScoldColors.TextPrimary) }
             }
         )
     }
 
-    LazyColumn(
+    AnimatedContent(
+        targetState = activeSection,
+        transitionSpec = {
+            if (targetState != null) {
+                (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(180)) { -it / 5 } + fadeOut(tween(150)))
+            } else {
+                (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(180)) { it / 5 } + fadeOut(tween(150)))
+            }
+        },
+        label = "settings_nav",
         modifier = Modifier
             .fillMaxSize()
             .background(ScoldColors.Background)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-        }
+    ) { section ->
+        if (section == null) {
+            // --- Main Settings Hub ---
+            val filteredSections = remember(searchQuery) {
+                val q = searchQuery.trim().lowercase()
+                if (q.isEmpty()) SettingsSection.entries
+                else SettingsSection.entries.filter {
+                    it.title.lowercase().contains(q) ||
+                        it.subtitle.lowercase().contains(q) ||
+                        it.keywords.contains(q)
+                }
+            }
 
-        // 1. Account & Sync
-        item {
-            SettingsCard(title = "Account & Sync") {
-                val account = state.activeAccount
-                if (account == null) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 118.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "header") {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Rounded.AccountCircle,
-                            contentDescription = null,
-                            tint = ScoldColors.TextMuted,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
+                        Column {
+                            Text("Settings", style = MaterialTheme.typography.headlineMedium)
                             Text(
-                                if (state.settings.cloudSyncConfig.isConfigured)
-                                    "Cloud Sync ready (Firebase Auth + Firestore)"
-                                else
-                                    "Sync history, My List & settings per email profile",
+                                "Scold v${BuildConfig.VERSION_NAME} • ${state.activeProviders.size} active sources",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = { showAuthDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Email Login / Create Account", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            if (account.isCloudBacked) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                            contentDescription = null,
-                            tint = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.CrimsonBright,
-                            modifier = Modifier.size(42.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
-                            Text(account.email, style = MaterialTheme.typography.bodySmall)
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.CrimsonSoft,
+                            border = BorderStroke(0.7.dp, ScoldColors.Crimson.copy(alpha = 0.5f))
+                        ) {
                             Text(
-                                buildString {
-                                    append(if (account.isCloudBacked) "Cloud Sync" else "Local Profile")
-                                    if (account.lastSyncedAt > 0L) {
-                                        val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
-                                        append(" • Synced ${fmt.format(Date(account.lastSyncedAt))}")
-                                    }
-                                },
+                                text = if (state.settings.highRefreshRate120Hz) "120Hz" else "60Hz",
+                                color = ScoldColors.CrimsonBright,
                                 fontSize = 11.sp,
-                                color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onSyncNow,
-                            enabled = !state.isSyncing,
-                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (state.isSyncing) {
-                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("Sync Now", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ScoldColors.Border),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                        ) {
-                            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Sign Out")
-                        }
-                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                ToggleRow(
-                    title = "Auto-sync changes",
-                    subtitle = "Automatically sync history, My List & settings when updated",
-                    checked = state.settings.autoSyncOnChange,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } }
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showCloudConfigDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoldColors.Border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp), tint = ScoldColors.TextPrimary)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (state.settings.cloudSyncConfig.isConfigured) "Cloud Linked" else "Firebase Sync",
-                            fontSize = 11.sp,
-                            color = Color.White
+
+                item(key = "search") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search settings…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted)
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ScoldColors.SurfaceElevated,
+                            unfocusedContainerColor = ScoldColors.Surface,
+                            focusedBorderColor = ScoldColors.Crimson,
+                            unfocusedBorderColor = ScoldColors.Border,
+                            focusedTextColor = ScoldColors.TextPrimary,
+                            unfocusedTextColor = ScoldColors.TextPrimary,
+                            cursorColor = ScoldColors.Crimson
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Account & Sync Card
+                if (searchQuery.isBlank()) {
+                    item(key = "account_card") {
+                        AccountSyncCard(
+                            state = state,
+                            onShowAuth = { showAuthDialog = true },
+                            onShowCloudConfig = { showCloudConfigDialog = true },
+                            onSyncNow = onSyncNow,
+                            onSignOut = onSignOut,
+                            onExport = {
+                                val json = onExportBackupJson()
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_TEXT, json)
+                                    putExtra(Intent.EXTRA_SUBJECT, "Scold Backup JSON")
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(send, "Export Scold Backup")) }
+                            },
+                            onImport = { showImportDialog = true },
+                            onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } }
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val json = onExportBackupJson()
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/json"
-                                putExtra(Intent.EXTRA_TEXT, json)
-                                putExtra(Intent.EXTRA_SUBJECT, "Scold Backup JSON")
-                            }
-                            context.startActivity(Intent.createChooser(send, "Export Scold Backup"))
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoldColors.Border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Export", fontSize = 11.sp, color = Color.White)
-                    }
-                    OutlinedButton(
-                        onClick = { showImportDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoldColors.Border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Import", fontSize = 11.sp, color = Color.White)
-                    }
                 }
-            }
-        }
 
-        // 2. Playback
-        item {
-            SettingsCard(title = "Playback") {
-                ChipSelector(
-                    label = "Preferred Quality",
-                    options = listOf("Auto", "4K", "1080p", "720p", "480p"),
-                    selected = state.settings.preferredQuality,
-                    onSelect = { q -> onUpdateSettings { it.copy(preferredQuality = q) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                ChipSelector(
-                    label = "Seek Step",
-                    options = listOf("5s", "10s", "15s", "30s"),
-                    selected = "${state.settings.seekStepSeconds}s",
-                    onSelect = { s ->
-                        val v = s.removeSuffix("s").toIntOrNull() ?: 10
-                        onUpdateSettings { it.copy(seekStepSeconds = v) }
-                    }
-                )
-                Spacer(Modifier.height(8.dp))
-                ChipSelector(
-                    label = "Default Speed",
-                    options = listOf("0.75x", "1.0x", "1.25x", "1.5x", "2.0x"),
-                    selected = "${state.settings.defaultPlaybackSpeed}x",
-                    onSelect = { sp ->
-                        val v = sp.removeSuffix("x").toFloatOrNull() ?: 1.0f
-                        onUpdateSettings { it.copy(defaultPlaybackSpeed = v) }
-                    }
-                )
-                Spacer(Modifier.height(8.dp))
-                ChipSelector(
-                    label = "Default Aspect Ratio",
-                    options = listOf("Fit", "Zoom", "Fill"),
-                    selected = state.settings.defaultAspectMode,
-                    onSelect = { m -> onUpdateSettings { it.copy(defaultAspectMode = m) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                ToggleRow(
-                    title = "Auto-play next episode",
-                    subtitle = "Automatically play next episode when current ends",
-                    checked = state.settings.autoPlayNext,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoPlayNext = v) } }
-                )
-                ToggleRow(
-                    title = "Auto-try next server on error",
-                    subtitle = "Automatically fall back to backup servers when a stream fails",
-                    checked = state.settings.autoTryNextServer,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoTryNextServer = v) } }
-                )
-                ToggleRow(
-                    title = "Resume playback",
-                    subtitle = "Start movies & episodes from your last saved timestamp",
-                    checked = state.settings.resumePlayback,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(resumePlayback = v) } }
-                )
-                ToggleRow(
-                    title = "Double-tap to seek",
-                    subtitle = "Use double-tap gestures on left/right sides of player",
-                    checked = state.settings.doubleTapToSeek,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(doubleTapToSeek = v) } }
-                )
-            }
-        }
-
-        // 3. Subtitles
-        item {
-            SettingsCard(title = "Subtitles") {
-                Text("Font Size: ${state.settings.subtitleSizeSp.toInt()}sp", style = MaterialTheme.typography.titleMedium)
-                Slider(
-                    value = state.settings.subtitleSizeSp,
-                    onValueChange = { v -> onUpdateSettings { it.copy(subtitleSizeSp = v) } },
-                    valueRange = 12f..32f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = ScoldColors.Crimson,
-                        activeTrackColor = ScoldColors.Crimson,
-                        inactiveTrackColor = ScoldColors.SurfaceBright
-                    )
-                )
-                ChipSelector(
-                    label = "Text Color",
-                    options = listOf("White", "Yellow", "Cyan"),
-                    selected = state.settings.subtitleTextColor,
-                    onSelect = { c -> onUpdateSettings { it.copy(subtitleTextColor = c) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Background Opacity: ${(state.settings.subtitleBgOpacity * 100).toInt()}%",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Slider(
-                    value = state.settings.subtitleBgOpacity,
-                    onValueChange = { v -> onUpdateSettings { it.copy(subtitleBgOpacity = v) } },
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = ScoldColors.Crimson,
-                        activeTrackColor = ScoldColors.Crimson,
-                        inactiveTrackColor = ScoldColors.SurfaceBright
-                    )
-                )
-                ToggleRow(
-                    title = "Edge outline",
-                    subtitle = "Add dark border around subtitle text for legibility",
-                    checked = state.settings.subtitleEdgeOutline,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(subtitleEdgeOutline = v) } }
-                )
-            }
-        }
-
-        // 4. Downloads
-        item {
-            SettingsCard(title = "Downloads") {
-                ToggleRow(
-                    title = "Download on Wi-Fi only",
-                    subtitle = "Prevent mobile data usage for offline downloads",
-                    checked = state.settings.wifiOnlyDownloads,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(wifiOnlyDownloads = v) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                ChipSelector(
-                    label = "Default Download Quality",
-                    options = listOf("4K", "1080p", "720p", "480p"),
-                    selected = state.settings.defaultDownloadQuality,
-                    onSelect = { q -> onUpdateSettings { it.copy(defaultDownloadQuality = q) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Offline storage used: ${formatBytes(state.downloadStorageBytes)} (${state.downloads.size} items)",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onClearAllDownloads,
-                    border = BorderStroke(1.dp, ScoldColors.Danger.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Delete All Downloads", color = ScoldColors.Danger, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        // 5. Extensions & Repositories
-        item {
-            SettingsCard(title = "Extensions & Repositories") {
-                ToggleRow(
-                    title = "Auto-load extensions on launch",
-                    subtitle = "Load enabled .cs3 plugins automatically when Scold starts",
-                    checked = state.settings.autoLoadPluginsOnStart,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoLoadPluginsOnStart = v) } }
-                )
-                ToggleRow(
-                    title = "Auto-check repo updates",
-                    subtitle = "Refresh extension repositories quietly on startup",
-                    checked = state.settings.autoCheckRepoUpdates,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoCheckRepoUpdates = v) } }
-                )
-                ToggleRow(
-                    title = "jsDelivr mirror fallback",
-                    subtitle = "Fallback to cdn.jsdelivr.net when raw.githubusercontent.com fails",
-                    checked = state.settings.useMirrorFallback,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(useMirrorFallback = v) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Repository Directory URL", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = dirUrl,
-                    onValueChange = { dirUrl = it },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ScoldColors.Crimson,
-                        unfocusedBorderColor = ScoldColors.Border,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onUpdateSettings { it.copy(repoDirectoryUrl = dirUrl.trim()) } },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson),
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("Save URL", fontWeight = FontWeight.Bold) }
-                    Button(
-                        onClick = {
-                            dirUrl = ScoldSettings.DEFAULT_REPO_DIRECTORY_URL
-                            onUpdateSettings { it.copy(repoDirectoryUrl = ScoldSettings.DEFAULT_REPO_DIRECTORY_URL) }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.SurfaceBright),
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("Reset") }
-                    Button(
-                        onClick = onReloadAllPlugins,
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.SurfaceBright),
-                        shape = RoundedCornerShape(10.dp)
+                item(key = "categories_group") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = ScoldColors.Surface,
+                        border = BorderStroke(0.7.dp, ScoldColors.Border),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
-
-        // 6. Appearance
-        item {
-            SettingsCard(title = "Appearance") {
-                Text("Accent Color", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScoldColors.accentOptions.forEach { (name, color) ->
-                        val selected = state.settings.accentTheme == name
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
-                                    shape = CircleShape
-                                )
-                                .clickable { onUpdateSettings { it.copy(accentTheme = name) } },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Column {
+                            filteredSections.forEachIndexed { idx, item ->
+                                val liveTag = when (item) {
+                                    SettingsSection.Appearance -> "${state.settings.themeMode} • ${state.settings.accentTheme}"
+                                    SettingsSection.Player -> state.settings.defaultPlayer
+                                    SettingsSection.Streaming -> state.settings.bufferingProfile
+                                    SettingsSection.Downloads -> state.settings.downloadQuality
+                                    SettingsSection.Home -> state.settings.homeContentSort
+                                    SettingsSection.SubtitlesAudio -> state.settings.preferredSubtitleLanguage
+                                    SettingsSection.StoragePerformance -> formatBytes(state.cacheSizeBytes)
+                                    SettingsSection.App -> "v${BuildConfig.VERSION_NAME}"
+                                    else -> null
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { activeSection = item }
+                                        .padding(horizontal = 15.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(13.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(item.tint.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            item.icon,
+                                            contentDescription = null,
+                                            tint = item.tint,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            item.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (liveTag != null) {
+                                        Text(
+                                            liveTag,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ScoldColors.TextSecondary
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = ScoldColors.TextMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                if (idx < filteredSections.lastIndex) {
+                                    HorizontalDivider(
+                                        color = ScoldColors.Border.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(start = 68.dp, end = 16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                ChipSelector(
-                    label = "Poster Grid Columns",
-                    options = listOf("2", "3", "4"),
-                    selected = state.settings.posterGridColumns.toString(),
-                    onSelect = { cols -> onUpdateSettings { it.copy(posterGridColumns = cols.toIntOrNull() ?: 3) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                ToggleRow(
-                    title = "Show provider badges",
-                    subtitle = "Display extension name tags on poster cards",
-                    checked = state.settings.showProviderBadges,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(showProviderBadges = v) } }
-                )
-                ToggleRow(
-                    title = "Show rating badges",
-                    subtitle = "Display star ratings on poster cards",
-                    checked = state.settings.showRatingBadges,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(showRatingBadges = v) } }
-                )
+            }
+        } else {
+            // --- Dedicated Settings Sub-Screen ---
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = { activeSection = null },
+                        size = 38.dp,
+                        iconSize = 20.dp,
+                        tint = ScoldColors.TextPrimary,
+                        containerColor = ScoldColors.SurfaceElevated
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(section.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 21.sp))
+                        Text(section.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    when (section) {
+                        SettingsSection.Appearance -> item {
+                            AppearanceSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Player -> item {
+                            VideoPlayerSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Streaming -> item {
+                            StreamingSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Downloads -> item {
+                            DownloadsSectionContent(
+                                state = state,
+                                onUpdateSettings = onUpdateSettings,
+                                onClearDownloads = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear all downloads?",
+                                        "This permanently deletes all downloaded movies and episodes (${formatBytes(state.downloadStorageBytes)}) from this device.",
+                                        "Delete All",
+                                        onClearAllDownloads
+                                    )
+                                }
+                            )
+                        }
+                        SettingsSection.Home -> item {
+                            HomeScreenSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.SubtitlesAudio -> item {
+                            SubtitlesAudioSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Privacy -> item {
+                            PrivacySectionContent(
+                                state = state,
+                                onUpdateSettings = onUpdateSettings,
+                                onClearSearch = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear search history?",
+                                        "All saved recent search queries will be removed.",
+                                        "Clear",
+                                        onClearSearchHistory
+                                    )
+                                },
+                                onClearHistory = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear watch history?",
+                                        "Your Continue Watching list and saved resume timestamps will be cleared.",
+                                        "Clear",
+                                        onClearWatchHistory
+                                    )
+                                },
+                                onClearCache = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear image & network cache?",
+                                        "Frees ${formatBytes(state.cacheSizeBytes)} of cached posters and network data.",
+                                        "Clear Cache",
+                                        onClearCache
+                                    )
+                                },
+                                onClearTemp = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear temporary files?",
+                                        "Deletes leftover temporary cache files without affecting installed extensions or downloads.",
+                                        "Clean Up",
+                                        onClearTempFiles
+                                    )
+                                }
+                            )
+                        }
+                        SettingsSection.Notifications -> item {
+                            NotificationsSectionContent(
+                                settings = state.settings,
+                                onUpdateSettings = onUpdateSettings,
+                                onOpenSystemNotifications = {
+                                    runCatching {
+                                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            )
+                        }
+                        SettingsSection.StoragePerformance -> item {
+                            StoragePerformanceSectionContent(
+                                state = state,
+                                onUpdateSettings = onUpdateSettings,
+                                onClearCache = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Clear cache?",
+                                        "Frees ${formatBytes(state.cacheSizeBytes)} of cached images and temporary files.",
+                                        "Clear",
+                                        onClearCache
+                                    )
+                                },
+                                onClearTemp = onClearTempFiles,
+                                onOpenBatterySettings = {
+                                    runCatching {
+                                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                    data = Uri.fromParts("package", context.packageName, null)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        SettingsSection.App -> item {
+                            AppAndExtensionsSectionContent(
+                                state = state,
+                                onUpdateSettings = onUpdateSettings,
+                                onReloadAllPlugins = onReloadAllPlugins,
+                                onShowErrorLogs = { showErrorLogDialog = true },
+                                onCheckUpdates = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/riyazsk7/Scold/releases"))
+                                        )
+                                    }
+                                },
+                                onShowLicenses = {
+                                    infoDialog = "Open-Source Licenses" to
+                                        "Scold is built with amazing open-source software:\n\n" +
+                                        "• Jetpack Compose & Material 3 (Apache 2.0)\n" +
+                                        "• AndroidX Media3 ExoPlayer (Apache 2.0)\n" +
+                                        "• OkHttp & DNS-over-HTTPS (Apache 2.0)\n" +
+                                        "• Coil Image Loader (Apache 2.0)\n" +
+                                        "• Gson (Apache 2.0)\n" +
+                                        "• CloudStream 3 API Library (GPL-3.0)\n" +
+                                        "• NiceHttp (Apache 2.0)"
+                                },
+                                onShowTerms = {
+                                    infoDialog = "Terms & Conditions" to
+                                        "Scold is a media player and extension host. It does not bundle, host, or distribute any media content.\n\n" +
+                                        "Users are solely responsible for the third-party repositories and extensions they choose to add and for complying with local laws in their region."
+                                },
+                                onShowPrivacyPolicy = {
+                                    infoDialog = "Privacy Policy" to
+                                        "Scold collects ZERO telemetry, analytics, or advertising identifiers.\n\n" +
+                                        "All watch history, watchlist items, downloads, and settings are stored locally on your device unless you explicitly configure your own Firebase Cloud Sync project."
+                                },
+                                onShowAbout = {
+                                    infoDialog = "About Scold" to
+                                        "Scold v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\n\n" +
+                                        "A fast, 120Hz obsidian-glass Android streaming app built for CloudStream 3 repositories and .cs3 extensions.\n\n" +
+                                        "Source: github.com/riyazsk7/Scold"
+                                },
+                                onResetSettings = {
+                                    pendingConfirm = ConfirmAction(
+                                        "Reset all settings?",
+                                        "Restores all preferences (theme, player, streaming, home, subtitles, notifications) to factory defaults. Your repos, downloads, and saved list will NOT be deleted.",
+                                        "Reset",
+                                        onResetSettings
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- 1. Appearance ---
+@Composable
+private fun AppearanceSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Theme & Palette") {
+            ChipSelector("Theme Mode", listOf("Dark", "Light", "System"), s.themeMode) { m ->
+                onUpdate { it.copy(themeMode = m) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Background Style", ScoldColors.backgroundOptions, s.backgroundStyle) { b ->
+                onUpdate { it.copy(backgroundStyle = b) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                "Dynamic colors (Material You)",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Match app accents to your Android wallpaper"
+                else "Requires Android 12 or newer",
+                s.dynamicColors
+            ) { v -> onUpdate { it.copy(dynamicColors = v) } }
+            Spacer(Modifier.height(10.dp))
+            Text("Accent Color", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ScoldColors.accentOptions.forEach { (name, color) ->
+                    val selected = !s.dynamicColors && s.accentTheme == name
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
+                            .clickable { onUpdate { it.copy(accentTheme = name, dynamicColors = false) } },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
         }
 
-        // 7. Network & Privacy
-        item {
-            SettingsCard(title = "Network & Privacy") {
-                ChipSelector(
-                    label = "DNS-over-HTTPS (DoH)",
-                    options = listOf("Cloudflare", "Google", "System"),
-                    selected = state.settings.dnsProvider,
-                    onSelect = { d -> onUpdateSettings { it.copy(dnsProvider = d) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                ChipSelector(
-                    label = "Request Timeout",
-                    options = listOf("10s", "20s", "30s", "45s"),
-                    selected = "${state.settings.requestTimeoutSeconds}s",
-                    onSelect = { t ->
-                        onUpdateSettings { it.copy(requestTimeoutSeconds = t.removeSuffix("s").toIntOrNull() ?: 20) }
-                    }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Custom User-Agent", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = userAgent,
-                    onValueChange = { userAgent = it },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ScoldColors.Crimson,
-                        unfocusedBorderColor = ScoldColors.Border,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onUpdateSettings { it.copy(customUserAgent = userAgent.trim()) } },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.SurfaceBright),
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("Apply UA") }
-                    OutlinedButton(onClick = onClearSearchHistory, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, ScoldColors.Border)) {
-                        Text("Clear Searches", fontSize = 11.sp, color = Color.White)
-                    }
-                    OutlinedButton(onClick = onClearWatchHistory, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, ScoldColors.Border)) {
-                        Text("Clear History", fontSize = 11.sp, color = Color.White)
-                    }
+        SettingsCard("Typography & Layout") {
+            val fontLabel = when {
+                s.fontScale <= 0.92f -> "Compact"
+                s.fontScale >= 1.18f -> "XL"
+                s.fontScale >= 1.08f -> "Large"
+                else -> "Normal"
+            }
+            ChipSelector("Font Size", listOf("Compact", "Normal", "Large", "XL"), fontLabel) { f ->
+                val v = when (f) {
+                    "Compact" -> 0.9f
+                    "Large" -> 1.1f
+                    "XL" -> 1.2f
+                    else -> 1.0f
                 }
-                Spacer(Modifier.height(8.dp))
+                onUpdate { it.copy(fontScale = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("UI Density", listOf("Compact", "Comfortable", "Spacious"), s.uiDensity) { d ->
+                onUpdate { it.copy(uiDensity = d) }
+            }
+            Spacer(Modifier.height(10.dp))
+            DropdownSettingRow(
+                "App Language",
+                listOf("System", "English", "Hindi", "Spanish", "French", "Japanese"),
+                s.appLanguage
+            ) { l -> onUpdate { it.copy(appLanguage = l) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Poster Grid Columns", listOf("2", "3", "4"), s.posterGridColumns.toString()) { c ->
+                onUpdate { it.copy(posterGridColumns = c.toIntOrNull() ?: 3) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow("Show provider badges", "Display extension tags on posters", s.showProviderBadges) { v ->
+                onUpdate { it.copy(showProviderBadges = v) }
+            }
+            ToggleRow("Show rating badges", "Display star scores on posters", s.showRatingBadges) { v ->
+                onUpdate { it.copy(showRatingBadges = v) }
+            }
+        }
+    }
+}
+
+// --- 2. Video Player ---
+@Composable
+private fun VideoPlayerSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Engine & Quality") {
+            DropdownSettingRow("Default Video Player", listOf("Built-in", "External"), s.defaultPlayer) { v ->
+                onUpdate { it.copy(defaultPlayer = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Preferred Quality", listOf("Auto", "4K", "1080p", "720p", "480p"), s.preferredQuality) { q ->
+                onUpdate { it.copy(preferredQuality = q) }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Auto quality selection", "Pick best available source automatically", s.autoQualitySelection) { v ->
+                onUpdate { it.copy(autoQualitySelection = v) }
+            }
+            ToggleRow("Hardware acceleration", "Use GPU/MediaCodec decoding with fallback", s.hardwareAcceleration) { v ->
+                onUpdate { it.copy(hardwareAcceleration = v) }
+            }
+            ToggleRow("Auto-try next server on error", "Skip broken servers automatically", s.autoTryNextServer) { v ->
+                onUpdate { it.copy(autoTryNextServer = v) }
+            }
+        }
+
+        SettingsCard("Playback Behavior") {
+            ChipSelector("Default Speed", listOf("0.75x", "1.0x", "1.25x", "1.5x", "2.0x"), "${s.defaultPlaybackSpeed}x") { sp ->
+                onUpdate { it.copy(defaultPlaybackSpeed = sp.removeSuffix("x").toFloatOrNull() ?: 1.0f) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Seek Step", listOf("5s", "10s", "15s", "30s"), "${s.seekStepSeconds}s") { st ->
+                onUpdate { it.copy(seekStepSeconds = st.removeSuffix("s").toIntOrNull() ?: 10) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Default Aspect Ratio", listOf("Fit", "Zoom", "Fill"), s.defaultAspectMode) { m ->
+                onUpdate { it.copy(defaultAspectMode = m) }
+            }
+            Spacer(Modifier.height(8.dp))
+            DropdownSettingRow("Fullscreen Orientation", listOf("Auto Sensor", "Landscape", "Reverse"), s.fullscreenOrientation) { o ->
+                onUpdate { it.copy(fullscreenOrientation = o) }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Auto-play next episode", "Advance automatically when episode finishes", s.autoPlayNext) { v ->
+                onUpdate { it.copy(autoPlayNext = v) }
+            }
+            ToggleRow("Remember playback position", "Resume from last saved timestamp", s.resumePlayback) { v ->
+                onUpdate { it.copy(resumePlayback = v) }
+            }
+            ToggleRow("Double-tap to seek", "Tap left/right halves to jump", s.doubleTapToSeek) { v ->
+                onUpdate { it.copy(doubleTapToSeek = v) }
+            }
+        }
+    }
+}
+
+// --- 3. Streaming & Network ---
+@Composable
+private fun StreamingSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    var userAgent by remember(s.customUserAgent) { mutableStateOf(s.customUserAgent) }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Streaming Quality") {
+            DropdownSettingRow("Wi-Fi Streaming Quality", listOf("Auto", "4K", "1080p", "720p", "480p"), s.wifiQuality) { q ->
+                onUpdate { it.copy(wifiQuality = q) }
+            }
+            Spacer(Modifier.height(8.dp))
+            DropdownSettingRow("Mobile Data Quality", listOf("Auto", "1080p", "720p", "480p"), s.mobileDataQuality) { q ->
+                onUpdate { it.copy(mobileDataQuality = q) }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Data-saving mode", "Caps streams to 720p (480p on cellular)", s.dataSaverMode) { v ->
+                onUpdate { it.copy(dataSaverMode = v) }
+            }
+            ToggleRow("Auto-adjust streaming quality", "Adaptive ABR switching on slow links", s.autoAdjustQuality) { v ->
+                onUpdate { it.copy(autoAdjustQuality = v) }
+            }
+        }
+
+        SettingsCard("Buffering & Network") {
+            ChipSelector("Buffering Profile", listOf("Low Latency", "Balanced", "Smooth"), s.bufferingProfile) { b ->
+                onUpdate { it.copy(bufferingProfile = b) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("DNS-over-HTTPS (DoH)", listOf("Cloudflare", "Google", "System"), s.dnsProvider) { d ->
+                onUpdate { it.copy(dnsProvider = d) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Network Timeout", listOf("10s", "20s", "30s", "45s"), "${s.requestTimeoutSeconds}s") { t ->
+                onUpdate { it.copy(requestTimeoutSeconds = t.removeSuffix("s").toIntOrNull() ?: 20) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Connection Retries", listOf("0", "1", "2", "3"), s.connectionRetries.toString()) { r ->
+                onUpdate { it.copy(connectionRetries = r.toIntOrNull() ?: 2) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Custom User-Agent", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = userAgent,
+                onValueChange = { userAgent = it },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ScoldColors.Crimson,
+                    unfocusedBorderColor = ScoldColors.Border,
+                    focusedTextColor = ScoldColors.TextPrimary,
+                    unfocusedTextColor = ScoldColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { onUpdate { it.copy(customUserAgent = userAgent.trim()) } },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
+            ) { Text("Apply User-Agent", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+        }
+    }
+}
+
+// --- 4. Downloads ---
+@Composable
+private fun DownloadsSectionContent(
+    state: ScoldUiState,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onClearDownloads: () -> Unit
+) {
+    val s = state.settings
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Download Preferences") {
+            ChipSelector("Download Quality", listOf("4K", "1080p", "720p", "480p"), s.downloadQuality) { q ->
+                onUpdateSettings { it.copy(downloadQuality = q, defaultDownloadQuality = q) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow("Wi-Fi-only downloads", "Prevent mobile data usage", s.wifiOnlyDownloads) { v ->
+                onUpdateSettings { it.copy(wifiOnlyDownloads = v) }
+            }
+            ToggleRow("Download notifications", "Notify on completion or errors", s.downloadNotifications) { v ->
+                onUpdateSettings { it.copy(downloadNotifications = v) }
+            }
+            ToggleRow("Auto-manage downloads", "Clean up completed items after watching", s.autoManageDownloads) { v ->
+                onUpdateSettings { it.copy(autoManageDownloads = v) }
+            }
+        }
+
+        SettingsCard("Storage Location & Usage") {
+            Text("Internal App Storage", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Android/data/com.scold.app/files/scold_downloads",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            StorageBar(
+                label = "Downloads used: ${formatBytes(state.downloadStorageBytes)} (${state.downloads.size} items)",
+                detail = "Free: ${formatBytes(state.availableStorageBytes)}",
+                fraction = if (state.totalStorageBytes > 0L) {
+                    (state.downloadStorageBytes.toFloat() / state.totalStorageBytes.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onClearDownloads,
+                border = BorderStroke(1.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Clear All Downloaded Files", color = ScoldColors.Danger, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+// --- 5. Home Screen ---
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeScreenSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Sections & Visibility") {
+            ToggleRow("Continue Watching row", "Show in-progress titles on Home", s.showContinueWatching) { v ->
+                onUpdate { it.copy(showContinueWatching = v) }
+            }
+            ToggleRow("Recently Watched row", "Display recent playback history", s.showRecentlyWatched) { v ->
+                onUpdate { it.copy(showRecentlyWatched = v) }
+            }
+            ToggleRow("Favorites row on Home", "Pin your saved list to the Home screen", s.showFavoritesOnHome) { v ->
+                onUpdate { it.copy(showFavoritesOnHome = v) }
+            }
+        }
+
+        SettingsCard("Categories & Sorting") {
+            Text("Visible Category Pills", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Movies", "Series", "Anime", "Live").forEach { cat ->
+                    val enabled = cat in s.visibleCategories
+                    FilterChip(
+                        selected = enabled,
+                        onClick = {
+                            onUpdate {
+                                val next = if (enabled) {
+                                    (it.visibleCategories - cat).ifEmpty { listOf("Movies") }
+                                } else {
+                                    (it.visibleCategories + cat).distinct()
+                                }
+                                it.copy(visibleCategories = next)
+                            }
+                        },
+                        label = { Text(cat, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ScoldColors.TextPrimary,
+                            selectedLabelColor = ScoldColors.Background,
+                            containerColor = ScoldColors.SurfaceElevated,
+                            labelColor = ScoldColors.TextSecondary
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            DropdownSettingRow("Content Sorting", listOf("Default", "Rating", "Title", "Year"), s.homeContentSort) { sort ->
+                onUpdate { it.copy(homeContentSort = sort) }
+            }
+            Spacer(Modifier.height(8.dp))
+            DropdownSettingRow("Default Home Section", listOf("All", "Movies", "Series", "Anime", "Live"), s.defaultHomeSection) { sec ->
+                onUpdate { it.copy(defaultHomeSection = sec) }
+            }
+        }
+    }
+}
+
+// --- 6. Subtitles & Audio ---
+@Composable
+private fun SubtitlesAudioSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    val langs = listOf("English", "Hindi", "Japanese", "Spanish", "French", "Korean", "Tamil", "Telugu")
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Languages & Tracks") {
+            ToggleRow("Automatic subtitles", "Load preferred language subtitle automatically", s.autoSubtitles) { v ->
+                onUpdate { it.copy(autoSubtitles = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            DropdownSettingRow("Preferred Subtitle Language", langs, s.preferredSubtitleLanguage) { l ->
+                onUpdate { it.copy(preferredSubtitleLanguage = l) }
+            }
+            Spacer(Modifier.height(8.dp))
+            DropdownSettingRow("Preferred Audio Language", langs, s.preferredAudioLanguage) { l ->
+                onUpdate { it.copy(preferredAudioLanguage = l) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tip: Audio track & caption switching is also available live inside the video player.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        SettingsCard("Subtitle Appearance & Sync") {
+            Text("Subtitle Sync Offset: ${String.format(Locale.US, "%+.1fs", s.subtitleSyncOffsetMs / 1000f)}", style = MaterialTheme.typography.titleMedium)
+            Slider(
+                value = s.subtitleSyncOffsetMs / 1000f,
+                onValueChange = { v -> onUpdate { it.copy(subtitleSyncOffsetMs = (v * 1000f).toLong()) } },
+                valueRange = -5f..5f,
+                colors = SliderDefaults.colors(
+                    thumbColor = ScoldColors.TextPrimary,
+                    activeTrackColor = ScoldColors.Crimson,
+                    inactiveTrackColor = ScoldColors.SurfaceBright
+                )
+            )
+            Text("Font Size: ${s.subtitleSizeSp.toInt()}sp", style = MaterialTheme.typography.titleMedium)
+            Slider(
+                value = s.subtitleSizeSp,
+                onValueChange = { v -> onUpdate { it.copy(subtitleSizeSp = v) } },
+                valueRange = 12f..32f,
+                colors = SliderDefaults.colors(
+                    thumbColor = ScoldColors.TextPrimary,
+                    activeTrackColor = ScoldColors.Crimson,
+                    inactiveTrackColor = ScoldColors.SurfaceBright
+                )
+            )
+            ChipSelector("Text Color", listOf("White", "Yellow", "Cyan", "Green"), s.subtitleTextColor) { c ->
+                onUpdate { it.copy(subtitleTextColor = c) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Background Opacity: ${(s.subtitleBgOpacity * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+            Slider(
+                value = s.subtitleBgOpacity,
+                onValueChange = { v -> onUpdate { it.copy(subtitleBgOpacity = v) } },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = ScoldColors.TextPrimary,
+                    activeTrackColor = ScoldColors.Crimson,
+                    inactiveTrackColor = ScoldColors.SurfaceBright
+                )
+            )
+            ToggleRow("Edge outline", "Add dark outline around subtitle text", s.subtitleEdgeOutline) { v ->
+                onUpdate { it.copy(subtitleEdgeOutline = v) }
+            }
+        }
+    }
+}
+
+// --- 7. Privacy ---
+@Composable
+private fun PrivacySectionContent(
+    state: ScoldUiState,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onClearSearch: () -> Unit,
+    onClearHistory: () -> Unit,
+    onClearCache: () -> Unit,
+    onClearTemp: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Privacy Controls") {
+            ToggleRow("Strict privacy mode", "Prefer DNS-over-HTTPS and minimize cached headers", state.settings.privacyStrictMode) { v ->
+                onUpdateSettings { it.copy(privacyStrictMode = v) }
+            }
+            ToggleRow("Local crash diagnostics", "Keep extension errors locally for debugging", state.settings.crashDiagnosticsLocal) { v ->
+                onUpdateSettings { it.copy(crashDiagnosticsLocal = v) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Analytics: Scold has NO third-party analytics, trackers, or ads built in.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.Success
+            )
+        }
+
+        SettingsCard("Clear Data") {
+            ActionButtonRow("Clear Search History", "${state.recentSearches.size} recent searches", onClearSearch)
+            ActionButtonRow("Clear Watch History", "${state.continueWatching.size} history entries", onClearHistory)
+            ActionButtonRow("Clear Image & Network Cache", formatBytes(state.cacheSizeBytes), onClearCache)
+            ActionButtonRow("Clear Temporary Files", "Safe cleanup (keeps extensions)", onClearTemp)
+        }
+    }
+}
+
+// --- 8. Notifications ---
+@Composable
+private fun NotificationsSectionContent(
+    settings: ScoldSettings,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onOpenSystemNotifications: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Notification Preferences") {
+            ToggleRow("Enable notifications", "Master switch for Scold alerts", settings.notificationsEnabled) { v ->
+                onUpdateSettings { it.copy(notificationsEnabled = v) }
+            }
+            ToggleRow("New content alerts", "Notify when favorite sources update", settings.notifyNewContent) { v ->
+                onUpdateSettings { it.copy(notifyNewContent = v) }
+            }
+            ToggleRow("Download notifications", "Progress & completion alerts", settings.notifyDownloads) { v ->
+                onUpdateSettings { it.copy(notifyDownloads = v) }
+            }
+            ToggleRow("Playback notifications", "Media control & resume alerts", settings.notifyPlayback) { v ->
+                onUpdateSettings { it.copy(notifyPlayback = v) }
+            }
+            ToggleRow("Update notifications", "Alert when a new Scold APK is released", settings.notifyUpdates) { v ->
+                onUpdateSettings { it.copy(notifyUpdates = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onOpenSystemNotifications,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, ScoldColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Open Android Notification Settings", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+// --- 9. Storage & Performance ---
+@Composable
+private fun StoragePerformanceSectionContent(
+    state: ScoldUiState,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onClearCache: () -> Unit,
+    onClearTemp: () -> Unit,
+    onOpenBatterySettings: () -> Unit
+) {
+    val s = state.settings
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Display & Smoothness") {
+            ToggleRow(
+                "120Hz High Refresh Rate",
+                "Requests your display's highest refresh rate (90/120Hz) for ultra-smooth scrolling",
+                s.highRefreshRate120Hz
+            ) { v -> onUpdateSettings { it.copy(highRefreshRate120Hz = v) } }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Performance Mode", listOf("Battery", "Balanced", "High 120fps"), s.performanceMode) { p ->
+                onUpdateSettings {
+                    it.copy(
+                        performanceMode = p,
+                        highRefreshRate120Hz = p != "Battery"
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Background activity", "Allow background repo checks and sync", s.backgroundActivityEnabled) { v ->
+                onUpdateSettings { it.copy(backgroundActivityEnabled = v) }
+            }
+        }
+
+        SettingsCard("Storage Usage") {
+            val usedBytes = state.cacheSizeBytes + state.downloadStorageBytes
+            StorageBar(
+                label = "Cache: ${formatBytes(state.cacheSizeBytes)} • Downloads: ${formatBytes(state.downloadStorageBytes)}",
+                detail = "Available: ${formatBytes(state.availableStorageBytes)} / ${formatBytes(state.totalStorageBytes)}",
+                fraction = if (state.totalStorageBytes > 0L) {
+                    (usedBytes.toFloat() / state.totalStorageBytes.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onClearCache,
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.SurfaceBright),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Clear Cache", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = onClearTemp,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Clean Temp", color = ScoldColors.TextPrimary, fontSize = 12.sp) }
+            }
+        }
+
+        SettingsCard("Battery Optimization") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = ScoldColors.Success, modifier = Modifier.size(22.dp))
+                Text(
+                    "Exempting Scold from aggressive battery optimization prevents interrupted offline downloads.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenBatterySettings,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, ScoldColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Open Battery Optimization Settings", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+// --- 10. App & Extensions ---
+@Composable
+private fun AppAndExtensionsSectionContent(
+    state: ScoldUiState,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onReloadAllPlugins: () -> Unit,
+    onShowErrorLogs: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onShowLicenses: () -> Unit,
+    onShowTerms: () -> Unit,
+    onShowPrivacyPolicy: () -> Unit,
+    onShowAbout: () -> Unit,
+    onResetSettings: () -> Unit
+) {
+    val s = state.settings
+    var dirUrl by remember(s.repoDirectoryUrl) { mutableStateOf(s.repoDirectoryUrl) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Extensions & Repositories") {
+            ToggleRow("Auto-load extensions on launch", "Load enabled .cs3 plugins on startup", s.autoLoadPluginsOnStart) { v ->
+                onUpdateSettings { it.copy(autoLoadPluginsOnStart = v) }
+            }
+            ToggleRow("Auto-check repo updates", "Refresh repositories quietly on launch", s.autoCheckRepoUpdates) { v ->
+                onUpdateSettings { it.copy(autoCheckRepoUpdates = v) }
+            }
+            ToggleRow("jsDelivr mirror fallback", "Fallback when raw.githubusercontent.com fails", s.useMirrorFallback) { v ->
+                onUpdateSettings { it.copy(useMirrorFallback = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Repository Directory URL", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = dirUrl,
+                onValueChange = { dirUrl = it },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ScoldColors.Crimson,
+                    unfocusedBorderColor = ScoldColors.Border,
+                    focusedTextColor = ScoldColors.TextPrimary,
+                    unfocusedTextColor = ScoldColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onUpdateSettings { it.copy(repoDirectoryUrl = dirUrl.trim()) } },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
+                ) { Text("Save URL", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = {
+                        dirUrl = ScoldSettings.DEFAULT_REPO_DIRECTORY_URL
+                        onUpdateSettings { it.copy(repoDirectoryUrl = ScoldSettings.DEFAULT_REPO_DIRECTORY_URL) }
+                    },
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border)
+                ) { Text("Default", color = ScoldColors.TextPrimary, fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = onReloadAllPlugins,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border)
                 ) {
-                    Text("Clear Image & Network Cache", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             }
         }
 
-        // 8. Diagnostics & About
-        item {
-            SettingsCard(title = "Diagnostics & About") {
-                ScoldBrandMark()
-                Spacer(Modifier.height(6.dp))
-                Text("Scold v${com.scold.app.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Loaded providers: ${state.activeProviders.size} • Installed extensions: ${state.installedPlugins.size}",
-                    style = MaterialTheme.typography.bodySmall
+        SettingsCard("About Scold") {
+            ScoldBrandMark()
+            Spacer(Modifier.height(6.dp))
+            Text("Scold v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${state.activeProviders.size} loaded providers • ${state.installedPlugins.size} installed extensions",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onCheckUpdates,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Check Updates", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = onShowErrorLogs,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Error Logs", color = ScoldColors.TextPrimary, fontSize = 12.sp) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ActionButtonRow("Open-Source Licenses", "Compose, Media3, OkHttp, Coil, CloudStream", onShowLicenses)
+            ActionButtonRow("Terms & Conditions", "Usage & third-party extension policy", onShowTerms)
+            ActionButtonRow("Privacy Policy", "Zero analytics & local-first storage", onShowPrivacyPolicy)
+            ActionButtonRow("About Scold", "Version, build info & GitHub repository", onShowAbout)
+        }
+
+        OutlinedButton(
+            onClick = onResetSettings,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reset Settings to Default", color = ScoldColors.Danger, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// --- Shared Account & Sync Card ---
+@Composable
+private fun AccountSyncCard(
+    state: ScoldUiState,
+    onShowAuth: () -> Unit,
+    onShowCloudConfig: () -> Unit,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onToggleAutoSync: (Boolean) -> Unit
+) {
+    SettingsCard("Account & Sync") {
+        val account = state.activeAccount
+        if (account == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = ScoldColors.TextMuted,
+                    modifier = Modifier.size(44.dp)
                 )
-                if (state.activeProviders.isNotEmpty()) {
-                    Text(state.activeProviders.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (state.settings.cloudSyncConfig.isConfigured) "Firebase Cloud Sync ready"
+                        else "Sync history, favorites & settings per profile",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showErrorLogDialog = true },
-                        border = BorderStroke(1.dp, ScoldColors.Border),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Error Logs", color = Color.White)
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onShowAuth,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Email Login / Create Account", fontWeight = FontWeight.Bold) }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    if (account.isCloudBacked) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.CrimsonBright,
+                    modifier = Modifier.size(42.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
+                    Text(account.email, style = MaterialTheme.typography.bodySmall)
+                    if (account.lastSyncedAt > 0L) {
+                        val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+                        Text(
+                            "${if (account.isCloudBacked) "Cloud" else "Local"} • Synced ${fmt.format(Date(account.lastSyncedAt))}",
+                            fontSize = 11.sp,
+                            color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary
+                        )
                     }
-                    Button(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/riyazsk7/Scold/releases"))
-                            context.startActivity(intent)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onSyncNow,
+                    enabled = !state.isSyncing,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (state.isSyncing) {
+                        CircularProgressIndicator(color = ScoldColors.Background, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onSignOut,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sign Out", color = ScoldColors.TextPrimary, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        ToggleRow("Auto-sync changes", "Sync automatically when lists change", state.settings.autoSyncOnChange, onToggleAutoSync)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onShowCloudConfig,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, ScoldColors.Border),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (state.settings.cloudSyncConfig.isConfigured) "Cloud" else "Firebase", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+            }
+            OutlinedButton(onClick = onExport, shape = CircleShape, border = BorderStroke(1.dp, ScoldColors.Border), modifier = Modifier.weight(1f)) {
+                Text("Export", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+            }
+            OutlinedButton(onClick = onImport, shape = CircleShape, border = BorderStroke(1.dp, ScoldColors.Border), modifier = Modifier.weight(1f)) {
+                Text("Import", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+            }
+        }
+    }
+}
+
+// --- Reusable Setting UI Building Blocks ---
+@Composable
+private fun StorageBar(label: String, detail: String, fraction: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(ScoldColors.SurfaceBright)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(ScoldColors.AccentBrush)
+            )
+        }
+        Text(detail, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ActionButtonRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun DropdownSettingRow(
+    label: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { expanded = true }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), modifier = Modifier.weight(1f))
+        Box {
+            Surface(
+                shape = CircleShape,
+                color = ScoldColors.SurfaceElevated,
+                border = BorderStroke(0.7.dp, ScoldColors.Border)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(selected, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(16.dp))
+                }
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = ScoldColors.SurfaceElevated
+            ) {
+                options.forEach { opt ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                opt,
+                                color = if (opt == selected) ScoldColors.CrimsonBright else ScoldColors.TextPrimary,
+                                fontWeight = if (opt == selected) FontWeight.Bold else FontWeight.Normal
+                            )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Check Updates", fontWeight = FontWeight.Bold)
-                    }
+                        onClick = {
+                            expanded = false
+                            onSelect(opt)
+                        }
+                    )
                 }
             }
         }
@@ -693,8 +1659,8 @@ private fun EmailAuthDialog(
         unfocusedBorderColor = ScoldColors.Border,
         focusedContainerColor = ScoldColors.Surface,
         unfocusedContainerColor = ScoldColors.Surface,
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
+        focusedTextColor = ScoldColors.TextPrimary,
+        unfocusedTextColor = ScoldColors.TextPrimary,
         focusedLabelColor = ScoldColors.CrimsonBright,
         unfocusedLabelColor = ScoldColors.TextSecondary,
         cursorColor = ScoldColors.Crimson
@@ -704,56 +1670,22 @@ private fun EmailAuthDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
         shape = RoundedCornerShape(24.dp),
-        title = { Text(if (isCreateMode) "Create Scold Account" else "Email Login", color = Color.White) },
+        title = { Text(if (isCreateMode) "Create Scold Account" else "Email Login", color = ScoldColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (isCloudConfigured)
-                        "Connected to Firebase Cloud Sync. Your history, My List, and settings sync across devices."
-                    else
-                        "Creates a local password-protected email profile on this device. Connect Firebase in Settings for cross-device cloud sync.",
+                    if (isCloudConfigured) "Connected to Firebase Cloud Sync."
+                    else "Creates a local password-protected email profile on this device.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (isCreateMode) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Display Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { isCreateMode = !isCreateMode }) {
-                        Text(
-                            if (isCreateMode) "Have an account? Sign In" else "New? Create Account",
-                            color = ScoldColors.CrimsonBright,
-                            fontSize = 12.sp
-                        )
+                        Text(if (isCreateMode) "Have an account? Sign In" else "New? Create Account", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
                     }
                     if (!isCreateMode && isCloudConfigured) {
                         TextButton(onClick = { onResetPassword(email) }) {
@@ -767,18 +1699,13 @@ private fun EmailAuthDialog(
             Button(
                 enabled = !isBusy && email.isNotBlank() && password.length >= 6,
                 onClick = {
-                    if (isCreateMode) onSignUp(email, password, name)
-                    else onSignIn(email, password)
+                    if (isCreateMode) onSignUp(email, password, name) else onSignIn(email, password)
                 },
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
-            ) {
-                Text(if (isCreateMode) "Create Account" else "Sign In", fontWeight = FontWeight.Bold)
-            }
+                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
+            ) { Text(if (isCreateMode) "Create Account" else "Sign In", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
     )
 }
 
@@ -795,68 +1722,40 @@ private fun CloudSyncConfigDialog(
         unfocusedBorderColor = ScoldColors.Border,
         focusedContainerColor = ScoldColors.Surface,
         unfocusedContainerColor = ScoldColors.Surface,
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        focusedLabelColor = ScoldColors.CrimsonBright,
-        unfocusedLabelColor = ScoldColors.TextSecondary,
-        cursorColor = ScoldColors.Crimson
+        focusedTextColor = ScoldColors.TextPrimary,
+        unfocusedTextColor = ScoldColors.TextPrimary
     )
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
         shape = RoundedCornerShape(24.dp),
-        title = { Text("Firebase Cloud Sync", color = Color.White) },
+        title = { Text("Firebase Cloud Sync", color = ScoldColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Optional: connect your own Firebase project (Email/Password Auth + Firestore enabled) to sync across devices.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = projectId,
-                    onValueChange = { projectId = it },
-                    label = { Text("Firebase Project ID") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("Firebase Web API Key") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Text("Optional: connect your own Firebase project (Email/Password Auth + Firestore) to sync across devices.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = projectId, onValueChange = { projectId = it }, label = { Text("Firebase Project ID") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("Firebase Web API Key") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             Button(
                 onClick = { onSave(CloudSyncConfig(projectId.trim(), apiKey.trim())) },
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
+                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
             ) { Text("Save", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
     )
 }
 
 @Composable
-private fun ImportBackupDialog(
-    onDismiss: () -> Unit,
-    onImport: (String) -> Unit
-) {
+private fun ImportBackupDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
     var jsonText by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
         shape = RoundedCornerShape(24.dp),
-        title = { Text("Import Scold Backup JSON", color = Color.White) },
+        title = { Text("Import Scold Backup JSON", color = ScoldColors.TextPrimary) },
         text = {
             OutlinedTextField(
                 value = jsonText,
@@ -870,9 +1769,8 @@ private fun ImportBackupDialog(
                     unfocusedBorderColor = ScoldColors.Border,
                     focusedContainerColor = ScoldColors.Surface,
                     unfocusedContainerColor = ScoldColors.Surface,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = ScoldColors.Crimson
+                    focusedTextColor = ScoldColors.TextPrimary,
+                    unfocusedTextColor = ScoldColors.TextPrimary
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -881,12 +1779,10 @@ private fun ImportBackupDialog(
             Button(
                 onClick = { onImport(jsonText.trim()) },
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
+                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
             ) { Text("Import", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
     )
 }
 
@@ -898,7 +1794,7 @@ private fun ChipSelector(
     selected: String,
     onSelect: (String) -> Unit
 ) {
-    Text(label, style = MaterialTheme.typography.titleMedium)
+    Text(label, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
     Spacer(Modifier.height(4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { opt ->
@@ -909,16 +1805,16 @@ private fun ChipSelector(
                 label = { Text(opt, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                 shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color.White,
-                    selectedLabelColor = Color(0xFF07080B),
+                    selectedContainerColor = ScoldColors.TextPrimary,
+                    selectedLabelColor = ScoldColors.Background,
                     containerColor = ScoldColors.SurfaceElevated,
                     labelColor = ScoldColors.TextSecondary
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = isSelected,
-                    borderColor = ScoldColors.GlassBorder,
-                    selectedBorderColor = Color.White
+                    borderColor = ScoldColors.Border,
+                    selectedBorderColor = ScoldColors.TextPrimary
                 )
             )
         }
@@ -926,14 +1822,11 @@ private fun ChipSelector(
 }
 
 @Composable
-private fun SettingsCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+        border = BorderStroke(0.7.dp, ScoldColors.Border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -960,20 +1853,20 @@ private fun ToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF07080B),
-                checkedTrackColor = Color.White,
+                checkedThumbColor = ScoldColors.Background,
+                checkedTrackColor = ScoldColors.TextPrimary,
                 uncheckedThumbColor = ScoldColors.TextSecondary,
                 uncheckedTrackColor = ScoldColors.SurfaceElevated
             )

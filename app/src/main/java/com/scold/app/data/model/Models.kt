@@ -292,14 +292,22 @@ data class SyncPayload(
 // --- Expanded Settings ---
 
 data class ScoldSettings(
-    // Repositories & Extensions
-    val repoDirectoryUrl: String = DEFAULT_REPO_DIRECTORY_URL,
-    val autoLoadPluginsOnStart: Boolean = true,
-    val autoCheckRepoUpdates: Boolean = true,
-    val useMirrorFallback: Boolean = true,
-    val showNsfwRepos: Boolean = false,
-    // Playback
+    // 1. Appearance
+    val themeMode: String = "Dark", // Dark, Light, System
+    val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
+    val dynamicColors: Boolean = false,
+    val backgroundStyle: String = "Obsidian", // Obsidian, AMOLED, Midnight, Graphite
+    val fontScale: Float = 1.0f, // 0.9, 1.0, 1.1, 1.2
+    val uiDensity: String = "Comfortable", // Compact, Comfortable, Spacious
+    val appLanguage: String = "System", // System, English, Hindi, Spanish, French, Japanese
+    val posterGridColumns: Int = 3,
+    val showProviderBadges: Boolean = true,
+    val showRatingBadges: Boolean = true,
+    // 2. Video Player
+    val defaultPlayer: String = "Built-in", // Built-in, External
     val preferredQuality: String = "Auto",
+    val autoQualitySelection: Boolean = true,
+    val hardwareAcceleration: Boolean = true,
     val autoPlayNext: Boolean = true,
     val autoTryNextServer: Boolean = true,
     val resumePlayback: Boolean = true,
@@ -307,26 +315,59 @@ data class ScoldSettings(
     val defaultPlaybackSpeed: Float = 1.0f,
     val defaultAspectMode: String = "Fit", // Fit, Zoom, Fill
     val doubleTapToSeek: Boolean = true,
-    // Subtitles
-    val subtitleSizeSp: Float = 18f,
-    val subtitleTextColor: String = "White", // White, Yellow, Cyan
-    val subtitleBgOpacity: Float = 0.45f,
-    val subtitleEdgeOutline: Boolean = true,
-    val preferredSubtitleLanguage: String = "English",
-    // Downloads
-    val wifiOnlyDownloads: Boolean = true,
-    val defaultDownloadQuality: String = "1080p",
-    // Appearance
-    val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
-    val posterGridColumns: Int = 3,
-    val showProviderBadges: Boolean = true,
-    val showRatingBadges: Boolean = true,
-    // Network & Privacy
+    val fullscreenOrientation: String = "Auto Sensor", // Auto Sensor, Landscape, Reverse
+    // 3. Streaming & Network
+    val wifiQuality: String = "Auto", // Auto, 4K, 1080p, 720p, 480p
+    val mobileDataQuality: String = "720p", // Auto, 1080p, 720p, 480p
+    val dataSaverMode: Boolean = false,
+    val autoAdjustQuality: Boolean = true,
+    val bufferingProfile: String = "Balanced", // Low Latency, Balanced, Smooth
     val dnsProvider: String = "Cloudflare", // Cloudflare, Google, System
     val requestTimeoutSeconds: Int = 20,
+    val connectionRetries: Int = 2, // 0..3
     val customUserAgent: String = DEFAULT_USER_AGENT,
     val preferredLanguage: String = "All",
-    // Sync
+    // 4. Downloads
+    val downloadQuality: String = "1080p",
+    val defaultDownloadQuality: String = "1080p",
+    val wifiOnlyDownloads: Boolean = true,
+    val downloadNotifications: Boolean = true,
+    val autoManageDownloads: Boolean = false,
+    // 5. Home Screen
+    val showContinueWatching: Boolean = true,
+    val showRecentlyWatched: Boolean = true,
+    val showFavoritesOnHome: Boolean = true,
+    val visibleCategories: List<String> = listOf("Movies", "Series", "Anime", "Live"),
+    val homeContentSort: String = "Default", // Default, Rating, Title, Year
+    val defaultHomeSection: String = "All", // All, Movies, Series, Anime, Live
+    // 6. Subtitles & Audio
+    val autoSubtitles: Boolean = true,
+    val preferredSubtitleLanguage: String = "English",
+    val preferredAudioLanguage: String = "English",
+    val subtitleSyncOffsetMs: Long = 0L, // -5000..+5000
+    val subtitleSizeSp: Float = 18f,
+    val subtitleTextColor: String = "White", // White, Yellow, Cyan, Green
+    val subtitleBgOpacity: Float = 0.45f,
+    val subtitleEdgeOutline: Boolean = true,
+    // 7. Privacy
+    val privacyStrictMode: Boolean = false,
+    val crashDiagnosticsLocal: Boolean = true,
+    // 8. Notifications
+    val notificationsEnabled: Boolean = true,
+    val notifyNewContent: Boolean = false,
+    val notifyDownloads: Boolean = true,
+    val notifyPlayback: Boolean = true,
+    val notifyUpdates: Boolean = true,
+    // 9. Performance
+    val highRefreshRate120Hz: Boolean = true,
+    val backgroundActivityEnabled: Boolean = true,
+    val performanceMode: String = "Balanced", // Battery, Balanced, High 120fps
+    // 10. Repositories & Sync
+    val repoDirectoryUrl: String = DEFAULT_REPO_DIRECTORY_URL,
+    val autoLoadPluginsOnStart: Boolean = true,
+    val autoCheckRepoUpdates: Boolean = true,
+    val useMirrorFallback: Boolean = true,
+    val showNsfwRepos: Boolean = false,
     val autoSyncOnChange: Boolean = true,
     val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig()
 ) {

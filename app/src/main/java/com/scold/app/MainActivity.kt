@@ -98,8 +98,43 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
-            ScoldTheme(accentName = state.settings.accentTheme) {
+            LaunchedEffect(state.settings.highRefreshRate120Hz) {
+                applyHighRefreshRate(state.settings.highRefreshRate120Hz)
+            }
+            ScoldTheme(
+                accentName = state.settings.accentTheme,
+                themeMode = state.settings.themeMode,
+                dynamicColors = state.settings.dynamicColors,
+                backgroundStyle = state.settings.backgroundStyle,
+                fontScaleMultiplier = state.settings.fontScale,
+                uiDensity = state.settings.uiDensity
+            ) {
                 ScoldRootApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    private fun applyHighRefreshRate(enabled: Boolean) {
+        runCatching {
+            val params = window.attributes
+            if (!enabled) {
+                params.preferredDisplayModeId = 0
+                window.attributes = params
+                return
+            }
+            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val activeMode = currentDisplay.mode
+            val bestMode = currentDisplay.supportedModes
+                .filter { it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null && bestMode.refreshRate > 61f) {
+                params.preferredDisplayModeId = bestMode.modeId
+                window.attributes = params
             }
         }
     }
@@ -229,7 +264,10 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onClearAllDownloads = viewModel::clearAllDownloads,
                     onClearSearchHistory = viewModel::clearRecentSearches,
                     onClearWatchHistory = viewModel::clearWatchHistory,
-                    onClearCache = viewModel::clearCache
+                    onClearCache = viewModel::clearCache,
+                    onClearTempFiles = viewModel::clearTempFiles,
+                    onResetSettings = viewModel::resetSettingsToDefault,
+                    onRefreshStorageStats = viewModel::refreshStorageStats
                 )
             }
         }

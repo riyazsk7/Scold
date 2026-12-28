@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Extension
@@ -60,6 +61,7 @@ import com.scold.app.ui.components.ContinueWatchingCard
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.HeroCarousel
 import com.scold.app.ui.components.HomeShimmerPlaceholder
+import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.components.SectionRow
 import com.scold.app.ui.state.ScoldUiState
@@ -81,33 +83,60 @@ fun HomeScreen(
     onRemoveContinueWatching: (String) -> Unit,
     onResumeContinueWatching: (String, String) -> Unit
 ) {
-    val categories = listOf("All", "Movies", "Series", "Anime", "Live")
+    val visibleCats = remember(state.settings.visibleCategories) {
+        val base = state.settings.visibleCategories.filter { it in listOf("Movies", "Series", "Anime", "Live") }
+        listOf("All") + base.ifEmpty { listOf("Movies", "Series", "Anime", "Live") }
+    }
     var providerMenuExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var localSort by remember(state.settings.homeContentSort) { mutableStateOf(state.settings.homeContentSort) }
 
     val myListIds = remember(state.myList) { state.myList.map { it.id }.toSet() }
-    val filteredSections = remember(state.homeSections, state.selectedHomeCategory) {
-        if (state.selectedHomeCategory == "All") {
+
+    // Smart category filtering: inspects BOTH item.type AND section title so CloudStream plugins
+    // with inconsistent TvType tags still filter accurately!
+    val filteredSections = remember(state.homeSections, state.selectedHomeCategory, localSort) {
+        val cat = state.selectedHomeCategory
+        val baseSections = if (cat == "All") {
             state.homeSections
         } else {
             state.homeSections.mapNotNull { sec ->
-                val items = sec.items.filter { item ->
-                    when (state.selectedHomeCategory) {
-                        "Movies" -> item.type.contains("Movie", ignoreCase = true)
-                        "Series" -> item.type.contains("TvSeries", ignoreCase = true) ||
-                            item.type.contains("AsianDrama", ignoreCase = true)
-                        "Anime" -> item.type.contains("Anime", ignoreCase = true) ||
-                            item.type.contains("OVA", ignoreCase = true)
-                        "Live" -> item.type.contains("Live", ignoreCase = true)
-                        else -> true
-                    }
+                val secLower = sec.title.lowercase()
+                val secMatches = matchesCategoryTitle(secLower, cat)
+                val matchedItems = if (secMatches) {
+                    sec.items
+                } else {
+                    sec.items.filter { item -> matchesCategoryType(item.type, cat) }
                 }
-                if (items.isEmpty()) null else sec.copy(items = items)
+                if (matchedItems.isEmpty()) null else sec.copy(items = matchedItems)
             }
+        }
+
+        when (localSort) {
+            "Rating" -> baseSections.map { sec ->
+                sec.copy(items = sec.items.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 })
+            }
+            "Title" -> baseSections.map { sec ->
+                sec.copy(items = sec.items.sortedBy { it.title.lowercase() })
+            }
+            "Year" -> baseSections.map { sec ->
+                sec.copy(items = sec.items.sortedByDescending { it.year ?: 0 })
+            }
+            else -> baseSections
         }
     }
 
-    val heroSlides = remember(state.heroItems, state.heroItem) {
-        state.heroItems.ifEmpty { listOfNotNull(state.heroItem) }
+    // Hero carousel stays in sync with the active category filter!
+    val heroSlides = remember(filteredSections, state.heroItems, state.heroItem, state.selectedHomeCategory) {
+        if (state.selectedHomeCategory == "All") {
+            state.heroItems.ifEmpty { listOfNotNull(state.heroItem) }
+        } else {
+            filteredSections
+                .flatMap { it.items }
+                .filter { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
+                .distinctBy { it.id }
+                .take(6)
+        }
     }
 
     Box(
@@ -120,7 +149,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            item(key = "hero_or_onboarding") {
+            item(key = "hero_or_onboarding", contentType = "hero") {
                 if (heroSlides.isNotEmpty()) {
                     HeroCarousel(
                         items = heroSlides,
@@ -134,6 +163,10 @@ fun HomeScreen(
                         hasInstalledPlugins = state.activeProviders.isNotEmpty(),
                         isLoading = state.isLoadingHome,
                         homeErrors = state.homeErrors,
+                        emptyFilteredCategory = if (state.homeSections.isNotEmpty() && state.selectedHomeCategory != "All") {
+                            state.selectedHomeCategory
+                        } else null,
+                        onResetFilter = { onSelectCategory("All") },
                         onBrowseRepos = onNavigateToRepos,
                         onAddOfficialRepo = onAddOfficialRepo,
                         onAddRepoShortcut = onAddRepoShortcut,
@@ -143,59 +176,106 @@ fun HomeScreen(
             }
 
             if (state.activeProviders.isNotEmpty()) {
-                item(key = "category_chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                item(key = "category_chips", contentType = "chips") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(categories) { category ->
-                            val selected = category == state.selectedHomeCategory
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(visibleCats, key = { it }) { category ->
+                                val selected = category == state.selectedHomeCategory
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) ScoldColors.TextPrimary else ScoldColors.SurfaceElevated,
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (selected) ScoldColors.TextPrimary else ScoldColors.Border
+                                    ),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onSelectCategory(category) }
+                                ) {
+                                    Text(
+                                        text = category,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact Sort pill
+                        Box(modifier = Modifier.padding(end = 16.dp)) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (selected) Color.White else ScoldColors.SurfaceElevated,
+                                color = if (localSort != "Default") ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated,
                                 border = BorderStroke(
                                     0.8.dp,
-                                    if (selected) Color.White else ScoldColors.GlassBorder
+                                    if (localSort != "Default") ScoldColors.Crimson else ScoldColors.Border
                                 ),
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable { onSelectCategory(category) }
+                                    .clickable { sortMenuExpanded = true }
                             ) {
-                                Text(
-                                    text = category,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Sort,
+                                        contentDescription = "Sort",
+                                        tint = if (localSort != "Default") ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (localSort == "Default") "Sort" else localSort,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (localSort != "Default") ScoldColors.CrimsonBright else ScoldColors.TextSecondary
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false },
+                                containerColor = ScoldColors.SurfaceElevated
+                            ) {
+                                listOf("Default", "Rating", "Title", "Year").forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                option,
+                                                color = if (localSort == option) ScoldColors.CrimsonBright else ScoldColors.TextPrimary,
+                                                fontWeight = if (localSort == option) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            localSort = option
+                                            sortMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (state.continueWatching.isNotEmpty()) {
-                item(key = "continue_watching") {
+            if ((state.settings.showContinueWatching || state.settings.showRecentlyWatched) &&
+                state.continueWatching.isNotEmpty()
+            ) {
+                item(key = "continue_watching", contentType = "cw") {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(16.dp)
-                                    .clip(CircleShape)
-                                    .background(ScoldColors.AccentBrush)
-                            )
-                            Text(
-                                text = "Continue Watching",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
+                        HomeSectionHeader(
+                            title = if (state.settings.showContinueWatching) "Continue Watching" else "Recently Watched"
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -212,15 +292,36 @@ fun HomeScreen(
                 }
             }
 
+            if (state.settings.showFavoritesOnHome && state.myList.isNotEmpty()) {
+                item(key = "home_favorites", contentType = "favorites") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HomeSectionHeader(title = "My Favorites")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.myList.take(15), key = { "fav_${it.id}" }) { item ->
+                                MediaPosterCard(
+                                    item = item,
+                                    width = 122.dp,
+                                    showRatingBadge = state.settings.showRatingBadges,
+                                    showProviderBadge = state.settings.showProviderBadges,
+                                    onClick = { onItemClick(item) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (state.isLoadingHome && filteredSections.isEmpty()) {
-                item(key = "loading_shimmer") {
+                item(key = "loading_shimmer", contentType = "shimmer") {
                     HomeShimmerPlaceholder()
                 }
             }
 
-            // Show subtle diagnostic pill if some providers failed while others loaded
             if (state.homeErrors.isNotEmpty() && filteredSections.isNotEmpty()) {
-                item(key = "partial_errors") {
+                item(key = "partial_errors", contentType = "banner") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0x1AFBBF24),
@@ -260,26 +361,10 @@ fun HomeScreen(
                 }
             }
 
-            if (!state.isLoadingHome && filteredSections.isEmpty() && state.homeSections.isNotEmpty()) {
-                item(key = "empty_category") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp, horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "No ${state.selectedHomeCategory} titles in current feeds. Switch filter or refresh.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
             items(
                 items = filteredSections,
-                key = { "${it.providerName}_${it.title}_${it.items.size}" }
+                key = { "${it.providerName}_${it.title}_${it.items.size}" },
+                contentType = { "section_row" }
             ) { section ->
                 SectionRow(
                     section = section,
@@ -296,7 +381,10 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xD907080B), Color(0x0007080B))
+                        listOf(
+                            ScoldColors.Background.copy(alpha = 0.86f),
+                            Color.Transparent
+                        )
                     )
                 )
                 .statusBarsPadding()
@@ -346,7 +434,7 @@ fun HomeScreen(
                             containerColor = ScoldColors.SurfaceElevated
                         ) {
                             DropdownMenuItem(
-                                text = { Text("All Providers", color = Color.White) },
+                                text = { Text("All Providers", color = ScoldColors.TextPrimary) },
                                 onClick = {
                                     providerMenuExpanded = false
                                     onSelectProvider("All")
@@ -354,7 +442,7 @@ fun HomeScreen(
                             )
                             state.activeProviders.forEach { name ->
                                 DropdownMenuItem(
-                                    text = { Text(name, color = Color.White) },
+                                    text = { Text(name, color = ScoldColors.TextPrimary) },
                                     onClick = {
                                         providerMenuExpanded = false
                                         onSelectProvider(name)
@@ -383,12 +471,56 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun HomeSectionHeader(title: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(ScoldColors.AccentBrush)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge
+        )
+    }
+}
+
+private fun matchesCategoryTitle(titleLower: String, category: String): Boolean = when (category) {
+    "Movies" -> listOf("movie", "film", "cinema", "hollywood", "bollywood", "south").any { it in titleLower }
+    "Series" -> listOf("series", "show", "tv", "drama", "season", "web ").any { it in titleLower }
+    "Anime" -> listOf("anime", "ova", "donghua", "cartoon", "hentai").any { it in titleLower }
+    "Live" -> listOf("live", "iptv", "channel", "sport", "news").any { it in titleLower }
+    else -> true
+}
+
+private fun matchesCategoryType(type: String, category: String): Boolean {
+    val t = type.lowercase()
+    return when (category) {
+        "Movies" -> "movie" in t || "film" in t || "documentary" in t
+        "Series" -> "tvseries" in t || "series" in t || "drama" in t || "tv" in t
+        "Anime" -> "anime" in t || "ova" in t || "cartoon" in t
+        "Live" -> "live" in t
+        else -> true
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeOnboardingHero(
     hasInstalledPlugins: Boolean,
     isLoading: Boolean,
     homeErrors: List<ProviderError>,
+    emptyFilteredCategory: String?,
+    onResetFilter: () -> Unit,
     onBrowseRepos: () -> Unit,
     onAddOfficialRepo: () -> Unit,
     onAddRepoShortcut: (String, Boolean) -> Unit,
@@ -400,8 +532,7 @@ private fun HomeOnboardingHero(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF0E1729),
-                        Color(0xFF0A0D16),
+                        if (ScoldColors.isLightMode) Color(0xFFE4ECF8) else Color(0xFF0E1729),
                         ScoldColors.Background
                     )
                 )
@@ -426,6 +557,7 @@ private fun HomeOnboardingHero(
                 Icon(
                     imageVector = when {
                         homeErrors.isNotEmpty() -> Icons.Rounded.CloudOff
+                        emptyFilteredCategory != null -> Icons.Rounded.Tune
                         hasInstalledPlugins -> Icons.Rounded.AutoAwesome
                         else -> Icons.Rounded.Extension
                     },
@@ -440,6 +572,7 @@ private fun HomeOnboardingHero(
             Text(
                 text = when {
                     isLoading -> "Loading your library…"
+                    emptyFilteredCategory != null -> "No $emptyFilteredCategory found"
                     homeErrors.isNotEmpty() -> "Catalogs didn't load"
                     hasInstalledPlugins -> "Your sources are ready"
                     else -> "Stream everything, cleanly."
@@ -451,6 +584,7 @@ private fun HomeOnboardingHero(
             Text(
                 text = when {
                     isLoading -> "Pulling movies, series, and trending rails from your active extensions."
+                    emptyFilteredCategory != null -> "Your active provider didn't return any $emptyFilteredCategory titles. Switch back to All to browse everything."
                     homeErrors.isNotEmpty() -> "Your extensions returned an error. Try retrying, switching DNS in Settings, or installing another source."
                     hasInstalledPlugins -> "Tap below to fetch the latest trending movies and shows from your active extensions."
                     else -> "Connect any CloudStream repository to turn Scold into a fast, cinematic streaming hub."
@@ -460,7 +594,18 @@ private fun HomeOnboardingHero(
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
 
-            if (homeErrors.isNotEmpty()) {
+            if (emptyFilteredCategory != null) {
+                Button(
+                    onClick = onResetFilter,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ScoldColors.TextPrimary,
+                        contentColor = ScoldColors.Background
+                    )
+                ) {
+                    Text("Show All Categories", fontWeight = FontWeight.Bold)
+                }
+            } else if (homeErrors.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = ScoldColors.Surface,
@@ -490,99 +635,100 @@ private fun HomeOnboardingHero(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (isLoading) {
-                HomeShimmerPlaceholder()
-            } else if (hasInstalledPlugins) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = onRefresh,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF07080B)
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+            if (emptyFilteredCategory == null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                if (isLoading) {
+                    HomeShimmerPlaceholder()
+                } else if (hasInstalledPlugins) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Load Feed", fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = onRefresh,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ScoldColors.TextPrimary,
+                                contentColor = ScoldColors.Background
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Load Feed", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onBrowseRepos,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ScoldColors.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ScoldColors.TextPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Repos", fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    OutlinedButton(
+                } else {
+                    Button(
                         onClick = onBrowseRepos,
                         shape = CircleShape,
-                        border = BorderStroke(1.dp, ScoldColors.GlassBorderStrong),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Repos", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browse All Repositories", fontWeight = FontWeight.Bold)
                     }
-                }
-            } else {
-                Button(
-                    onClick = onBrowseRepos,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF07080B)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Browse All Repositories", fontWeight = FontWeight.Bold)
-                }
 
-                OutlinedButton(
-                    onClick = onAddOfficialRepo,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, ScoldColors.GlassBorderStrong),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                ) {
-                    Text("Quick Add Official CS3 Repo", fontWeight = FontWeight.SemiBold)
-                }
+                    OutlinedButton(
+                        onClick = onAddOfficialRepo,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, ScoldColors.Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ScoldColors.TextPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Text("Quick Add Official CS3 Repo", fontWeight = FontWeight.SemiBold)
+                    }
 
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Popular shortcuts",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ScoldColors.TextMuted
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("phisher", "csx", "cnc", "mega").forEach { code ->
-                        Surface(
-                            shape = CircleShape,
-                            color = ScoldColors.SurfaceElevated,
-                            border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onAddRepoShortcut(code, false) }
-                        ) {
-                            Text(
-                                text = "+ $code",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ScoldColors.TextPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Popular shortcuts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ScoldColors.TextMuted
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("phisher", "csx", "cnc", "mega").forEach { code ->
+                            Surface(
+                                shape = CircleShape,
+                                color = ScoldColors.SurfaceElevated,
+                                border = BorderStroke(0.7.dp, ScoldColors.Border),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onAddRepoShortcut(code, false) }
+                            ) {
+                                Text(
+                                    text = "+ $code",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ScoldColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }

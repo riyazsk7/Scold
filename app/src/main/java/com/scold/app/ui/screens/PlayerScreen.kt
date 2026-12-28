@@ -185,12 +185,14 @@ fun PlayerOverlay(
     var activeStreamIndex by remember(request.episodeData, request.preloadedStreams) { mutableIntStateOf(0) }
     val activeStream = request.preloadedStreams.getOrNull(activeStreamIndex)
 
-    // Pick preferred subtitle language by default, or none if no match (avoids broken random subs!)
-    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles) {
-        val pref = settings.preferredSubtitleLanguage.lowercase()
-        val match = request.preloadedSubtitles.firstOrNull {
-            it.lang.lowercase().contains(pref)
-        }?.url
+    // Pick preferred subtitle language by default only when autoSubtitles is enabled
+    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles) {
+        val match = if (settings.autoSubtitles) {
+            val pref = settings.preferredSubtitleLanguage.lowercase()
+            request.preloadedSubtitles.firstOrNull {
+                it.lang.lowercase().contains(pref)
+            }?.url
+        } else null
         mutableStateOf(match)
     }
 
@@ -239,11 +241,41 @@ fun PlayerOverlay(
         else -> "Fit"
     }
 
-    val exoPlayer = remember {
+    val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, settings.preferredAudioLanguage) {
+        val (minBuf, maxBuf, startBuf, rebuf) = when (settings.bufferingProfile) {
+            "Low Latency" -> listOf(5_000, 22_000, 1_000, 2_000)
+            "Smooth" -> listOf(25_000, 90_000, 3_000, 5_000)
+            else -> listOf(15_000, 55_000, 1_500, 3_000)
+        }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 2_000, 4_000)
+            .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
             .build()
-        ExoPlayer.Builder(context)
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(
+                if (settings.hardwareAcceleration) androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                else androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            )
+        val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).apply {
+            val langCode = when (settings.preferredAudioLanguage.lowercase()) {
+                "hindi" -> "hi"
+                "japanese" -> "ja"
+                "spanish" -> "es"
+                "french" -> "fr"
+                "korean" -> "ko"
+                "tamil" -> "ta"
+                "telugu" -> "te"
+                else -> "en"
+            }
+            setParameters(
+                buildUponParameters()
+                    .setPreferredAudioLanguage(langCode)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
+            )
+        }
+        ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .build().apply {
                 playWhenReady = true
@@ -253,7 +285,11 @@ fun PlayerOverlay(
 
     DisposableEffect(Unit) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.requestedOrientation = when (settings.fullscreenOrientation) {
+            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            "Reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insetsController = activity?.window?.let {
             WindowCompat.getInsetsController(it, it.decorView)
@@ -441,6 +477,7 @@ fun PlayerOverlay(
     val subtitleFg = when (settings.subtitleTextColor) {
         "Yellow" -> Color(0xFFFFEB3B).toArgb()
         "Cyan" -> Color(0xFF00E5FF).toArgb()
+        "Green" -> Color(0xFF4ADE80).toArgb()
         else -> Color.White.toArgb()
     }
     val subtitleBg = Color.Black.copy(alpha = settings.subtitleBgOpacity.coerceIn(0f, 1f)).toArgb()

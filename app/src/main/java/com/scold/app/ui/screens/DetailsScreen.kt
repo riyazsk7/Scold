@@ -122,58 +122,6 @@ fun DetailsOverlay(
             .background(ScoldColors.Background)
     ) {
         when {
-            state.isLoadingDetails -> {
-                // Atmospheric preview backdrop while details load
-                if (preview != null) {
-                    ScoldImage(
-                        url = preview.backgroundUrl ?: preview.posterUrl,
-                        headers = preview.posterHeaders,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .blur(26.dp)
-                            .alpha(0.32f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x9907080B), ScoldColors.Background)
-                                )
-                            )
-                    )
-                }
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (preview != null && !preview.posterUrl.isNullOrBlank()) {
-                        ScoldImage(
-                            url = preview.posterUrl,
-                            headers = preview.posterHeaders,
-                            contentDescription = preview.title,
-                            modifier = Modifier
-                                .width(120.dp)
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(0.8.dp, ScoldColors.GlassBorderStrong, RoundedCornerShape(16.dp))
-                        )
-                    }
-                    CircularProgressIndicator(
-                        color = ScoldColors.Crimson,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(30.dp)
-                    )
-                    Text(
-                        text = if (preview != null && preview.title.isNotBlank()) "Loading ${preview.title}…" else "Loading title details…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ScoldColors.TextPrimary
-                    )
-                }
-            }
-
             state.detailsError != null -> {
                 Box(
                     Modifier
@@ -207,8 +155,8 @@ fun DetailsOverlay(
                                 onClick = onDismiss,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = Color(0xFF07080B)
+                                    containerColor = ScoldColors.TextPrimary,
+                                    contentColor = ScoldColors.Background
                                 )
                             ) { Text("Go Back", fontWeight = FontWeight.Bold) }
                         }
@@ -216,8 +164,20 @@ fun DetailsOverlay(
                 }
             }
 
-            state.selectedDetails != null -> {
-                val details = state.selectedDetails
+            state.selectedDetails != null || (state.isLoadingDetails && preview != null) -> {
+                val isStillLoading = state.selectedDetails == null
+                val details = state.selectedDetails ?: MediaDetails(
+                    title = preview?.title.orEmpty().ifBlank { "Loading…" },
+                    url = preview?.url.orEmpty(),
+                    providerName = preview?.providerName.orEmpty(),
+                    type = preview?.type ?: "Movie",
+                    posterUrl = preview?.posterUrl,
+                    backgroundUrl = preview?.backgroundUrl ?: preview?.posterUrl,
+                    posterHeaders = preview?.posterHeaders.orEmpty(),
+                    year = preview?.year,
+                    rating = preview?.rating,
+                    plot = preview?.plot
+                )
                 val mediaId = "${details.providerName}::${details.url}"
                 val mediaItem = MediaItem(
                     title = details.title,
@@ -269,7 +229,7 @@ fun DetailsOverlay(
                 } else null
                 val primaryData = primaryEp?.data ?: details.movieDataUrl ?: details.episodes.firstOrNull()?.data
 
-                // Subtle full-screen blurred ambient background
+                // Fast 120fps ambient backdrop (zero expensive RenderEffect blur)
                 Box(modifier = Modifier.fillMaxSize()) {
                     ScoldImage(
                         url = details.backgroundUrl ?: details.posterUrl,
@@ -278,8 +238,7 @@ fun DetailsOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(440.dp)
-                            .blur(22.dp)
-                            .alpha(0.35f)
+                            .alpha(0.28f)
                     )
                     Box(
                         modifier = Modifier
@@ -287,8 +246,8 @@ fun DetailsOverlay(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0x5507080B),
-                                        Color(0xDD07080B),
+                                        Color(0x6607080B),
+                                        Color(0xEA07080B),
                                         ScoldColors.Background
                                     )
                                 )
@@ -542,32 +501,44 @@ fun DetailsOverlay(
                                             onPlayClicked(details, primaryData, primaryEp, false)
                                         }
                                     },
-                                    enabled = !primaryData.isNullOrBlank(),
+                                    enabled = !isStillLoading && !primaryData.isNullOrBlank(),
                                     shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color.White,
-                                        contentColor = Color(0xFF07080B)
+                                        contentColor = Color(0xFF07080B),
+                                        disabledContainerColor = Color.White.copy(alpha = 0.25f),
+                                        disabledContentColor = Color.White
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(50.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = when {
-                                            cwItem != null && primaryEp != null -> "Resume S${primaryEp.season} E${primaryEp.episode}"
-                                            cwItem != null -> "Resume"
-                                            primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
-                                            else -> "Watch Now"
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
+                                    if (isStillLoading) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Loading…", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = when {
+                                                cwItem != null && primaryEp != null -> "Resume S${primaryEp.season} E${primaryEp.episode}"
+                                                cwItem != null -> "Resume"
+                                                primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
+                                                else -> "Watch Now"
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                    }
                                 }
 
                                 GlassCircleButton(

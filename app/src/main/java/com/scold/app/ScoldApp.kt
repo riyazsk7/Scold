@@ -9,12 +9,18 @@ import com.scold.app.data.provider.MediaRepository
 import com.scold.app.data.repo.RepositoryManager
 import com.scold.app.data.store.ScoldStore
 import com.scold.app.data.sync.AuthSyncManager
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -72,7 +78,7 @@ private class FallbackDns(private val primary: Dns?) : Dns {
     }
 }
 
-class ScoldApp : Application() {
+class ScoldApp : Application(), ImageLoaderFactory {
     @Volatile
     lateinit var httpClient: OkHttpClient
         private set
@@ -95,6 +101,7 @@ class ScoldApp : Application() {
         private set
 
     private val sharedCookieJar = InMemoryCookieJar()
+    private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
 
     override fun onCreate() {
         super.onCreate()
@@ -124,6 +131,52 @@ class ScoldApp : Application() {
         )
     }
 
+    override fun newImageLoader(): ImageLoader {
+        // Tuned for locked 120 FPS poster carousels (hardware bitmaps + large memory/disk cache)
+        return ImageLoader.Builder(this)
+            .okHttpClient { httpClient }
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.28)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("coil_images"))
+                    .maxSizeBytes(120L * 1024L * 1024L)
+                    .build()
+            }
+            .allowHardware(true)
+            .crossfade(140)
+            .respectCacheHeaders(false)
+            .build()
+    }
+
+    fun isOnWifi(): Boolean = downloadManager.isOnWifi()
+
+    fun getCacheSizeBytes(): Long = runCatching {
+        cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    fun getAvailableStorageBytes(): Long = runCatching {
+        filesDir.usableSpace
+    }.getOrDefault(0L)
+
+    fun getTotalStorageBytes(): Long = runCatching {
+        filesDir.totalSpace
+    }.getOrDefault(0L)
+
+    fun clearTempFiles(): Long = runCatching {
+        var freed = 0L
+        cacheDir.listFiles()?.forEach { f ->
+            if (f.name != "cs3_dex" && f.name != "cs3_opt") {
+                val sz = f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                if (f.deleteRecursively()) freed += sz
+            }
+        }
+        freed
+    }.getOrDefault(0L)
+
     fun rebuildHttpClient(settings: ScoldSettings) {
         httpClient = buildHttpClient(settings)
         playerHttpClient = buildPlayerHttpClient(settings)
@@ -141,11 +194,13 @@ class ScoldApp : Application() {
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
         val baseBuilder = OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout + 10L, TimeUnit.SECONDS)
             .writeTimeout(timeout, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .retryOnConnectionFailure(settings.connectionRetries > 0)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
@@ -162,16 +217,18 @@ class ScoldApp : Application() {
     }
 
     private fun buildPlayerHttpClient(settings: ScoldSettings): OkHttpClient {
-        val timeout = settings.requestTimeoutSeconds.coerceIn(12, 60).toLong()
+        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 60).toLong()
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
-        // Dedicated video streaming client: system DNS first for CDN geo-routing accuracy,
-        // generous timeouts, retry on drop, shared cookies, and clean UA header.
+        // Dedicated high-throughput streaming client: pooled HTTP/2 keep-alive connections,
+        // system DNS first for CDN geo-routing accuracy, fast connect, retry on drop.
         return OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout + 25L, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .retryOnConnectionFailure(settings.connectionRetries > 0)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->

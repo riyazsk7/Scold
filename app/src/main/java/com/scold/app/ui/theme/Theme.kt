@@ -1,33 +1,54 @@
 package com.scold.app.ui.theme
 
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 
 /**
- * Nuvio-inspired dark obsidian cinematic design system.
- * Keeps `Crimson` / `CrimsonBright` / `CrimsonSoft` property names for backward compatibility
- * while driving live accent switching across 6 curated palettes.
+ * Nuvio-inspired adaptive design system supporting:
+ * - Dark / Light / System theme mode
+ * - Dynamic Material You colors (Android 12+)
+ * - 4 Background styles (Obsidian, AMOLED, Midnight, Graphite)
+ * - 6 Curated accent palettes
+ * - Live font scaling & UI density
  */
 object ScoldColors {
-    val Background = Color(0xFF07080B)
-    val Surface = Color(0xFF0F1117)
-    val SurfaceElevated = Color(0xFF161922)
-    val SurfaceBright = Color(0xFF202431)
+    var Background by mutableStateOf(Color(0xFF07080B))
+        private set
+    var Surface by mutableStateOf(Color(0xFF0F1117))
+        private set
+    var SurfaceElevated by mutableStateOf(Color(0xFF161922))
+        private set
+    var SurfaceBright by mutableStateOf(Color(0xFF202431))
+        private set
+    var Border by mutableStateOf(Color(0xFF222634))
+        private set
+
+    var isLightMode by mutableStateOf(false)
+        private set
+
     val GlassSurface = Color(0xCC11131A)
     val GlassSurfaceLight = Color(0x22FFFFFF)
     val GlassBorder = Color(0x22FFFFFF)
     val GlassBorderStrong = Color(0x38FFFFFF)
-    val Border = Color(0xFF222634)
 
     var Crimson by mutableStateOf(Color(0xFF38BDF8))
         private set
@@ -44,14 +65,18 @@ object ScoldColors {
     val GlassEdgeBrush: Brush
         get() = Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.06f)
+                Color.White.copy(alpha = if (isLightMode) 0.45f else 0.22f),
+                Color.White.copy(alpha = if (isLightMode) 0.12f else 0.06f)
             )
         )
 
-    val TextPrimary = Color(0xFFF5F7FA)
-    val TextSecondary = Color(0xFFA6AEBE)
-    val TextMuted = Color(0xFF6E7687)
+    var TextPrimary by mutableStateOf(Color(0xFFF5F7FA))
+        private set
+    var TextSecondary by mutableStateOf(Color(0xFFA6AEBE))
+        private set
+    var TextMuted by mutableStateOf(Color(0xFF6E7687))
+        private set
+
     val Success = Color(0xFF34D399)
     val Warning = Color(0xFFFBBF24)
     val Danger = Color(0xFFFB7185)
@@ -67,8 +92,69 @@ object ScoldColors {
         "Rose" to Color(0xFFF472B6)
     )
 
-    fun applyAccent(name: String) {
-        when (name) {
+    val backgroundOptions = listOf("Obsidian", "AMOLED", "Midnight", "Graphite")
+
+    fun applyPalette(
+        accentName: String,
+        useLight: Boolean,
+        backgroundStyle: String,
+        dynamicPrimary: Color? = null
+    ) {
+        isLightMode = useLight
+        if (useLight) {
+            Background = Color(0xFFF4F6FA)
+            Surface = Color(0xFFFFFFFF)
+            SurfaceElevated = Color(0xFFECEFF5)
+            SurfaceBright = Color(0xFFE0E5EE)
+            Border = Color(0xFFD1D7E2)
+            TextPrimary = Color(0xFF0E121B)
+            TextSecondary = Color(0xFF475063)
+            TextMuted = Color(0xFF727C91)
+        } else {
+            when (backgroundStyle) {
+                "AMOLED" -> {
+                    Background = Color(0xFF000000)
+                    Surface = Color(0xFF0A0A0D)
+                    SurfaceElevated = Color(0xFF131318)
+                    SurfaceBright = Color(0xFF1C1C24)
+                    Border = Color(0xFF20202A)
+                }
+                "Midnight" -> {
+                    Background = Color(0xFF050A14)
+                    Surface = Color(0xFF0B1324)
+                    SurfaceElevated = Color(0xFF121E36)
+                    SurfaceBright = Color(0xFF1A2947)
+                    Border = Color(0xFF1F3052)
+                }
+                "Graphite" -> {
+                    Background = Color(0xFF111216)
+                    Surface = Color(0xFF181A20)
+                    SurfaceElevated = Color(0xFF21242C)
+                    SurfaceBright = Color(0xFF2B2F39)
+                    Border = Color(0xFF313643)
+                }
+                else -> {
+                    Background = Color(0xFF07080B)
+                    Surface = Color(0xFF0F1117)
+                    SurfaceElevated = Color(0xFF161922)
+                    SurfaceBright = Color(0xFF202431)
+                    Border = Color(0xFF222634)
+                }
+            }
+            TextPrimary = Color(0xFFF5F7FA)
+            TextSecondary = Color(0xFFA6AEBE)
+            TextMuted = Color(0xFF6E7687)
+        }
+
+        if (dynamicPrimary != null) {
+            Crimson = dynamicPrimary
+            CrimsonBright = dynamicPrimary
+            CrimsonSoft = dynamicPrimary.copy(alpha = 0.22f)
+            AccentEnd = dynamicPrimary
+            return
+        }
+
+        when (accentName) {
             "Crimson" -> {
                 Crimson = Color(0xFFFF3B4E)
                 CrimsonBright = Color(0xFFFF6B79)
@@ -115,82 +201,149 @@ object ScoldColors {
     }
 }
 
-private val ScoldTypography = Typography(
+private fun buildTypography(textPrimary: Color, textSecondary: Color, textMuted: Color) = Typography(
     displaySmall = TextStyle(
         fontSize = 28.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = (-0.7).sp,
         lineHeight = 32.sp,
-        color = ScoldColors.TextPrimary
+        color = textPrimary
     ),
     headlineMedium = TextStyle(
         fontSize = 23.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.4).sp,
         lineHeight = 28.sp,
-        color = ScoldColors.TextPrimary
+        color = textPrimary
     ),
     titleLarge = TextStyle(
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.25).sp,
-        color = ScoldColors.TextPrimary
+        color = textPrimary
     ),
     titleMedium = TextStyle(
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.1).sp,
-        color = ScoldColors.TextPrimary
+        color = textPrimary
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 20.sp,
-        color = ScoldColors.TextSecondary
+        color = textSecondary
     ),
     bodySmall = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 16.sp,
-        color = ScoldColors.TextMuted
+        color = textMuted
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.1.sp,
-        color = ScoldColors.TextPrimary
+        color = textPrimary
     ),
     labelSmall = TextStyle(
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.5.sp,
-        color = ScoldColors.TextSecondary
+        color = textSecondary
     )
 )
 
 @Composable
-fun ScoldTheme(accentName: String = "Arctic", content: @Composable () -> Unit) {
-    ScoldColors.applyAccent(accentName)
-    val scheme = darkColorScheme(
-        primary = ScoldColors.Crimson,
-        onPrimary = Color(0xFF07080B),
-        primaryContainer = ScoldColors.CrimsonSoft,
-        onPrimaryContainer = Color.White,
-        secondary = ScoldColors.TextSecondary,
-        onSecondary = Color.Black,
+fun ScoldTheme(
+    accentName: String = "Arctic",
+    themeMode: String = "Dark",
+    dynamicColors: Boolean = false,
+    backgroundStyle: String = "Obsidian",
+    fontScaleMultiplier: Float = 1.0f,
+    uiDensity: String = "Comfortable",
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themeMode) {
+        "Light" -> false
+        "System" -> systemDark
+        else -> true
+    }
+
+    val dynamicScheme = if (dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else null
+
+    ScoldColors.applyPalette(
+        accentName = accentName,
+        useLight = !useDark,
+        backgroundStyle = backgroundStyle,
+        dynamicPrimary = dynamicScheme?.primary
+    )
+
+    val scheme = dynamicScheme?.copy(
         background = ScoldColors.Background,
-        onBackground = ScoldColors.TextPrimary,
         surface = ScoldColors.Surface,
-        onSurface = ScoldColors.TextPrimary,
         surfaceVariant = ScoldColors.SurfaceElevated,
+        onBackground = ScoldColors.TextPrimary,
+        onSurface = ScoldColors.TextPrimary,
         onSurfaceVariant = ScoldColors.TextSecondary,
-        outline = ScoldColors.Border,
-        error = ScoldColors.Danger,
-        onError = Color.White
+        outline = ScoldColors.Border
+    ) ?: if (useDark) {
+        darkColorScheme(
+            primary = ScoldColors.Crimson,
+            onPrimary = Color(0xFF07080B),
+            primaryContainer = ScoldColors.CrimsonSoft,
+            onPrimaryContainer = Color.White,
+            secondary = ScoldColors.TextSecondary,
+            onSecondary = Color.Black,
+            background = ScoldColors.Background,
+            onBackground = ScoldColors.TextPrimary,
+            surface = ScoldColors.Surface,
+            onSurface = ScoldColors.TextPrimary,
+            surfaceVariant = ScoldColors.SurfaceElevated,
+            onSurfaceVariant = ScoldColors.TextSecondary,
+            outline = ScoldColors.Border,
+            error = ScoldColors.Danger,
+            onError = Color.White
+        )
+    } else {
+        lightColorScheme(
+            primary = ScoldColors.Crimson,
+            onPrimary = Color.White,
+            primaryContainer = ScoldColors.CrimsonSoft,
+            onPrimaryContainer = ScoldColors.TextPrimary,
+            secondary = ScoldColors.TextSecondary,
+            onSecondary = Color.White,
+            background = ScoldColors.Background,
+            onBackground = ScoldColors.TextPrimary,
+            surface = ScoldColors.Surface,
+            onSurface = ScoldColors.TextPrimary,
+            surfaceVariant = ScoldColors.SurfaceElevated,
+            onSurfaceVariant = ScoldColors.TextSecondary,
+            outline = ScoldColors.Border,
+            error = ScoldColors.Danger,
+            onError = Color.White
+        )
+    }
+
+    val baseDensity = LocalDensity.current
+    val densityFactor = when (uiDensity) {
+        "Compact" -> 0.92f
+        "Spacious" -> 1.08f
+        else -> 1.0f
+    }
+    val customDensity = Density(
+        density = baseDensity.density * densityFactor,
+        fontScale = (baseDensity.fontScale * fontScaleMultiplier.coerceIn(0.85f, 1.3f))
     )
-    MaterialTheme(
-        colorScheme = scheme,
-        typography = ScoldTypography,
-        content = content
-    )
+
+    CompositionLocalProvider(LocalDensity provides customDensity) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = buildTypography(ScoldColors.TextPrimary, ScoldColors.TextSecondary, ScoldColors.TextMuted),
+            content = content
+        )
+    }
 }

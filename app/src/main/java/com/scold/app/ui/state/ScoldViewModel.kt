@@ -60,6 +60,9 @@ data class ScoldUiState(
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val downloads: List<DownloadItem> = emptyList(),
     val downloadStorageBytes: Long = 0L,
+    val cacheSizeBytes: Long = 0L,
+    val availableStorageBytes: Long = 0L,
+    val totalStorageBytes: Long = 0L,
     val activeAccount: UserAccount? = null,
     val isAuthBusy: Boolean = false,
     val isSyncing: Boolean = false,
@@ -113,17 +116,24 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
             val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
             val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
+            val cacheBytes = withContext(Dispatchers.IO) { app.getCacheSizeBytes() }
+            val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
+            val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }
 
             _uiState.update {
                 it.copy(
                     settings = savedSettings,
+                    selectedHomeCategory = savedSettings.defaultHomeSection.ifBlank { "All" },
                     repos = savedRepos,
                     remotePlugins = cachedRemote,
                     installedPlugins = savedPlugins,
                     myList = savedList,
                     continueWatching = savedCw,
                     recentSearches = savedSearches,
-                    activeAccount = savedAccount
+                    activeAccount = savedAccount,
+                    cacheSizeBytes = cacheBytes,
+                    availableStorageBytes = availBytes,
+                    totalStorageBytes = totalBytes
                 )
             }
 
@@ -676,7 +686,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectHomeProvider(provider: String) {
-        _uiState.update { it.copy(selectedHomeProvider = provider) }
+        _uiState.update { it.copy(selectedHomeProvider = provider, selectedHomeCategory = "All") }
         refreshHome(providerFilter = provider)
     }
 
@@ -830,8 +840,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sortByPreferredQuality(streams: List<StreamSource>): List<StreamSource> {
-        val pref = _uiState.value.settings.preferredQuality
-        val targetQ = when (pref) {
+        val st = _uiState.value.settings
+        val onWifi = app.isOnWifi()
+        val effectivePref = when {
+            st.dataSaverMode && !onWifi -> "480p"
+            st.dataSaverMode -> "720p"
+            onWifi && st.wifiQuality != "Auto" -> st.wifiQuality
+            !onWifi && st.mobileDataQuality != "Auto" -> st.mobileDataQuality
+            st.autoQualitySelection -> "Auto"
+            else -> st.preferredQuality
+        }
+        val targetQ = when (effectivePref) {
             "4K" -> 2160
             "1080p" -> 1080
             "720p" -> 720
@@ -1068,11 +1087,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (prev.dnsProvider != next.dnsProvider ||
             prev.requestTimeoutSeconds != next.requestTimeoutSeconds ||
+            prev.connectionRetries != next.connectionRetries ||
             prev.customUserAgent != next.customUserAgent
         ) {
             app.rebuildHttpClient(next)
         }
         scheduleAutoSync()
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            val cacheBytes = withContext(Dispatchers.IO) { app.getCacheSizeBytes() }
+            val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
+            val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }
+            val dlBytes = withContext(Dispatchers.IO) { downloadManager.getTotalStorageBytes() }
+            _uiState.update {
+                it.copy(
+                    cacheSizeBytes = cacheBytes,
+                    availableStorageBytes = availBytes,
+                    totalStorageBytes = totalBytes,
+                    downloadStorageBytes = dlBytes
+                )
+            }
+        }
     }
 
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
@@ -1083,7 +1120,36 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 coil.Coil.imageLoader(app).diskCache?.clear()
             }
             runCatching { app.cacheDir.deleteRecursively() }
+            refreshStorageStats()
             showStatus("Image & network cache cleared")
         }
+    }
+
+    fun clearTempFiles() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = app.clearTempFiles()
+            refreshStorageStats()
+            val mb = freed / (1024f * 1024f)
+            showStatus(
+                if (freed > 0L) String.format("Cleared %.1f MB of temporary files", mb)
+                else "No temporary files to clear"
+            )
+        }
+    }
+
+    fun resetSettingsToDefault() {
+        val currentCloud = _uiState.value.settings.cloudSyncConfig
+        val fresh = ScoldSettings(cloudSyncConfig = currentCloud)
+        _uiState.update {
+            it.copy(
+                settings = fresh,
+                selectedHomeCategory = fresh.defaultHomeSection,
+                statusMessage = "All settings reset to defaults"
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveSettings(fresh)
+        }
+        app.rebuildHttpClient(fresh)
     }
 }
