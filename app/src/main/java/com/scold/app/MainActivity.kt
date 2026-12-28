@@ -64,7 +64,7 @@ enum class ScoldTab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
     Search("Search", Icons.Rounded.Search),
     Repos("Repos", Icons.Rounded.Extension),
-    MyList("My List", Icons.Rounded.Bookmark),
+    Library("Library", Icons.Rounded.Bookmark),
     Settings("Settings", Icons.Rounded.Settings)
 }
 
@@ -77,7 +77,8 @@ class MainActivity : ComponentActivity() {
         handleRepoDeepLink(intent)
 
         setContent {
-            ScoldTheme {
+            val state by viewModel.uiState.collectAsState()
+            ScoldTheme(accentName = state.settings.accentTheme) {
                 ScoldRootApp(viewModel = viewModel)
             }
         }
@@ -157,21 +158,36 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 onUninstallPlugin = viewModel::uninstallPlugin
             )
 
-            ScoldTab.MyList -> MyListScreen(
+            ScoldTab.Library -> MyListScreen(
                 state = state,
                 onItemClick = viewModel::openDetails,
                 onResume = { url, provider -> viewModel.openDetailsByRef(url, provider) },
-                onRemoveHistory = viewModel::removeContinueWatching
+                onRemoveHistory = viewModel::removeContinueWatching,
+                onPauseDownload = viewModel::pauseDownload,
+                onResumeDownload = viewModel::resumeDownload,
+                onDeleteDownload = viewModel::deleteDownload,
+                onPlayOffline = viewModel::playOfflineDownload,
+                onClearAllDownloads = viewModel::clearAllDownloads
             )
 
             ScoldTab.Settings -> SettingsScreen(
                 state = state,
                 onUpdateSettings = viewModel::updateSettings,
+                onSignIn = viewModel::signInWithEmail,
+                onSignUp = viewModel::signUpWithEmail,
+                onResetPassword = viewModel::sendPasswordReset,
+                onSignOut = viewModel::signOut,
+                onSyncNow = { viewModel.syncNow(silent = false) },
+                onExportBackupJson = viewModel::exportBackupJson,
+                onImportBackupJson = viewModel::importBackupJson,
+                onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
+                onClearAllDownloads = viewModel::clearAllDownloads,
+                onClearSearchHistory = viewModel::clearRecentSearches,
+                onClearWatchHistory = viewModel::clearWatchHistory,
                 onClearCache = viewModel::clearCache
             )
         }
 
-        // Floating glass bottom navigation bar
         val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
         val showPlayer = state.playerRequest != null
 
@@ -223,7 +239,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Details overlay
         AnimatedVisibility(
             visible = showDetails && !showPlayer,
             enter = fadeIn(),
@@ -235,17 +250,17 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 onToggleMyList = viewModel::toggleMyList,
                 onPlayClicked = viewModel::loadStreamsAndShowPicker,
                 onStreamSelected = viewModel::startPlayback,
+                onStreamDownload = viewModel::startDownload,
                 onDismissStreamPicker = viewModel::dismissStreamPicker,
                 onRecommendationClick = viewModel::openDetails
             )
         }
 
-        // Fullscreen Media3 video player overlay
         val activeRequest = state.playerRequest
         if (activeRequest != null) {
             PlayerOverlay(
                 request = activeRequest,
-                autoPlayNext = state.settings.autoPlayNext,
+                settings = state.settings,
                 onSaveProgress = viewModel::savePlaybackProgress,
                 onPlayNextEpisode = viewModel::playNextEpisode,
                 onClose = viewModel::closePlayer

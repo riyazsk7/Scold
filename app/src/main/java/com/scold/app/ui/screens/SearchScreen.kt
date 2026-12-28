@@ -165,7 +165,7 @@ fun SearchScreen(
 
             state.searchResults.isNotEmpty() -> {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
                     contentPadding = PaddingValues(bottom = 110.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -174,7 +174,7 @@ fun SearchScreen(
                         MediaPosterCard(
                             item = item,
                             onClick = { onItemClick(item) },
-                            showProviderBadge = true
+                            showProviderBadge = state.settings.showProviderBadges
                         )
                     }
                 }

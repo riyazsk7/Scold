@@ -2,6 +2,7 @@ package com.scold.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,15 +22,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,11 +89,10 @@ fun ExtensionsScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
     var filterText by remember { mutableStateOf("") }
+    var selectedRepoFilter by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 1) {
-            onLoadDirectory(false)
-        }
+        if (selectedTab == 1) onLoadDirectory(false)
     }
 
     if (showAddDialog) {
@@ -115,7 +118,7 @@ fun ExtensionsScreen(
             Column {
                 Text("Repositories", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "${state.installedPlugins.count { it.enabled }} active • ${state.repos.size} repos added",
+                    "${state.installedPlugins.count { it.enabled }} active • ${state.repos.size} repos • ${state.remotePlugins.size} available",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -167,12 +170,19 @@ fun ExtensionsScreen(
             onValueChange = { filterText = it },
             placeholder = {
                 Text(
-                    if (selectedTab == 0) "Filter extensions or repos…" else "Search all CloudStream repos…",
+                    if (selectedTab == 0) "Filter extensions, language, type…" else "Search all CloudStream repos…",
                     fontSize = 13.sp,
                     color = ScoldColors.TextMuted
                 )
             },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted) },
+            trailingIcon = {
+                if (filterText.isNotEmpty()) {
+                    IconButton(onClick = { filterText = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted)
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -192,7 +202,14 @@ fun ExtensionsScreen(
             InstalledAndAvailableTab(
                 state = state,
                 filter = filterText,
-                onRemoveRepo = onRemoveRepo,
+                selectedRepoUrl = selectedRepoFilter,
+                onSelectRepoFilter = { url ->
+                    selectedRepoFilter = if (selectedRepoFilter == url) null else url
+                },
+                onRemoveRepo = { repo ->
+                    if (selectedRepoFilter == repo.url) selectedRepoFilter = null
+                    onRemoveRepo(repo)
+                },
                 onInstallPlugin = onInstallPlugin,
                 onTogglePlugin = onTogglePlugin,
                 onUninstallPlugin = onUninstallPlugin,
@@ -202,7 +219,9 @@ fun ExtensionsScreen(
             AllReposDirectoryTab(
                 state = state,
                 filter = filterText,
-                onAddRepo = onAddRepo,
+                onAddRepo = { url, verified ->
+                    onAddRepo(url, verified)
+                },
                 onAddAllVerified = onAddAllVerified,
                 onRetry = { onLoadDirectory(true) }
             )
@@ -214,6 +233,8 @@ fun ExtensionsScreen(
 private fun InstalledAndAvailableTab(
     state: ScoldUiState,
     filter: String,
+    selectedRepoUrl: String?,
+    onSelectRepoFilter: (String) -> Unit,
     onRemoveRepo: (RepoEntry) -> Unit,
     onInstallPlugin: (RemotePlugin) -> Unit,
     onTogglePlugin: (InstalledPlugin) -> Unit,
@@ -221,17 +242,22 @@ private fun InstalledAndAvailableTab(
     onBrowseAllRepos: () -> Unit
 ) {
     val q = filter.trim().lowercase()
+    val remoteById = remember(state.remotePlugins) {
+        state.remotePlugins.associateBy { it.uniqueId }
+    }
     val filteredInstalled = state.installedPlugins.filter {
-        q.isEmpty() || it.name.lowercase().contains(q) || it.repoName.lowercase().contains(q)
+        (selectedRepoUrl == null || it.repoUrl == selectedRepoUrl) &&
+            (q.isEmpty() || it.name.lowercase().contains(q) || it.repoName.lowercase().contains(q))
     }
     val installedIds = state.installedPlugins.map { it.uniqueId }.toSet()
     val filteredAvailable = state.remotePlugins.filter {
-        it.uniqueId !in installedIds && (
-            q.isEmpty() ||
+        it.uniqueId !in installedIds &&
+            (selectedRepoUrl == null || it.repoUrl == selectedRepoUrl) &&
+            (q.isEmpty() ||
                 it.name.lowercase().contains(q) ||
                 it.repoName.lowercase().contains(q) ||
-                it.tvTypes.any { t -> t.lowercase().contains(q) }
-            )
+                it.language?.lowercase()?.contains(q) == true ||
+                it.tvTypes.any { t -> t.lowercase().contains(q) })
     }
 
     LazyColumn(
@@ -253,7 +279,7 @@ private fun InstalledAndAvailableTab(
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Syncing repositories…", style = MaterialTheme.typography.bodySmall)
+                    Text("Syncing repositories (mirror fallback active)…", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -281,7 +307,7 @@ private fun InstalledAndAvailableTab(
                         )
                         Text("No repositories added yet", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Browse the community All Repos directory or paste any CloudStream repo.json URL to install .cs3 extensions.",
+                            "Browse the All Repos directory or paste any repo.json URL / shortcode (e.g. phisher, csx, cnc, official, mega).",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
@@ -299,10 +325,34 @@ private fun InstalledAndAvailableTab(
 
         if (state.repos.isNotEmpty()) {
             item {
-                Text("Added Repositories", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Added Repositories (tap to filter)", style = MaterialTheme.typography.titleMedium)
+                    if (selectedRepoUrl != null) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onSelectRepoFilter(selectedRepoUrl) },
+                            label = { Text("Show All", fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ScoldColors.CrimsonSoft,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
             }
             items(state.repos, key = { it.url }) { repo ->
-                AddedRepoCard(repo = repo, onRemove = { onRemoveRepo(repo) })
+                AddedRepoCard(
+                    repo = repo,
+                    selected = repo.url == selectedRepoUrl,
+                    onClick = { onSelectRepoFilter(repo.url) },
+                    onRemove = { onRemoveRepo(repo) }
+                )
             }
         }
 
@@ -311,8 +361,13 @@ private fun InstalledAndAvailableTab(
                 Text("Installed Extensions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
             }
             items(filteredInstalled, key = { "inst_${it.uniqueId}" }) { plugin ->
+                val remoteMatch = remoteById[plugin.uniqueId]
+                val hasUpdate = remoteMatch != null && remoteMatch.version > plugin.version
                 InstalledPluginCard(
                     plugin = plugin,
+                    hasUpdate = hasUpdate,
+                    isBusy = plugin.uniqueId in state.busyPluginIds,
+                    onUpdate = { if (remoteMatch != null) onInstallPlugin(remoteMatch) },
                     onToggle = { onTogglePlugin(plugin) },
                     onUninstall = { onUninstallPlugin(plugin) }
                 )
@@ -327,7 +382,7 @@ private fun InstalledAndAvailableTab(
                     modifier = Modifier.padding(top = 10.dp)
                 )
             }
-            items(filteredAvailable.take(150), key = { "rem_${it.uniqueId}" }) { plugin ->
+            items(filteredAvailable.take(250), key = { "rem_${it.uniqueId}" }) { plugin ->
                 RemotePluginCard(
                     plugin = plugin,
                     isBusy = plugin.uniqueId in state.busyPluginIds,
@@ -353,12 +408,13 @@ private fun AllReposDirectoryTab(
             it.description.lowercase().contains(q) ||
             it.url.lowercase().contains(q)
     }
+    val stillLoadingCount = state.directoryRepos.count { !it.isLoaded }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (state.isLoadingDirectory) {
+        if (state.isLoadingDirectory && state.directoryRepos.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -375,7 +431,7 @@ private fun AllReposDirectoryTab(
                     }
                 }
             }
-        } else if (state.directoryError != null) {
+        } else if (state.directoryError != null && state.directoryRepos.isEmpty()) {
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -389,6 +445,11 @@ private fun AllReposDirectoryTab(
                     ) {
                         Text("Could not load repository directory", style = MaterialTheme.typography.titleMedium)
                         Text(state.directoryError, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Tip: Check DNS-over-HTTPS (Cloudflare) in Settings → Network if raw.githubusercontent.com is blocked by your ISP.",
+                            fontSize = 11.sp,
+                            color = ScoldColors.TextSecondary
+                        )
                         Button(
                             onClick = onRetry,
                             colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
@@ -397,6 +458,25 @@ private fun AllReposDirectoryTab(
                 }
             }
         } else {
+            if (stillLoadingCount > 0) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = ScoldColors.Crimson,
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            "Enriching details ($stillLoadingCount remaining)…",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
             if (filtered.any { it.isVerified && !it.isAdded }) {
                 item {
                     OutlinedButton(
@@ -423,12 +503,26 @@ private fun AllReposDirectoryTab(
 }
 
 @Composable
-private fun AddedRepoCard(repo: RepoEntry, onRemove: () -> Unit) {
+private fun AddedRepoCard(
+    repo: RepoEntry,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.Border),
-        modifier = Modifier.fillMaxWidth()
+        color = if (selected) ScoldColors.CrimsonSoft else ScoldColors.Surface,
+        border = BorderStroke(
+            if (selected) 1.2.dp else 0.7.dp,
+            when {
+                selected -> ScoldColors.Crimson
+                repo.lastError != null -> ScoldColors.Warning.copy(alpha = 0.6f)
+                else -> ScoldColors.Border
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -451,6 +545,15 @@ private fun AddedRepoCard(repo: RepoEntry, onRemove: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (repo.lastError != null) {
+                    Text(
+                        "⚠ ${repo.lastError}",
+                        fontSize = 10.sp,
+                        color = ScoldColors.Warning,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             IconButton(onClick = onRemove) {
                 Icon(Icons.Rounded.Delete, contentDescription = "Remove Repo", tint = ScoldColors.TextMuted, modifier = Modifier.size(20.dp))
@@ -462,6 +565,9 @@ private fun AddedRepoCard(repo: RepoEntry, onRemove: () -> Unit) {
 @Composable
 private fun InstalledPluginCard(
     plugin: InstalledPlugin,
+    hasUpdate: Boolean,
+    isBusy: Boolean,
+    onUpdate: () -> Unit,
     onToggle: () -> Unit,
     onUninstall: () -> Unit
 ) {
@@ -477,7 +583,7 @@ private fun InstalledPluginCard(
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ScoldImage(
                 url = plugin.iconUrl,
@@ -512,6 +618,15 @@ private fun InstalledPluginCard(
                     )
                 }
             }
+            if (hasUpdate) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ScoldColors.Crimson)
+                } else {
+                    IconButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Update, contentDescription = "Update", tint = ScoldColors.Verified, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
             Switch(
                 checked = plugin.enabled,
                 onCheckedChange = { onToggle() },
@@ -522,7 +637,7 @@ private fun InstalledPluginCard(
                     uncheckedTrackColor = ScoldColors.Surface
                 )
             )
-            IconButton(onClick = onUninstall, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onUninstall, modifier = Modifier.size(30.dp)) {
                 Icon(Icons.Rounded.Delete, contentDescription = "Uninstall", tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
             }
         }
@@ -569,7 +684,7 @@ private fun RemotePluginCard(
                 }
                 Text(
                     buildString {
-                        append("v${plugin.version}")
+                        append("v${plugin.version} • ${plugin.repoName}")
                         if (!plugin.language.isNullOrBlank()) append(" • ${plugin.language}")
                         if (plugin.tvTypes.isNotEmpty()) append(" • ${plugin.tvTypes.take(2).joinToString("/")}")
                     },

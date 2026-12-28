@@ -15,7 +15,8 @@ data class RepoEntry(
     val addedAt: Long = System.currentTimeMillis(),
     val lastSyncedAt: Long = 0L,
     val pluginCount: Int = 0,
-    val isVerified: Boolean = false
+    val isVerified: Boolean = false,
+    val lastError: String? = null
 )
 
 /**
@@ -28,7 +29,8 @@ data class DirectoryRepo(
     val iconUrl: String? = null,
     val isVerified: Boolean = false,
     val pluginCount: Int = 0,
-    val isAdded: Boolean = false
+    val isAdded: Boolean = false,
+    val isLoaded: Boolean = false
 )
 
 /**
@@ -181,20 +183,138 @@ data class ContinueWatchingItem(
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+// --- Offline Downloads ---
+
+enum class DownloadStatus {
+    QUEUED,
+    DOWNLOADING,
+    PAUSED,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
+data class DownloadItem(
+    val id: String,
+    val mediaId: String,
+    val title: String,
+    val subtitle: String = "",
+    val mediaUrl: String,
+    val providerName: String,
+    val posterUrl: String? = null,
+    val backgroundUrl: String? = null,
+    val type: String = TvType.Movie.name,
+    val episodeData: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val streamUrl: String,
+    val streamName: String,
+    val qualityLabel: String = "Auto",
+    val referer: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val isM3u8: Boolean = false,
+    val localPath: String = "",
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
+    val segmentsDone: Int = 0,
+    val segmentsTotal: Int = 0,
+    val speedBytesPerSec: Long = 0L,
+    val status: DownloadStatus = DownloadStatus.QUEUED,
+    val errorMessage: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val progress: Float
+        get() = when {
+            status == DownloadStatus.COMPLETED -> 1f
+            isM3u8 && segmentsTotal > 0 -> (segmentsDone.toFloat() / segmentsTotal.toFloat()).coerceIn(0f, 1f)
+            totalBytes > 0L -> (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
+}
+
+// --- Email Login & Sync ---
+
+data class CloudSyncConfig(
+    val firebaseProjectId: String = "",
+    val firebaseApiKey: String = ""
+) {
+    val isConfigured: Boolean
+        get() = firebaseProjectId.isNotBlank() && firebaseApiKey.isNotBlank()
+}
+
+data class UserAccount(
+    val email: String,
+    val displayName: String = "",
+    val uid: String = "",
+    val idToken: String = "",
+    val refreshToken: String = "",
+    val isCloudBacked: Boolean = false,
+    val lastSyncedAt: Long = 0L
+)
+
+data class LocalAccountRecord(
+    val email: String,
+    val displayName: String,
+    val saltHex: String,
+    val passwordHashHex: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class SyncPayload(
+    val myList: List<MediaItem> = emptyList(),
+    val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
+    val settings: ScoldSettings = ScoldSettings(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+// --- Expanded Settings ---
+
 data class ScoldSettings(
+    // Repositories & Extensions
     val repoDirectoryUrl: String = DEFAULT_REPO_DIRECTORY_URL,
+    val autoLoadPluginsOnStart: Boolean = true,
+    val autoCheckRepoUpdates: Boolean = true,
+    val useMirrorFallback: Boolean = true,
+    val showNsfwRepos: Boolean = false,
+    // Playback
     val preferredQuality: String = "Auto",
     val autoPlayNext: Boolean = true,
-    val autoLoadPluginsOnStart: Boolean = true,
+    val resumePlayback: Boolean = true,
+    val seekStepSeconds: Int = 10,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val defaultAspectMode: String = "Fit", // Fit, Zoom, Fill
+    val doubleTapToSeek: Boolean = true,
+    // Subtitles
     val subtitleSizeSp: Float = 18f,
+    val subtitleTextColor: String = "White", // White, Yellow, Cyan
+    val subtitleBgOpacity: Float = 0.55f,
+    val subtitleEdgeOutline: Boolean = true,
+    val preferredSubtitleLanguage: String = "English",
+    // Downloads
+    val wifiOnlyDownloads: Boolean = true,
+    val defaultDownloadQuality: String = "1080p",
+    // Appearance
+    val accentTheme: String = "Crimson", // Crimson, Blue, Emerald, Violet, Amber
+    val posterGridColumns: Int = 3,
+    val showProviderBadges: Boolean = true,
+    val showRatingBadges: Boolean = true,
+    // Network & Privacy
+    val dnsProvider: String = "Cloudflare", // Cloudflare, Google, System
+    val requestTimeoutSeconds: Int = 20,
+    val customUserAgent: String = DEFAULT_USER_AGENT,
     val preferredLanguage: String = "All",
-    val showNsfwRepos: Boolean = false
+    // Sync
+    val autoSyncOnChange: Boolean = true,
+    val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig()
 ) {
     companion object {
         const val DEFAULT_REPO_DIRECTORY_URL =
             "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json"
         const val OFFICIAL_CLOUDSTREAM_REPO_URL =
             "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json"
+        const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13; Scold) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     }
 }
 
@@ -213,5 +333,6 @@ data class PlayerLaunchRequest(
     val startPositionMs: Long = 0L,
     val preloadedStreams: List<StreamSource> = emptyList(),
     val preloadedSubtitles: List<SubtitleItem> = emptyList(),
-    val nextEpisode: EpisodeItem? = null
+    val nextEpisode: EpisodeItem? = null,
+    val isOfflineLocal: Boolean = false
 )

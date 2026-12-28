@@ -23,12 +23,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 
 /**
- * Downloads, verifies, unpacks, and dynamically loads CloudStream `.cs3` extensions
- * using Android's `DexClassLoader` against the real `com.lagradost.cloudstream3` API.
+ * Downloads (with automatic jsDelivr mirror fallback), verifies, unpacks, and dynamically
+ * loads CloudStream `.cs3` extensions using Android's `DexClassLoader` against the official
+ * `com.lagradost.cloudstream3` API.
  */
 class PluginEngine(
     private val context: Context,
-    private val httpClient: OkHttpClient
+    private val clientProvider: () -> OkHttpClient,
+    private val mirrorUrlTransform: (String) -> String?
 ) {
     private val tag = "ScoldPluginEngine"
     private val pluginsDir = File(context.filesDir, "cs3_plugins").apply { mkdirs() }
@@ -39,78 +41,92 @@ class PluginEngine(
     private val providerToPluginId = ConcurrentHashMap<String, String>()
     private val pluginIdToProviders = ConcurrentHashMap<String, List<MainAPI>>()
 
-    /**
-     * Downloads a `.cs3` plugin file, checks its SHA-256 if available, reads manifest.json,
-     * and returns the populated `InstalledPlugin` ready to be loaded.
-     */
-    suspend fun downloadPlugin(remote: RemotePlugin): Result<InstalledPlugin> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val safeName = safeFileName("${remote.repoUrl.hashCode()}_${remote.internalName}")
-                val targetFile = File(pluginsDir, "$safeName.cs3")
-                val tmpFile = File(pluginsDir, "$safeName.cs3.tmp")
+    suspend fun downloadPlugin(
+        remote: RemotePlugin,
+        useMirrorFallback: Boolean = true
+    ): Result<InstalledPlugin> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeName = safeFileName("${remote.repoUrl.hashCode()}_${remote.internalName}")
+            val targetFile = File(pluginsDir, "$safeName.cs3")
+            val tmpFile = File(pluginsDir, "$safeName.cs3.tmp")
 
-                val request = Request.Builder()
-                    .url(remote.url)
-                    .header("User-Agent", "Scold/1.0 (CloudStream-Compatible)")
-                    .build()
+            val candidates = buildList {
+                add(remote.url)
+                if (useMirrorFallback) {
+                    mirrorUrlTransform(remote.url)?.let { add(it) }
+                }
+            }
 
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        error("Download failed (HTTP ${response.code}) for ${remote.name}")
-                    }
-                    val body = response.body ?: error("Empty plugin download for ${remote.name}")
-                    body.byteStream().use { input ->
-                        FileOutputStream(tmpFile).use { output ->
-                            input.copyTo(output)
+            var lastError: Throwable? = null
+            var downloaded = false
+            val client = clientProvider()
+            for (url in candidates) {
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            error("HTTP ${response.code} downloading ${remote.name}")
+                        }
+                        response.body.byteStream().use { input ->
+                            FileOutputStream(tmpFile).use { output ->
+                                input.copyTo(output)
+                            }
                         }
                     }
-                }
-
-                // Verify SHA-256 digest when provided in plugins.json
-                val expectedHash = remote.fileHash
-                    ?.removePrefix("sha256-")
-                    ?.trim()
-                    ?.lowercase()
-                if (!expectedHash.isNullOrBlank()) {
-                    val actualHash = sha256Hex(tmpFile)
-                    if (actualHash != expectedHash) {
-                        Log.w(tag, "Hash mismatch for ${remote.name}: expected $expectedHash got $actualHash")
+                    if (tmpFile.length() > 0L) {
+                        downloaded = true
+                        break
                     }
+                } catch (t: Throwable) {
+                    lastError = t
                 }
-
-                if (!tmpFile.renameTo(targetFile)) {
-                    tmpFile.copyTo(targetFile, overwrite = true)
-                    tmpFile.delete()
-                }
-
-                val manifest = readManifest(targetFile)
-                InstalledPlugin(
-                    uniqueId = remote.uniqueId,
-                    name = remote.name,
-                    internalName = remote.internalName,
-                    repoUrl = remote.repoUrl,
-                    repoName = remote.repoName,
-                    downloadUrl = remote.url,
-                    localPath = targetFile.absolutePath,
-                    version = manifest?.optInt("version", remote.version) ?: remote.version,
-                    description = remote.description,
-                    authors = remote.authors,
-                    tvTypes = remote.tvTypes,
-                    iconUrl = remote.iconUrl,
-                    language = remote.language,
-                    enabled = true,
-                    fileSize = targetFile.length(),
-                    pluginClassName = manifest?.optString("pluginClassName")?.takeIf { it.isNotBlank() },
-                    requiresResources = manifest?.optBoolean("requiresResources", false) ?: false,
-                    installedAt = System.currentTimeMillis()
-                )
             }
-        }
+            if (!downloaded) {
+                throw lastError ?: IllegalStateException("Download failed for ${remote.name}")
+            }
 
-    /**
-     * Dynamically loads a `.cs3` archive and registers its `MainAPI` providers in `APIHolder`.
-     */
+            val expectedHash = remote.fileHash
+                ?.removePrefix("sha256-")
+                ?.trim()
+                ?.lowercase()
+            if (!expectedHash.isNullOrBlank()) {
+                val actualHash = sha256Hex(tmpFile)
+                if (actualHash != expectedHash) {
+                    Log.w(tag, "Hash mismatch for ${remote.name}: expected $expectedHash got $actualHash")
+                }
+            }
+
+            if (!tmpFile.renameTo(targetFile)) {
+                tmpFile.copyTo(targetFile, overwrite = true)
+                tmpFile.delete()
+            }
+
+            val manifest = readManifest(targetFile)
+            InstalledPlugin(
+                uniqueId = remote.uniqueId,
+                name = remote.name,
+                internalName = remote.internalName,
+                repoUrl = remote.repoUrl,
+                repoName = remote.repoName,
+                downloadUrl = remote.url,
+                localPath = targetFile.absolutePath,
+                version = manifest?.optInt("version", remote.version) ?: remote.version,
+                description = remote.description,
+                authors = remote.authors,
+                tvTypes = remote.tvTypes,
+                iconUrl = remote.iconUrl,
+                language = remote.language,
+                enabled = true,
+                fileSize = targetFile.length(),
+                pluginClassName = manifest?.optString("pluginClassName")?.takeIf { it.isNotBlank() },
+                requiresResources = manifest?.optBoolean("requiresResources", false) ?: false,
+                installedAt = System.currentTimeMillis()
+            )
+        }
+    }
+
     suspend fun loadPlugin(installed: InstalledPlugin): Result<InstalledPlugin> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -131,7 +147,6 @@ class PluginEngine(
                 val dexFile = File(dexCacheDir, "$safeKey.dex")
                 val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
 
-                // Extract classes.dex and mark read-only for Android 14+ DexClassLoader security
                 ZipFile(cs3File).use { zip ->
                     val dexEntry = zip.getEntry("classes.dex")
                         ?: error("classes.dex missing inside ${installed.name}.cs3")
@@ -184,6 +199,7 @@ class PluginEngine(
 
                 newProviders.forEach { api ->
                     providerToPluginId[api.name] = installed.uniqueId
+                    runCatching { APIHolder.addPluginMapping(api) }
                 }
 
                 loadedInstances[installed.uniqueId] = basePlugin
@@ -213,6 +229,7 @@ class PluginEngine(
                 }
             }
             providers.forEach { api ->
+                runCatching { APIHolder.removePluginMapping(api) }
                 providerToPluginId.remove(api.name)
             }
         }
@@ -245,7 +262,7 @@ class PluginEngine(
             ZipFile(cs3File).use { zip ->
                 val entry = zip.getEntry("manifest.json") ?: return@use null
                 val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
-                JSONObject(text)
+                JSONObject(text.removePrefix("\uFEFF").trim())
             }
         }.getOrNull()
     }

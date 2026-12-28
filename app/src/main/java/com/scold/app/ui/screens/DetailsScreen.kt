@@ -28,10 +28,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,8 +78,9 @@ fun DetailsOverlay(
     state: ScoldUiState,
     onDismiss: () -> Unit,
     onToggleMyList: (MediaItem) -> Unit,
-    onPlayClicked: (MediaDetails, String, EpisodeItem?) -> Unit,
+    onPlayClicked: (MediaDetails, String, EpisodeItem?, Boolean) -> Unit,
     onStreamSelected: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
+    onStreamDownload: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onDismissStreamPicker: () -> Unit,
     onRecommendationClick: (MediaItem) -> Unit
 ) {
@@ -150,7 +152,6 @@ fun DetailsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 60.dp)
                 ) {
-                    // Full-bleed backdrop
                     item {
                         Box(
                             modifier = Modifier
@@ -199,20 +200,20 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // Primary Play / My List controls
+                    // Primary Play / My List / Download controls
                     item {
+                        val primaryData = details.movieDataUrl ?: details.episodes.firstOrNull()?.data
+                        val primaryEp = if (details.movieDataUrl == null) details.episodes.firstOrNull() else null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val primaryData = details.movieDataUrl ?: details.episodes.firstOrNull()?.data
-                            val primaryEp = if (details.movieDataUrl == null) details.episodes.firstOrNull() else null
                             Button(
                                 onClick = {
                                     if (!primaryData.isNullOrBlank()) {
-                                        onPlayClicked(details, primaryData, primaryEp)
+                                        onPlayClicked(details, primaryData, primaryEp, false)
                                     }
                                 },
                                 enabled = !primaryData.isNullOrBlank(),
@@ -222,13 +223,13 @@ fun DetailsOverlay(
                                     contentColor = Color.Black
                                 ),
                                 modifier = Modifier
-                                    .weight(1.3f)
+                                    .weight(1.35f)
                                     .height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    if (primaryEp != null) "Play S${primaryEp.season} E${primaryEp.episode}" else "Play",
+                                    if (primaryEp != null) "Play S${primaryEp.season}E${primaryEp.episode}" else "Play",
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -243,13 +244,35 @@ fun DetailsOverlay(
                                     .height(48.dp)
                             ) {
                                 Icon(if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (inMyList) "Saved" else "My List", fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (inMyList) "Saved" else "List", fontWeight = FontWeight.SemiBold)
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ScoldColors.CrimsonSoft,
+                                border = BorderStroke(1.dp, ScoldColors.Crimson.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !primaryData.isNullOrBlank()) {
+                                        if (!primaryData.isNullOrBlank()) {
+                                            onPlayClicked(details, primaryData, primaryEp, true)
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = "Download",
+                                        tint = ScoldColors.CrimsonBright,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Plot & tags
                     if (!details.plot.isNullOrBlank()) {
                         item {
                             Text(
@@ -268,9 +291,7 @@ fun DetailsOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                details.tags.take(8).forEach { tag ->
-                                    SmallPill(tag)
-                                }
+                                details.tags.take(8).forEach { tag -> SmallPill(tag) }
                             }
                         }
                     }
@@ -285,7 +306,6 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // Episodes section
                     if (details.episodes.isNotEmpty()) {
                         item {
                             Row(
@@ -336,12 +356,12 @@ fun DetailsOverlay(
                             EpisodeRow(
                                 episode = ep,
                                 fallbackPoster = details.backgroundUrl ?: details.posterUrl,
-                                onClick = { onPlayClicked(details, ep.data, ep) }
+                                onPlay = { onPlayClicked(details, ep.data, ep, false) },
+                                onDownload = { onPlayClicked(details, ep.data, ep, true) }
                             )
                         }
                     }
 
-                    // Recommendations
                     if (details.recommendations.isNotEmpty()) {
                         item {
                             Text(
@@ -365,7 +385,7 @@ fun DetailsOverlay(
                     }
                 }
 
-                // Stream selector modal bottom sheet
+                // Stream selector bottom sheet (supports both Play & Download!)
                 if (state.streamPickerVisible) {
                     ModalBottomSheet(
                         onDismissRequest = onDismissStreamPicker,
@@ -379,7 +399,10 @@ fun DetailsOverlay(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Select Stream", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                if (state.streamPickerDownloadMode) "Select Stream to Download" else "Select Stream",
+                                style = MaterialTheme.typography.titleLarge
+                            )
                             Text(state.pendingStreamTitle, style = MaterialTheme.typography.bodySmall)
 
                             when {
@@ -418,13 +441,17 @@ fun DetailsOverlay(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable {
-                                                    onStreamSelected(details, stream, state.pendingEpisodeItem)
+                                                    if (state.streamPickerDownloadMode) {
+                                                        onStreamDownload(details, stream, state.pendingEpisodeItem)
+                                                    } else {
+                                                        onStreamSelected(details, stream, state.pendingEpisodeItem)
+                                                    }
                                                 }
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(14.dp),
+                                                modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(stream.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -446,8 +473,22 @@ fun DetailsOverlay(
                                                         stream.qualityLabel,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFFFF8F95),
+                                                        color = Color.White,
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onStreamDownload(details, stream, state.pendingEpisodeItem) },
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(CircleShape)
+                                                        .background(ScoldColors.SurfaceBright)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Download,
+                                                        contentDescription = "Download stream",
+                                                        tint = ScoldColors.CrimsonBright,
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                             }
@@ -469,7 +510,6 @@ fun DetailsOverlay(
             }
         }
 
-        // Back button overlay
         IconButton(
             onClick = onDismiss,
             modifier = Modifier
@@ -480,7 +520,7 @@ fun DetailsOverlay(
                 .background(Color(0xAA0A0A0D))
                 .border(0.7.dp, Color.White.copy(alpha = 0.2f), CircleShape)
         ) {
-            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
         }
     }
 }
@@ -489,19 +529,20 @@ fun DetailsOverlay(
 private fun EpisodeRow(
     episode: EpisodeItem,
     fallbackPoster: String?,
-    onClick: () -> Unit
+    onPlay: () -> Unit,
+    onDownload: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onPlay)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .width(124.dp)
+                .width(120.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(8.dp))
         ) {
@@ -548,6 +589,14 @@ private fun EpisodeRow(
                     color = ScoldColors.CrimsonBright
                 )
             }
+        }
+        IconButton(onClick = onDownload) {
+            Icon(
+                Icons.Rounded.Download,
+                contentDescription = "Download episode",
+                tint = ScoldColors.TextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }

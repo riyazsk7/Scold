@@ -4,37 +4,46 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.scold.app.data.model.ContinueWatchingItem
+import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.InstalledPlugin
+import com.scold.app.data.model.LocalAccountRecord
 import com.scold.app.data.model.MediaItem
+import com.scold.app.data.model.RemotePlugin
 import com.scold.app.data.model.RepoEntry
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.data.model.SyncPayload
+import com.scold.app.data.model.UserAccount
 import java.io.File
 
 /**
- * Lightweight atomic JSON store for Scold state (repos, installed plugins,
- * watchlist, continue watching, search history, and settings).
+ * Lightweight atomic JSON store for Scold state (repos, cached remote plugins,
+ * installed plugins, downloads, watchlist, continue watching, search history,
+ * email accounts, per-account sync snapshots, and settings).
  */
 class ScoldStore(context: Context) {
     private val gson = Gson()
     private val storeDir = File(context.filesDir, "scold_store").apply { mkdirs() }
+    private val profileDir = File(storeDir, "profiles").apply { mkdirs() }
 
     private fun file(name: String): File = File(storeDir, name)
+    private fun profileFile(email: String): File {
+        val safe = email.lowercase().trim().replace(Regex("[^a-z0-9._-]"), "_")
+        return File(profileDir, "$safe.json")
+    }
 
-    private inline fun <reified T> readJson(name: String, default: T): T {
-        val f = file(name)
-        if (!f.exists()) return default
+    private inline fun <reified T> readJsonFile(target: File, default: T): T {
+        if (!target.exists()) return default
         return try {
             val type = object : TypeToken<T>() {}.type
-            gson.fromJson<T>(f.readText(), type) ?: default
+            gson.fromJson<T>(target.readText(), type) ?: default
         } catch (_: Throwable) {
             default
         }
     }
 
-    private fun writeJson(name: String, value: Any) {
+    private fun writeJsonFile(target: File, value: Any) {
         try {
-            val target = file(name)
-            val tmp = File(storeDir, "$name.tmp")
+            val tmp = File(target.parentFile, "${target.name}.tmp")
             tmp.writeText(gson.toJson(value))
             if (!tmp.renameTo(target)) {
                 target.writeText(gson.toJson(value))
@@ -44,25 +53,68 @@ class ScoldStore(context: Context) {
         }
     }
 
-    fun loadRepos(): List<RepoEntry> = readJson("repos.json", emptyList())
-    fun saveRepos(repos: List<RepoEntry>) = writeJson("repos.json", repos)
+    fun loadRepos(): List<RepoEntry> = readJsonFile(file("repos.json"), emptyList())
+    fun saveRepos(repos: List<RepoEntry>) = writeJsonFile(file("repos.json"), repos)
 
-    fun loadInstalledPlugins(): List<InstalledPlugin> = readJson("installed_plugins.json", emptyList())
-    fun saveInstalledPlugins(plugins: List<InstalledPlugin>) = writeJson("installed_plugins.json", plugins)
+    fun loadCachedRemotePlugins(): List<RemotePlugin> =
+        readJsonFile(file("remote_plugins_cache.json"), emptyList())
 
-    fun loadMyList(): List<MediaItem> = readJson("my_list.json", emptyList())
-    fun saveMyList(items: List<MediaItem>) = writeJson("my_list.json", items)
+    fun saveCachedRemotePlugins(plugins: List<RemotePlugin>) =
+        writeJsonFile(file("remote_plugins_cache.json"), plugins)
+
+    fun loadInstalledPlugins(): List<InstalledPlugin> =
+        readJsonFile(file("installed_plugins.json"), emptyList())
+
+    fun saveInstalledPlugins(plugins: List<InstalledPlugin>) =
+        writeJsonFile(file("installed_plugins.json"), plugins)
+
+    fun loadMyList(): List<MediaItem> = readJsonFile(file("my_list.json"), emptyList())
+    fun saveMyList(items: List<MediaItem>) = writeJsonFile(file("my_list.json"), items)
 
     fun loadContinueWatching(): List<ContinueWatchingItem> =
-        readJson("continue_watching.json", emptyList())
+        readJsonFile(file("continue_watching.json"), emptyList())
 
     fun saveContinueWatching(items: List<ContinueWatchingItem>) =
-        writeJson("continue_watching.json", items.sortedByDescending { it.updatedAt }.take(60))
+        writeJsonFile(file("continue_watching.json"), items.sortedByDescending { it.updatedAt }.take(80))
 
-    fun loadRecentSearches(): List<String> = readJson("recent_searches.json", emptyList())
+    fun loadRecentSearches(): List<String> =
+        readJsonFile(file("recent_searches.json"), emptyList())
+
     fun saveRecentSearches(searches: List<String>) =
-        writeJson("recent_searches.json", searches.distinct().take(15))
+        writeJsonFile(file("recent_searches.json"), searches.distinct().take(20))
 
-    fun loadSettings(): ScoldSettings = readJson("settings.json", ScoldSettings())
-    fun saveSettings(settings: ScoldSettings) = writeJson("settings.json", settings)
+    fun loadDownloads(): List<DownloadItem> =
+        readJsonFile(file("downloads.json"), emptyList())
+
+    fun saveDownloads(items: List<DownloadItem>) =
+        writeJsonFile(file("downloads.json"), items.sortedByDescending { it.createdAt })
+
+    fun loadSettings(): ScoldSettings = readJsonFile(file("settings.json"), ScoldSettings())
+    fun saveSettings(settings: ScoldSettings) = writeJsonFile(file("settings.json"), settings)
+
+    // --- Accounts & Sync ---
+
+    fun loadActiveAccount(): UserAccount? = readJsonFile<UserAccount?>(file("active_account.json"), null)
+    fun saveActiveAccount(account: UserAccount?) {
+        val target = file("active_account.json")
+        if (account == null) target.delete() else writeJsonFile(target, account)
+    }
+
+    fun loadLocalAccounts(): List<LocalAccountRecord> =
+        readJsonFile(file("local_accounts.json"), emptyList())
+
+    fun saveLocalAccounts(records: List<LocalAccountRecord>) =
+        writeJsonFile(file("local_accounts.json"), records)
+
+    fun loadProfileSnapshot(email: String): SyncPayload? =
+        readJsonFile<SyncPayload?>(profileFile(email), null)
+
+    fun saveProfileSnapshot(email: String, payload: SyncPayload) =
+        writeJsonFile(profileFile(email), payload)
+
+    fun exportBackupJson(payload: SyncPayload): String = gson.toJson(payload)
+
+    fun parseBackupJson(json: String): SyncPayload =
+        gson.fromJson(json, SyncPayload::class.java)
+            ?: error("Invalid backup JSON")
 }

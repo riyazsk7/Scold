@@ -573,13 +573,13 @@ fun AddRepoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Paste any CloudStream repo.json, plugins.json, GitHub URL, or cloudstreamrepo:// link.",
+                    "Paste any repo.json, plugins.json, GitHub repo URL, cloudstreamrepo:// link, or shortcode (official, mega, phisher, csx, cnc, dogior, luna).",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    placeholder = { Text("https://raw.githubusercontent.com/.../repo.json", fontSize = 12.sp) },
+                    placeholder = { Text("phisher or https://.../repo.json", fontSize = 12.sp) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = ScoldColors.Crimson,

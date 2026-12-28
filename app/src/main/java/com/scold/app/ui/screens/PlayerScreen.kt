@@ -18,16 +18,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Forward10
@@ -63,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,13 +78,16 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.scold.app.ScoldApp
 import com.scold.app.data.model.PlayerLaunchRequest
+import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
@@ -94,7 +96,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerOverlay(
     request: PlayerLaunchRequest,
-    autoPlayNext: Boolean,
+    settings: ScoldSettings,
     onSaveProgress: (PlayerLaunchRequest, Long, Long) -> Unit,
     onPlayNextEpisode: (PlayerLaunchRequest) -> Unit,
     onClose: () -> Unit
@@ -102,6 +104,7 @@ fun PlayerOverlay(
     val context = LocalContext.current
     val activity = context as? Activity
 
+    val seekMs = (settings.seekStepSeconds.coerceIn(5, 60) * 1000L)
     var activeStreamIndex by remember(request.episodeData) { mutableIntStateOf(0) }
     val activeStream = request.preloadedStreams.getOrNull(activeStreamIndex)
     var selectedSubtitleUrl by remember(request.episodeData) {
@@ -114,8 +117,16 @@ fun PlayerOverlay(
     var isLocked by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(request.startPositionMs) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var playbackSpeed by remember { mutableFloatStateOf(1f) }
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var playbackSpeed by remember { mutableFloatStateOf(settings.defaultPlaybackSpeed) }
+    var resizeMode by remember {
+        mutableIntStateOf(
+            when (settings.defaultAspectMode) {
+                "Zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+        )
+    }
     var playerError by remember { mutableStateOf<String?>(null) }
 
     var showServerDialog by remember { mutableStateOf(false) }
@@ -125,10 +136,10 @@ fun PlayerOverlay(
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
             playWhenReady = true
+            playbackParameters = PlaybackParameters(settings.defaultPlaybackSpeed)
         }
     }
 
-    // Lock landscape immersive fullscreen while player is visible
     DisposableEffect(Unit) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -148,27 +159,30 @@ fun PlayerOverlay(
         }
     }
 
-    // Load or swap stream source with exact CloudStream headers & subtitles
     LaunchedEffect(activeStream?.url, selectedSubtitleUrl) {
         val stream = activeStream ?: return@LaunchedEffect
         playerError = null
         isBuffering = true
 
         val resumePos = if (positionMs > 2_000L) positionMs else request.startPositionMs
-        val httpFactory = OkHttpDataSource.Factory(ScoldApp.instance.httpClient).apply {
-            val headers = buildMap {
-                putAll(stream.headers)
-                if (stream.referer.isNotBlank() && !containsKey("Referer")) {
-                    put("Referer", stream.referer)
+        val dataSourceFactory = if (request.isOfflineLocal || stream.url.startsWith("file://")) {
+            DefaultDataSource.Factory(context)
+        } else {
+            OkHttpDataSource.Factory(ScoldApp.instance.httpClient).apply {
+                val headers = buildMap {
+                    putAll(stream.headers)
+                    if (stream.referer.isNotBlank() && !containsKey("Referer")) {
+                        put("Referer", stream.referer)
+                    }
+                    if (!containsKey("User-Agent")) {
+                        put("User-Agent", settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT })
+                    }
                 }
-                if (!containsKey("User-Agent")) {
-                    put("User-Agent", "Mozilla/5.0 (Linux; Android 13) Scold/1.0")
-                }
+                setDefaultRequestProperties(headers)
             }
-            setDefaultRequestProperties(headers)
         }
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(buildMediaItem(stream, selectedSubtitleUrl, request)))
         exoPlayer.prepare()
         if (resumePos > 0L) {
@@ -177,7 +191,6 @@ fun PlayerOverlay(
         exoPlayer.playWhenReady = true
     }
 
-    // Player listener for buffering, errors, and auto-next episode
     DisposableEffect(exoPlayer, request) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -189,7 +202,7 @@ fun PlayerOverlay(
                 if (playbackState == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 } else if (playbackState == Player.STATE_ENDED) {
-                    if (autoPlayNext && request.nextEpisode != null) {
+                    if (settings.autoPlayNext && request.nextEpisode != null) {
                         onPlayNextEpisode(request)
                     }
                 }
@@ -204,7 +217,6 @@ fun PlayerOverlay(
         onDispose { exoPlayer.removeListener(listener) }
     }
 
-    // Poll playback position & persist progress every 5s
     LaunchedEffect(exoPlayer, request) {
         var ticks = 0
         while (true) {
@@ -218,7 +230,6 @@ fun PlayerOverlay(
         }
     }
 
-    // Auto-hide controls after 4 seconds while playing
     LaunchedEffect(controlsVisible, isPlaying, isLocked) {
         if (controlsVisible && isPlaying && !isLocked) {
             delay(4000L)
@@ -230,6 +241,13 @@ fun PlayerOverlay(
         onSaveProgress(request, exoPlayer.currentPosition, exoPlayer.duration)
         onClose()
     }
+
+    val subtitleFg = when (settings.subtitleTextColor) {
+        "Yellow" -> Color(0xFFFFEB3B).toArgb()
+        "Cyan" -> Color(0xFF00E5FF).toArgb()
+        else -> Color.White.toArgb()
+    }
+    val subtitleBg = Color.Black.copy(alpha = settings.subtitleBgOpacity.coerceIn(0f, 1f)).toArgb()
 
     Box(
         modifier = Modifier
@@ -246,6 +264,17 @@ fun PlayerOverlay(
                     player = exoPlayer
                     useController = false
                     this.resizeMode = resizeMode
+                    subtitleView?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, settings.subtitleSizeSp)
+                    subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            subtitleFg,
+                            subtitleBg,
+                            android.graphics.Color.TRANSPARENT,
+                            if (settings.subtitleEdgeOutline) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE,
+                            android.graphics.Color.BLACK,
+                            null
+                        )
+                    )
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -329,7 +358,6 @@ fun PlayerOverlay(
                         Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = ScoldColors.CrimsonBright)
                     }
                 } else {
-                    // Top bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -346,7 +374,7 @@ fun PlayerOverlay(
                                 onSaveProgress(request, exoPlayer.currentPosition, exoPlayer.duration)
                                 onClose()
                             }) {
-                                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                             }
                             Column {
                                 Text(
@@ -357,9 +385,12 @@ fun PlayerOverlay(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (request.subtitle.isNotBlank()) {
+                                if (request.subtitle.isNotBlank() || request.isOfflineLocal) {
                                     Text(
-                                        request.subtitle,
+                                        buildString {
+                                            if (request.isOfflineLocal) append("Offline • ")
+                                            append(request.subtitle)
+                                        }.trimEnd(' ', '•'),
                                         color = ScoldColors.TextSecondary,
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -380,7 +411,7 @@ fun PlayerOverlay(
                                 ) {
                                     Text(
                                         it.qualityLabel,
-                                        color = Color(0xFFFF8F95),
+                                        color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -393,17 +424,16 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // Center playback controls
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(38.dp)
                     ) {
                         IconButton(
-                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)) },
                             modifier = Modifier.size(54.dp)
                         ) {
-                            Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                            Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
                         }
 
                         IconButton(
@@ -424,14 +454,13 @@ fun PlayerOverlay(
                         }
 
                         IconButton(
-                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs)) },
+                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + seekMs).coerceAtMost(durationMs)) },
                             modifier = Modifier.size(54.dp)
                         ) {
-                            Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                            Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
                         }
                     }
 
-                    // Bottom seek bar + actions
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.scold.app.ScoldApp
 import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.DirectoryRepo
+import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.InstalledPlugin
@@ -17,6 +18,8 @@ import com.scold.app.data.model.RepoEntry
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.StreamSource
 import com.scold.app.data.model.SubtitleItem
+import com.scold.app.data.model.SyncPayload
+import com.scold.app.data.model.UserAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,12 +52,18 @@ data class ScoldUiState(
     val recentSearches: List<String> = emptyList(),
     val myList: List<MediaItem> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val downloads: List<DownloadItem> = emptyList(),
+    val downloadStorageBytes: Long = 0L,
+    val activeAccount: UserAccount? = null,
+    val isAuthBusy: Boolean = false,
+    val isSyncing: Boolean = false,
     val selectedDetails: MediaDetails? = null,
     val isLoadingDetails: Boolean = false,
     val detailsError: String? = null,
     val isLoadingStreams: Boolean = false,
     val streamError: String? = null,
     val streamPickerVisible: Boolean = false,
+    val streamPickerDownloadMode: Boolean = false,
     val pendingStreamTitle: String = "",
     val pendingEpisodeData: String = "",
     val pendingEpisodeItem: EpisodeItem? = null,
@@ -71,54 +80,56 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private val repoManager = app.repositoryManager
     private val pluginEngine = app.pluginEngine
     private val mediaRepo = app.mediaRepository
+    private val downloadManager = app.downloadManager
+    private val authSyncManager = app.authSyncManager
 
     private val _uiState = MutableStateFlow(ScoldUiState())
     val uiState: StateFlow<ScoldUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var autoSyncJob: Job? = null
 
     init {
         viewModelScope.launch {
+            downloadManager.downloads.collect { list ->
+                val bytes = withContext(Dispatchers.IO) { downloadManager.getTotalStorageBytes() }
+                _uiState.update { it.copy(downloads = list, downloadStorageBytes = bytes) }
+            }
+        }
+
+        viewModelScope.launch {
             val savedSettings = withContext(Dispatchers.IO) { store.loadSettings() }
             val savedRepos = withContext(Dispatchers.IO) { store.loadRepos() }
+            val cachedRemote = withContext(Dispatchers.IO) { store.loadCachedRemotePlugins() }
             val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
             val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
             val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
+            val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
 
             _uiState.update {
                 it.copy(
                     settings = savedSettings,
                     repos = savedRepos,
+                    remotePlugins = cachedRemote,
                     installedPlugins = savedPlugins,
                     myList = savedList,
                     continueWatching = savedCw,
-                    recentSearches = savedSearches
+                    recentSearches = savedSearches,
+                    activeAccount = savedAccount
                 )
             }
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
-                val updated = savedPlugins.map { plugin ->
-                    if (plugin.enabled) {
-                        pluginEngine.loadPlugin(plugin).getOrElse { err ->
-                            plugin.copy(lastError = err.message ?: "Failed to load")
-                        }
-                    } else plugin
-                }
-                withContext(Dispatchers.IO) { store.saveInstalledPlugins(updated) }
-                _uiState.update {
-                    it.copy(
-                        installedPlugins = updated,
-                        activeProviders = mediaRepo.getProviderNames()
-                    )
-                }
+                reloadAllPlugins(silent = true)
             }
 
-            if (mediaRepo.getProviderNames().isNotEmpty()) {
-                refreshHome()
-            }
-            if (savedRepos.isNotEmpty()) {
+            if (savedSettings.autoCheckRepoUpdates && savedRepos.isNotEmpty()) {
                 refreshAllRepositories(silent = true)
+            }
+
+            if (savedAccount != null && savedSettings.autoSyncOnChange) {
+                syncNow(silent = true)
             }
         }
     }
@@ -131,17 +142,171 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusMessage = msg) }
     }
 
+    // --- Email Login & Sync ---
+
+    private fun currentSyncPayload(): SyncPayload {
+        val st = _uiState.value
+        return SyncPayload(
+            myList = st.myList,
+            continueWatching = st.continueWatching,
+            recentSearches = st.recentSearches,
+            settings = st.settings,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private fun applySyncedPayload(payload: SyncPayload) {
+        val mergedSettings = payload.settings.copy(
+            cloudSyncConfig = _uiState.value.settings.cloudSyncConfig
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveMyList(payload.myList)
+            store.saveContinueWatching(payload.continueWatching)
+            store.saveRecentSearches(payload.recentSearches)
+            store.saveSettings(mergedSettings)
+        }
+        _uiState.update {
+            it.copy(
+                myList = payload.myList,
+                continueWatching = payload.continueWatching,
+                recentSearches = payload.recentSearches,
+                settings = mergedSettings
+            )
+        }
+        app.rebuildHttpClient(mergedSettings)
+    }
+
+    private fun scheduleAutoSync() {
+        val account = _uiState.value.activeAccount ?: return
+        if (!_uiState.value.settings.autoSyncOnChange) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(1800L)
+            syncNow(silent = true, explicitAccount = account)
+        }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true) }
+            val cfg = _uiState.value.settings.cloudSyncConfig
+            authSyncManager.signIn(email, password, cfg).onSuccess { account ->
+                _uiState.update { it.copy(activeAccount = account, isAuthBusy = false) }
+                syncNow(silent = true, explicitAccount = account)
+                showStatus(
+                    if (account.isCloudBacked) "Signed in & syncing cloud: ${account.email}"
+                    else "Signed in locally: ${account.email}"
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isAuthBusy = false, statusMessage = "Login failed: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun signUpWithEmail(email: String, password: String, displayName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true) }
+            val cfg = _uiState.value.settings.cloudSyncConfig
+            authSyncManager.signUp(email, password, displayName, cfg).onSuccess { account ->
+                _uiState.update { it.copy(activeAccount = account, isAuthBusy = false) }
+                syncNow(silent = true, explicitAccount = account)
+                showStatus(
+                    if (account.isCloudBacked) "Account created & synced: ${account.email}"
+                    else "Local profile created: ${account.email}"
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isAuthBusy = false, statusMessage = "Sign up failed: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        viewModelScope.launch {
+            val cfg = _uiState.value.settings.cloudSyncConfig
+            authSyncManager.sendPasswordReset(email, cfg).onSuccess {
+                showStatus("Password reset email sent to $email")
+            }.onFailure { err ->
+                showStatus("Reset failed: ${err.message}")
+            }
+        }
+    }
+
+    fun signOut() {
+        authSyncManager.signOut()
+        _uiState.update {
+            it.copy(activeAccount = null, statusMessage = "Signed out")
+        }
+    }
+
+    fun syncNow(silent: Boolean = false, explicitAccount: UserAccount? = null) {
+        val account = explicitAccount ?: _uiState.value.activeAccount ?: run {
+            if (!silent) showStatus("Sign in with email first to sync")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncing = true) }
+            val res = authSyncManager.syncNow(
+                account = account,
+                localPayload = currentSyncPayload(),
+                cloudConfig = _uiState.value.settings.cloudSyncConfig
+            )
+            res.onSuccess { (updatedAccount, mergedPayload) ->
+                applySyncedPayload(mergedPayload)
+                _uiState.update {
+                    it.copy(
+                        activeAccount = updatedAccount,
+                        isSyncing = false,
+                        statusMessage = if (silent) it.statusMessage
+                        else if (updatedAccount.isCloudBacked) "Synced history, list & settings to cloud"
+                        else "Saved sync snapshot for ${updatedAccount.email}"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        statusMessage = if (silent) it.statusMessage else "Sync failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportBackupJson(): String = store.exportBackupJson(currentSyncPayload())
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            runCatching {
+                store.parseBackupJson(rawJson)
+            }.onSuccess { payload ->
+                applySyncedPayload(payload)
+                showStatus("Imported backup (${payload.myList.size} saved, ${payload.continueWatching.size} history)")
+                scheduleAutoSync()
+            }.onFailure { err ->
+                showStatus("Invalid backup JSON: ${err.message}")
+            }
+        }
+    }
+
     // --- Repository Management ---
 
     fun addRepository(rawUrl: String, verifiedHint: Boolean = false) {
         val cleaned = rawUrl.trim()
         if (cleaned.isEmpty()) {
-            showStatus("Enter a valid CloudStream repository URL")
+            showStatus("Enter a valid CloudStream repo URL or shortcode")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingRepos = true) }
-            val result = repoManager.fetchRepository(cleaned, verifiedHint)
+            val result = repoManager.fetchRepository(
+                rawUrl = cleaned,
+                verifiedHint = verifiedHint,
+                useMirrorFallback = _uiState.value.settings.useMirrorFallback
+            )
             result.onSuccess { (repo, plugins) ->
                 val currentRepos = _uiState.value.repos.filterNot {
                     it.url.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
@@ -150,7 +315,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     it.repoUrl.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                 } + plugins
 
-                withContext(Dispatchers.IO) { store.saveRepos(currentRepos) }
+                withContext(Dispatchers.IO) {
+                    store.saveRepos(currentRepos)
+                    store.saveCachedRemotePlugins(currentPlugins)
+                }
                 _uiState.update { state ->
                     state.copy(
                         repos = currentRepos,
@@ -179,7 +347,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val remainingRepos = _uiState.value.repos.filterNot { it.url == repo.url }
             val remainingRemote = _uiState.value.remotePlugins.filterNot { it.repoUrl == repo.url }
-            withContext(Dispatchers.IO) { store.saveRepos(remainingRepos) }
+            withContext(Dispatchers.IO) {
+                store.saveRepos(remainingRepos)
+                store.saveCachedRemotePlugins(remainingRemote)
+            }
             _uiState.update { state ->
                 state.copy(
                     repos = remainingRepos,
@@ -203,25 +374,34 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingRepos = true) }
+            val useMirror = _uiState.value.settings.useMirrorFallback
             val updatedRepos = mutableListOf<RepoEntry>()
             val allPlugins = mutableListOf<RemotePlugin>()
+            var failCount = 0
+
             repos.forEach { repo ->
-                val res = repoManager.fetchRepository(repo.url, repo.isVerified)
+                val res = repoManager.fetchRepository(repo.url, repo.isVerified, useMirror)
                 res.onSuccess { (freshRepo, plugins) ->
                     updatedRepos.add(freshRepo)
                     allPlugins.addAll(plugins)
-                }.onFailure {
-                    updatedRepos.add(repo)
+                }.onFailure { err ->
+                    failCount++
+                    updatedRepos.add(repo.copy(lastError = err.message ?: "Sync failed"))
+                    allPlugins.addAll(_uiState.value.remotePlugins.filter { it.repoUrl == repo.url })
                 }
             }
-            withContext(Dispatchers.IO) { store.saveRepos(updatedRepos) }
+            val deduped = allPlugins.distinctBy { it.uniqueId }
+            withContext(Dispatchers.IO) {
+                store.saveRepos(updatedRepos)
+                store.saveCachedRemotePlugins(deduped)
+            }
             _uiState.update {
                 it.copy(
                     repos = updatedRepos,
-                    remotePlugins = allPlugins.distinctBy { p -> p.uniqueId },
+                    remotePlugins = deduped,
                     isRefreshingRepos = false,
                     statusMessage = if (silent) it.statusMessage
-                    else "Synced ${updatedRepos.size} repos • ${allPlugins.size} extensions"
+                    else "Synced ${updatedRepos.size - failCount}/${updatedRepos.size} repos • ${deduped.size} extensions"
                 )
             }
         }
@@ -232,15 +412,20 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingDirectory = true, directoryError = null) }
             val addedUrls = _uiState.value.repos.map { it.url }.toSet()
-            val res = repoManager.fetchDirectory(_uiState.value.settings.repoDirectoryUrl, addedUrls)
-            res.onSuccess { list ->
-                _uiState.update {
-                    it.copy(
-                        directoryRepos = list,
-                        isLoadingDirectory = false
-                    )
+            val res = repoManager.fetchDirectoryProgressive(
+                directoryUrl = _uiState.value.settings.repoDirectoryUrl,
+                alreadyAddedUrls = addedUrls,
+                useMirrorFallback = _uiState.value.settings.useMirrorFallback,
+                onUpdate = { partial ->
+                    _uiState.update {
+                        it.copy(
+                            directoryRepos = partial,
+                            isLoadingDirectory = false
+                        )
+                    }
                 }
-            }.onFailure { err ->
+            )
+            res.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isLoadingDirectory = false,
@@ -260,8 +445,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingRepos = true) }
             var addedCount = 0
+            val useMirror = _uiState.value.settings.useMirrorFallback
             verified.forEach { dir ->
-                val res = repoManager.fetchRepository(dir.url, verifiedHint = true)
+                val res = repoManager.fetchRepository(dir.url, verifiedHint = true, useMirrorFallback = useMirror)
                 res.onSuccess { (repo, plugins) ->
                     addedCount++
                     val repos = _uiState.value.repos.filterNot {
@@ -270,7 +456,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     val remote = _uiState.value.remotePlugins.filterNot {
                         it.repoUrl.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                     } + plugins
-                    withContext(Dispatchers.IO) { store.saveRepos(repos) }
+                    withContext(Dispatchers.IO) {
+                        store.saveRepos(repos)
+                        store.saveCachedRemotePlugins(remote)
+                    }
                     _uiState.update { st ->
                         st.copy(
                             repos = repos,
@@ -293,10 +482,37 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Plugin Installation & Lifecycle ---
 
+    fun reloadAllPlugins(silent: Boolean = false) {
+        viewModelScope.launch {
+            val current = _uiState.value.installedPlugins
+            val updated = current.map { plugin ->
+                if (plugin.enabled) {
+                    pluginEngine.loadPlugin(plugin).getOrElse { err ->
+                        plugin.copy(lastError = err.message ?: "Failed to load")
+                    }
+                } else plugin
+            }
+            withContext(Dispatchers.IO) { store.saveInstalledPlugins(updated) }
+            _uiState.update {
+                it.copy(
+                    installedPlugins = updated,
+                    activeProviders = mediaRepo.getProviderNames(),
+                    statusMessage = if (silent) it.statusMessage else "Reloaded ${updated.count { p -> p.enabled }} extensions"
+                )
+            }
+            if (mediaRepo.getProviderNames().isNotEmpty()) {
+                refreshHome()
+            }
+        }
+    }
+
     fun installPlugin(remote: RemotePlugin) {
         viewModelScope.launch {
             _uiState.update { it.copy(busyPluginIds = it.busyPluginIds + remote.uniqueId) }
-            val downloadRes = repoManager.let { pluginEngine.downloadPlugin(remote) }
+            val downloadRes = pluginEngine.downloadPlugin(
+                remote = remote,
+                useMirrorFallback = _uiState.value.settings.useMirrorFallback
+            )
             downloadRes.onSuccess { downloaded ->
                 val loadRes = pluginEngine.loadPlugin(downloaded)
                 val finalPlugin = loadRes.getOrElse { err ->
@@ -373,6 +589,72 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Downloads ---
+
+    fun startDownload(details: MediaDetails, stream: StreamSource, episode: EpisodeItem? = null) {
+        val res = downloadManager.enqueue(
+            details = details,
+            stream = stream,
+            episode = episode,
+            wifiOnly = _uiState.value.settings.wifiOnlyDownloads
+        )
+        res.onSuccess {
+            _uiState.update { it.copy(streamPickerVisible = false) }
+            showStatus("Download started: ${it.title}${if (it.subtitle.isNotBlank()) " (${it.subtitle})" else ""}")
+        }.onFailure { err ->
+            showStatus(err.message ?: "Could not start download")
+        }
+    }
+
+    fun pauseDownload(id: String) = downloadManager.pause(id)
+
+    fun resumeDownload(id: String) {
+        downloadManager.resume(id, _uiState.value.settings.wifiOnlyDownloads).onFailure {
+            showStatus(it.message ?: "Cannot resume download")
+        }
+    }
+
+    fun deleteDownload(id: String) {
+        downloadManager.delete(id)
+        showStatus("Download removed")
+    }
+
+    fun clearAllDownloads() {
+        downloadManager.clearAll()
+        showStatus("All downloads cleared")
+    }
+
+    fun playOfflineDownload(item: DownloadItem) {
+        val uri = "file://${item.localPath}"
+        val offlineStream = StreamSource(
+            name = "Offline (${item.qualityLabel})",
+            source = "Local",
+            url = uri,
+            qualityLabel = item.qualityLabel,
+            isM3u8 = item.isM3u8
+        )
+        _uiState.update {
+            it.copy(
+                playerRequest = PlayerLaunchRequest(
+                    mediaId = item.mediaId,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    mediaUrl = item.mediaUrl,
+                    providerName = item.providerName,
+                    posterUrl = item.posterUrl,
+                    backgroundUrl = item.backgroundUrl,
+                    type = item.type,
+                    episodeData = item.episodeData,
+                    season = item.season,
+                    episode = item.episode,
+                    startPositionMs = 0L,
+                    preloadedStreams = listOf(offlineStream),
+                    isOfflineLocal = true
+                )
+            )
+        }
+    }
+
     // --- Home Feed ---
 
     fun selectHomeCategory(category: String) {
@@ -420,9 +702,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun setSearchProviderFilter(provider: String) {
         _uiState.update { it.copy(searchProviderFilter = provider) }
         val q = _uiState.value.searchQuery
-        if (q.trim().length >= 2) {
-            performSearch(q)
-        }
+        if (q.trim().length >= 2) performSearch(q)
     }
 
     fun performSearch(rawQuery: String = _uiState.value.searchQuery) {
@@ -432,7 +712,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             _uiState.update { it.copy(isSearching = true, searchQuery = q) }
             val results = mediaRepo.search(q, _uiState.value.searchProviderFilter)
-            val recents = (listOf(q) + _uiState.value.recentSearches).distinct().take(15)
+            val recents = (listOf(q) + _uiState.value.recentSearches).distinct().take(20)
             withContext(Dispatchers.IO) { store.saveRecentSearches(recents) }
             _uiState.update {
                 it.copy(
@@ -441,6 +721,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     recentSearches = recents
                 )
             }
+            scheduleAutoSync()
         }
     }
 
@@ -448,6 +729,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.saveRecentSearches(emptyList()) }
             _uiState.update { it.copy(recentSearches = emptyList()) }
+            scheduleAutoSync()
         }
     }
 
@@ -467,10 +749,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val res = mediaRepo.loadDetails(item.url, item.providerName)
             res.onSuccess { details ->
                 _uiState.update {
-                    it.copy(
-                        selectedDetails = details,
-                        isLoadingDetails = false
-                    )
+                    it.copy(selectedDetails = details, isLoadingDetails = false)
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -489,30 +768,27 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissDetails() {
         _uiState.update {
-            it.copy(
-                selectedDetails = null,
-                detailsError = null,
-                streamPickerVisible = false
-            )
+            it.copy(selectedDetails = null, detailsError = null, streamPickerVisible = false)
         }
     }
 
     fun loadStreamsAndShowPicker(
         details: MediaDetails,
         data: String,
-        episode: EpisodeItem? = null
+        episode: EpisodeItem? = null,
+        downloadMode: Boolean = false
     ) {
         viewModelScope.launch {
             val label = if (episode != null) {
                 "S${episode.season} E${episode.episode} • ${episode.name}"
-            } else {
-                details.title
-            }
+            } else details.title
+
             _uiState.update {
                 it.copy(
                     isLoadingStreams = true,
                     streamError = null,
                     streamPickerVisible = true,
+                    streamPickerDownloadMode = downloadMode,
                     pendingStreamTitle = label,
                     pendingEpisodeData = data,
                     pendingEpisodeItem = episode,
@@ -554,9 +830,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.foundStreams.filterNot { it.url == selectedStream.url }
         val subtitleLabel = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else ""
         val mediaId = "${details.providerName}::${details.url}"
-        val resumeItem = _uiState.value.continueWatching.firstOrNull {
-            it.id == mediaId && (episode == null || it.episodeData == episode.data)
-        }
+        val resumeItem = if (_uiState.value.settings.resumePlayback) {
+            _uiState.value.continueWatching.firstOrNull {
+                it.id == mediaId && (episode == null || it.episodeData == episode.data)
+            }
+        } else null
         val nextEp = if (episode != null) {
             val idx = details.episodes.indexOfFirst { it.data == episode.data }
             if (idx in 0 until details.episodes.lastIndex) details.episodes[idx + 1] else null
@@ -634,10 +912,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = if (exists) "Removed from My List" else "Added to My List"
                 )
             }
+            scheduleAutoSync()
         }
     }
-
-    fun isInMyList(id: String): Boolean = _uiState.value.myList.any { it.id == id }
 
     fun savePlaybackProgress(
         request: PlayerLaunchRequest,
@@ -662,11 +939,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             updatedAt = System.currentTimeMillis()
         )
         val updated = (listOf(cwItem) + _uiState.value.continueWatching.filterNot { it.id == cwItem.id })
-            .take(40)
+            .take(80)
         _uiState.update { it.copy(continueWatching = updated) }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveContinueWatching(updated)
         }
+        scheduleAutoSync()
     }
 
     fun removeContinueWatching(id: String) {
@@ -674,17 +952,34 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val updated = _uiState.value.continueWatching.filterNot { it.id == id }
             withContext(Dispatchers.IO) { store.saveContinueWatching(updated) }
             _uiState.update { it.copy(continueWatching = updated) }
+            scheduleAutoSync()
+        }
+    }
+
+    fun clearWatchHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.saveContinueWatching(emptyList()) }
+            _uiState.update { it.copy(continueWatching = emptyList(), statusMessage = "Watch history cleared") }
+            scheduleAutoSync()
         }
     }
 
     // --- Settings ---
 
     fun updateSettings(transform: (ScoldSettings) -> ScoldSettings) {
-        val next = transform(_uiState.value.settings)
+        val prev = _uiState.value.settings
+        val next = transform(prev)
         _uiState.update { it.copy(settings = next) }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveSettings(next)
         }
+        if (prev.dnsProvider != next.dnsProvider ||
+            prev.requestTimeoutSeconds != next.requestTimeoutSeconds ||
+            prev.customUserAgent != next.customUserAgent
+        ) {
+            app.rebuildHttpClient(next)
+        }
+        scheduleAutoSync()
     }
 
     fun clearCache() {
