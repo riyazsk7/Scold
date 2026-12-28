@@ -56,6 +56,9 @@ object ScoldColors {
     var gradientsEnabled by mutableStateOf(true)
         private set
 
+    var glassRefractionStrength by mutableStateOf(1.0f)
+        private set
+
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
 
     val GlassSurface = Color(0xBD101521)
@@ -78,6 +81,7 @@ object ScoldColors {
     private var lastDynamicPrimary: Color? = null
     private var lastSurfaceStyle: String = ""
     private var lastGradientsEnabled: Boolean? = null
+    private var lastRefraction: Float? = null
 
     var AccentBrush: Brush by mutableStateOf(Brush.linearGradient(listOf(Crimson, AccentEnd)))
         private set
@@ -123,14 +127,16 @@ object ScoldColors {
         backgroundStyle: String,
         dynamicPrimary: Color? = null,
         uiSurfaceStyle: String = "Liquid Glass",
-        gradientsOn: Boolean = true
+        gradientsOn: Boolean = true,
+        refractionStrength: Float = 1.0f
     ) {
         if (lastAccent == accentName &&
             lastUseLight == useLight &&
             lastBgStyle == backgroundStyle &&
             lastDynamicPrimary == dynamicPrimary &&
             lastSurfaceStyle == uiSurfaceStyle &&
-            lastGradientsEnabled == gradientsOn
+            lastGradientsEnabled == gradientsOn &&
+            lastRefraction == refractionStrength
         ) return
         lastAccent = accentName
         lastUseLight = useLight
@@ -138,8 +144,10 @@ object ScoldColors {
         lastDynamicPrimary = dynamicPrimary
         lastSurfaceStyle = uiSurfaceStyle
         lastGradientsEnabled = gradientsOn
+        lastRefraction = refractionStrength
         surfaceStyle = uiSurfaceStyle
         gradientsEnabled = gradientsOn
+        glassRefractionStrength = refractionStrength.coerceIn(0.3f, 1.5f)
 
         isLightMode = useLight
         if (useLight) {
@@ -370,6 +378,7 @@ fun ScoldTheme(
     uiDensity: String = "Comfortable",
     uiSurfaceStyle: String = "Liquid Glass",
     gradientsEnabled: Boolean = true,
+    glassRefractionStrength: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -390,7 +399,8 @@ fun ScoldTheme(
         backgroundStyle = backgroundStyle,
         dynamicPrimary = dynamicScheme?.primary,
         uiSurfaceStyle = uiSurfaceStyle,
-        gradientsOn = gradientsEnabled
+        gradientsOn = gradientsEnabled,
+        refractionStrength = glassRefractionStrength
     )
 
     val scheme = dynamicScheme?.copy(

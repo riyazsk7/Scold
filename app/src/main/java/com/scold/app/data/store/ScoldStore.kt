@@ -109,6 +109,25 @@ class ScoldStore(context: Context) {
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
                 it == "Liquid Glass" || it == "Frosted Glass" || it == "Solid"
             } ?: def.uiSurfaceStyle,
+            glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
+                else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
+            dockStyle = raw.dockStyle?.takeIf {
+                it == "Floating Pill" || it == "Unified Bar" || it == "Full Width" || it == "Minimal"
+            } ?: def.dockStyle,
+            dockSize = raw.dockSize?.takeIf {
+                it == "Compact" || it == "Standard" || it == "Large"
+            } ?: def.dockSize,
+            dockIndicatorStyle = raw.dockIndicatorStyle?.takeIf {
+                it == "Liquid Lens" || it == "Glow Pill" || it == "Dot" || it == "Bar"
+            } ?: def.dockIndicatorStyle,
+            dockTabAnimation = raw.dockTabAnimation?.takeIf {
+                it == "Icon Expand" || it == "iOS 27 Slide" || it == "Liquid Morph" || it == "Fade"
+            } ?: def.dockTabAnimation,
+            dockOpacity = if (raw.dockOpacity <= 0f) def.dockOpacity else raw.dockOpacity.coerceIn(0.35f, 1.0f),
+            dockCornerRadius = if (raw.dockCornerRadius <= 0) def.dockCornerRadius else raw.dockCornerRadius.coerceIn(14, 36),
+            dockBottomOffset = if (raw.dockBottomOffset <= 0) def.dockBottomOffset else raw.dockBottomOffset.coerceIn(6, 28),
+            dockHorizontalMargin = if (raw.dockHorizontalMargin <= 0) def.dockHorizontalMargin else raw.dockHorizontalMargin.coerceIn(10, 44),
+            dockBorderWidth = if (raw.dockBorderWidth <= 0f) def.dockBorderWidth else raw.dockBorderWidth.coerceIn(0.5f, 2.2f),
             accentTheme = raw.accentTheme?.ifBlank { def.accentTheme } ?: def.accentTheme,
             backgroundStyle = raw.backgroundStyle?.ifBlank { def.backgroundStyle } ?: def.backgroundStyle,
             tmdbApiKey = raw.tmdbApiKey ?: "",

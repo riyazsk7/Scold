@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.scold.app.ui.theme.ScoldColors
 
 /**
- * Shared physics and motion constants inspired by iOS 26 Liquid Glass.
+ * Shared physics and motion constants inspired by iOS 26/27 Liquid Glass.
  */
 object LiquidMotion {
     val SpringSnappy = spring<Float>(
@@ -62,8 +63,20 @@ object LiquidMotion {
         stiffness = 280f
     )
     val SpringBouncy = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 420f
+        dampingRatio = 0.56f,
+        stiffness = 390f
+    )
+    val SpringFluid = spring<Float>(
+        dampingRatio = 0.74f,
+        stiffness = 310f
+    )
+    val SpringDockStretch = spring<Float>(
+        dampingRatio = 0.58f,
+        stiffness = 340f
+    )
+    val SpringIconExpand = spring<Float>(
+        dampingRatio = 0.82f,
+        stiffness = 270f
     )
 }
 
@@ -132,7 +145,12 @@ fun Modifier.liquidClickable(
 }
 
 /**
- * Draws a subtle glossy inner top sheen & edge reflection reminiscent of iOS 26 Liquid Glass.
+ * Ultra-realistic multi-layer Liquid Glass optical overlay:
+ * 1. Curved top Fresnel crown sheen
+ * 2. Crisp specular meniscus top edge highlight
+ * 3. Subtle chromatic micro-dispersion glint across opposing corners
+ * 4. Soft bottom internal bounce caustic
+ * Scales dynamically with ScoldColors.glassRefractionStrength.
  */
 fun Modifier.liquidInnerSheen(
     cornerRadius: Dp = 22.dp,
@@ -140,17 +158,59 @@ fun Modifier.liquidInnerSheen(
     isLight: Boolean = false
 ): Modifier = this.drawWithContent {
     drawContent()
-    val r = cornerRadius.toPx()
-    val sheenColor = if (isLight) Color.White.copy(alpha = (topAlpha * 2.4f).coerceAtMost(0.55f))
-    else Color.White.copy(alpha = topAlpha)
+    val strength = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
+    val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val strokePx = (1.1.dp.toPx() * (0.75f + 0.25f * strength))
+
+    // 1. Curved upper Fresnel crown reflection
+    val crownAlpha = ((if (isLight) topAlpha * 2.5f else topAlpha) * strength).coerceAtMost(0.62f)
     drawRoundRect(
         brush = Brush.verticalGradient(
-            colors = listOf(sheenColor, Color.Transparent),
+            colors = listOf(
+                Color.White.copy(alpha = crownAlpha),
+                Color.White.copy(alpha = crownAlpha * 0.28f),
+                Color.Transparent
+            ),
             startY = 0f,
-            endY = (size.height * 0.42f).coerceAtLeast(16f)
+            endY = (size.height * 0.44f).coerceAtLeast(18f)
         ),
         cornerRadius = CornerRadius(r, r),
-        size = Size(size.width, (size.height * 0.48f).coerceAtLeast(1f))
+        size = Size(size.width, (size.height * 0.50f).coerceAtLeast(1f))
+    )
+
+    // 2. Soft internal bottom bounce caustic
+    val bounceAlpha = ((if (isLight) 0.20f else 0.085f) * strength).coerceAtMost(0.36f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.White.copy(alpha = bounceAlpha)),
+            startY = (size.height * 0.62f),
+            endY = size.height
+        ),
+        cornerRadius = CornerRadius(r, r),
+        topLeft = Offset(0f, (size.height * 0.56f).coerceAtLeast(0f)),
+        size = Size(size.width, (size.height * 0.44f).coerceAtLeast(1f))
+    )
+
+    // 3. Sharp curved glass specular meniscus + micro chromatic dispersion rim
+    val rimWhite = ((if (isLight) 0.72f else 0.38f) * strength).coerceAtMost(0.88f)
+    val rimCyan = (0.20f * strength).coerceAtMost(0.40f)
+    val rimAccent = (0.18f * strength).coerceAtMost(0.36f)
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = rimWhite),
+                Color(0xFFCDE9FF).copy(alpha = rimCyan),
+                Color.Transparent,
+                Color(0xFFE7D4FF).copy(alpha = rimAccent * 0.65f),
+                Color.White.copy(alpha = rimWhite * 0.48f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(size.width, size.height)
+        ),
+        cornerRadius = CornerRadius(r, r),
+        topLeft = Offset(strokePx / 2f, strokePx / 2f),
+        size = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f)),
+        style = Stroke(width = strokePx)
     )
 }
 
@@ -174,8 +234,9 @@ fun rememberGlassSpec(
     val baseGlass = if (elevated) ScoldColors.GlassFillElevated else ScoldColors.GlassFill
     val borderColor = ScoldColors.Border
     val accentEnd = ScoldColors.AccentEnd
+    val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
 
-    return remember(isLight, style, gradOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd) {
+    return remember(isLight, style, gradOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd, refraction) {
         val fill = when (style) {
             "Solid" -> when {
                 accentTinted -> {
@@ -242,25 +303,32 @@ fun rememberGlassSpec(
                 accentTinted -> if (gradOn) {
                     Brush.linearGradient(
                         listOf(
-                            accentColor.copy(alpha = 0.74f),
-                            Color.White.copy(alpha = 0.28f),
-                            accentEnd.copy(alpha = 0.42f)
+                            accentColor.copy(alpha = (0.74f * refraction).coerceAtMost(0.95f)),
+                            Color.White.copy(alpha = (0.28f * refraction).coerceAtMost(0.60f)),
+                            accentEnd.copy(alpha = (0.42f * refraction).coerceAtMost(0.70f))
                         )
                     )
                 } else {
                     Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.65f)))
                 }
                 isLight -> if (gradOn) {
-                    Brush.verticalGradient(listOf(Color.White, borderColor))
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = (0.95f * refraction).coerceAtMost(1f)),
+                            Color(0xFFCDE9FF).copy(alpha = (0.45f * refraction).coerceAtMost(0.75f)),
+                            borderColor
+                        )
+                    )
                 } else {
                     Brush.verticalGradient(listOf(borderColor, borderColor))
                 }
                 else -> if (gradOn) {
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (elevated) 0.34f else 0.24f),
+                            Color.White.copy(alpha = ((if (elevated) 0.36f else 0.25f) * refraction).coerceAtMost(0.82f)),
+                            Color(0xFFC7E6FF).copy(alpha = (0.14f * refraction).coerceAtMost(0.32f)),
                             Color.White.copy(alpha = 0.06f),
-                            accentEnd.copy(alpha = if (elevated) 0.24f else 0.14f)
+                            accentEnd.copy(alpha = ((if (elevated) 0.26f else 0.15f) * refraction).coerceAtMost(0.52f))
                         )
                     )
                 } else {

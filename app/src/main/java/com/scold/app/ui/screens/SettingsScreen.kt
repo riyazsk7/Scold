@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,8 +41,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -62,6 +68,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,6 +95,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,7 +114,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.BuildConfig
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.ui.components.DockItemSpec
 import com.scold.app.ui.components.GlassCircleButton
+import com.scold.app.ui.components.LiquidGlassDock
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
@@ -116,6 +126,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private enum class SettingsSection(
     val title: String,
@@ -126,10 +137,17 @@ private enum class SettingsSection(
 ) {
     Appearance(
         "Appearance",
-        "Theme, accent, dynamic colors, font & density",
+        "Theme, glass refraction, accent, font & density",
         Icons.Rounded.Palette,
         Color(0xFF8B5CF6),
-        "dark light system theme accent dynamic color background amoled font size density language grid badge"
+        "dark light system theme accent dynamic color background amoled font size density language grid badge refraction glass gradient"
+    ),
+    Dock(
+        "Dock & Navigation",
+        "Style, indicator, slide physics, animations & spacing",
+        Icons.Rounded.Tune,
+        Color(0xFF38BDF8),
+        "dock navigation pill bar indicator lens glow dot slide ios 27 expand icon stretch haptics opacity corner radius margin border labels gear"
     ),
     Player(
         "Video Player",
@@ -399,11 +417,16 @@ fun SettingsScreen(
         targetState = activeSection,
         transitionSpec = {
             if (targetState != null) {
-                (slideInHorizontally(tween(190)) { it / 5 } + fadeIn(tween(170))) togetherWith
-                    (slideOutHorizontally(tween(150)) { -it / 6 } + fadeOut(tween(130)))
+                (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 340f)) { it / 5 } +
+                    fadeIn(tween(180)) +
+                    androidx.compose.animation.scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f))) togetherWith
+                    (slideOutHorizontally(tween(160)) { -it / 7 } + fadeOut(tween(130)))
             } else {
-                (slideInHorizontally(tween(190)) { -it / 5 } + fadeIn(tween(170))) togetherWith
-                    (slideOutHorizontally(tween(150)) { it / 6 } + fadeOut(tween(130)))
+                (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 340f)) { -it / 5 } +
+                    fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(160)) { it / 6 } +
+                        fadeOut(tween(130)) +
+                        androidx.compose.animation.scaleOut(targetScale = 0.96f, animationSpec = tween(150)))
             }
         },
         label = "settings_nav",
@@ -502,6 +525,7 @@ fun SettingsScreen(
                             filteredSections.forEachIndexed { idx, item ->
                                 val liveTag = when (item) {
                                     SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.backgroundStyle}"
+                                    SettingsSection.Dock -> "${state.settings.dockStyle} • ${state.settings.dockIndicatorStyle}"
                                     SettingsSection.Player -> if (state.settings.directPlayMovies) "Direct Play" else state.settings.defaultPlayer
                                     SettingsSection.Streaming -> state.settings.bufferingProfile
                                     SettingsSection.Downloads -> state.settings.downloadQuality
@@ -603,6 +627,9 @@ fun SettingsScreen(
                     when (section) {
                         SettingsSection.Appearance -> item {
                             AppearanceSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Dock -> item {
+                            DockSectionContent(state.settings, onUpdateSettings)
                         }
                         SettingsSection.Player -> item {
                             VideoPlayerSectionContent(
@@ -895,6 +922,14 @@ private fun AppearanceSectionContent(
                 s.gradientsEnabled
             ) { v -> onUpdate { it.copy(gradientsEnabled = v) } }
             Spacer(Modifier.height(10.dp))
+            SliderSettingRow(
+                title = "Glass Refraction",
+                valueLabel = "${(s.glassRefractionStrength * 100f).roundToInt()}%",
+                value = s.glassRefractionStrength,
+                valueRange = 0.3f..1.5f,
+                subtitle = "Controls specular meniscus rim, crown sheen & chromatic dispersion"
+            ) { v -> onUpdate { it.copy(glassRefractionStrength = v) } }
+            Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "Dynamic colors (Material You)",
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Match app accents to your Android wallpaper"
@@ -966,6 +1001,221 @@ private fun AppearanceSectionContent(
                 onUpdate { it.copy(showRatingBadges = v) }
             }
         }
+    }
+}
+
+// --- 1b. Dock & Navigation ---
+@Composable
+private fun DockSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    var previewIndex by remember { mutableIntStateOf(0) }
+    val previewItems = remember {
+        listOf(
+            DockItemSpec("Home", "Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
+            DockItemSpec("Search", "Search", Icons.Outlined.Search, Icons.Rounded.Search),
+            DockItemSpec("Library", "Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Live Preview (Tap Tabs)") {
+            val previewBackdrop = if (ScoldColors.gradientsEnabled) {
+                Brush.linearGradient(
+                    listOf(
+                        ScoldColors.Crimson.copy(alpha = if (ScoldColors.isLightMode) 0.16f else 0.24f),
+                        ScoldColors.Background,
+                        ScoldColors.AccentEnd.copy(alpha = if (ScoldColors.isLightMode) 0.18f else 0.26f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(listOf(ScoldColors.Background, ScoldColors.Background))
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(previewBackdrop, RoundedCornerShape(20.dp))
+                    .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 12.dp, vertical = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                LiquidGlassDock(
+                    items = previewItems,
+                    selectedIndex = previewIndex,
+                    settings = s,
+                    onSelectIndex = { previewIndex = it },
+                    onSettingsClick = { },
+                    isPreview = true
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "On the main screens, press and slide horizontally across the dock to scrub between tabs like iOS 27.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+        }
+
+        SettingsCard("Style & Indicator") {
+            ChipSelector(
+                "Dock Style",
+                listOf("Floating Pill", "Unified Bar", "Full Width", "Minimal"),
+                s.dockStyle
+            ) { v -> onUpdate { it.copy(dockStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Dock Size",
+                listOf("Compact", "Standard", "Large"),
+                s.dockSize
+            ) { v -> onUpdate { it.copy(dockSize = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Active Indicator",
+                listOf("Liquid Lens", "Glow Pill", "Dot", "Bar"),
+                s.dockIndicatorStyle
+            ) { v -> onUpdate { it.copy(dockIndicatorStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Tab Open Animation",
+                listOf("Icon Expand", "iOS 27 Slide", "Liquid Morph", "Fade"),
+                s.dockTabAnimation
+            ) { v -> onUpdate { it.copy(dockTabAnimation = v) } }
+        }
+
+        SettingsCard("Behavior & Elements") {
+            ToggleRow(
+                "Show Tab Labels",
+                "Display tab names beneath each dock icon",
+                s.dockShowLabels
+            ) { v -> onUpdate { it.copy(dockShowLabels = v) } }
+            ToggleRow(
+                "Elastic Liquid Stretch",
+                "Mercury droplet stretch & bounce while sliding or tapping",
+                s.dockLiquidStretch
+            ) { v -> onUpdate { it.copy(dockLiquidStretch = v) } }
+            ToggleRow(
+                "Show Settings Gear",
+                "When hidden, long-press any dock icon to open Settings",
+                s.dockShowSettingsGear
+            ) { v -> onUpdate { it.copy(dockShowSettingsGear = v) } }
+            ToggleRow(
+                "Haptic Feedback",
+                "Tactile tick when crossing tabs or tapping buttons",
+                s.dockHaptics
+            ) { v -> onUpdate { it.copy(dockHaptics = v) } }
+        }
+
+        SettingsCard("Glass & Geometry") {
+            SliderSettingRow(
+                title = "Dock Opacity",
+                valueLabel = "${(s.dockOpacity * 100f).roundToInt()}%",
+                value = s.dockOpacity,
+                valueRange = 0.35f..1.0f,
+                subtitle = "Adjust translucency of the dock surface"
+            ) { v -> onUpdate { it.copy(dockOpacity = v) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Corner Radius",
+                valueLabel = "${s.dockCornerRadius} dp",
+                value = s.dockCornerRadius.toFloat(),
+                valueRange = 14f..36f,
+                subtitle = "From crisp squircle to full liquid capsule"
+            ) { v -> onUpdate { it.copy(dockCornerRadius = v.roundToInt()) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Bottom Offset",
+                valueLabel = "${s.dockBottomOffset} dp",
+                value = s.dockBottomOffset.toFloat(),
+                valueRange = 6f..28f,
+                subtitle = "Floating elevation above the navigation bar"
+            ) { v -> onUpdate { it.copy(dockBottomOffset = v.roundToInt()) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Horizontal Margin",
+                valueLabel = "${s.dockHorizontalMargin} dp",
+                value = s.dockHorizontalMargin.toFloat(),
+                valueRange = 10f..44f,
+                subtitle = "Side inset width (ignored in Full Width style)"
+            ) { v -> onUpdate { it.copy(dockHorizontalMargin = v.roundToInt()) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Border Thickness",
+                valueLabel = String.format(Locale.US, "%.1f dp", s.dockBorderWidth),
+                value = s.dockBorderWidth,
+                valueRange = 0.5f..2.2f,
+                subtitle = "Thickness of the glass refraction edge"
+            ) { v -> onUpdate { it.copy(dockBorderWidth = (v * 10f).roundToInt() / 10f) } }
+        }
+
+        OutlinedButton(
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        dockStyle = "Floating Pill",
+                        dockSize = "Standard",
+                        dockShowLabels = false,
+                        dockIndicatorStyle = "Liquid Lens",
+                        dockTabAnimation = "Icon Expand",
+                        dockLiquidStretch = true,
+                        dockShowSettingsGear = true,
+                        dockHaptics = true,
+                        dockOpacity = 0.80f,
+                        dockCornerRadius = 30,
+                        dockBottomOffset = 16,
+                        dockHorizontalMargin = 24,
+                        dockBorderWidth = 1.0f
+                    )
+                }
+            },
+            shape = CircleShape,
+            border = BorderStroke(1.dp, ScoldColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reset Dock Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SliderSettingRow(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    subtitle: String? = null,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
+            Text(
+                valueLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = ScoldColors.CrimsonBright
+            )
+        }
+        if (subtitle != null) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = ScoldColors.TextPrimary,
+                activeTrackColor = ScoldColors.Crimson,
+                inactiveTrackColor = ScoldColors.SurfaceBright
+            )
+        )
     }
 }
 

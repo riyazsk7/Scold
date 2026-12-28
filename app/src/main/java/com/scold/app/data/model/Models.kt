@@ -302,6 +302,21 @@ data class ScoldSettings(
     val themeMode: String = "Dark", // Dark, Light, System
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Frosted Glass, Solid
     val gradientsEnabled: Boolean = true,
+    val glassRefractionStrength: Float = 1.0f, // 0.3..1.5 specular & chromatic rim intensity
+    // Dock & Fluid Navigation Customization
+    val dockStyle: String = "Floating Pill", // Floating Pill, Unified Bar, Full Width, Minimal
+    val dockSize: String = "Standard", // Compact, Standard, Large
+    val dockShowLabels: Boolean = false,
+    val dockIndicatorStyle: String = "Liquid Lens", // Liquid Lens, Glow Pill, Dot, Bar
+    val dockTabAnimation: String = "Icon Expand", // Icon Expand, iOS 27 Slide, Liquid Morph, Fade
+    val dockLiquidStretch: Boolean = true,
+    val dockShowSettingsGear: Boolean = true,
+    val dockHaptics: Boolean = true,
+    val dockOpacity: Float = 0.80f, // 0.35..1.0
+    val dockCornerRadius: Int = 30, // 14..36 dp
+    val dockBottomOffset: Int = 16, // 6..28 dp
+    val dockHorizontalMargin: Int = 24, // 10..44 dp
+    val dockBorderWidth: Float = 1.0f, // 0.5..2.2 dp
     val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val dynamicColors: Boolean = false,
     val backgroundStyle: String = "Obsidian", // Obsidian, AMOLED, Midnight, Graphite

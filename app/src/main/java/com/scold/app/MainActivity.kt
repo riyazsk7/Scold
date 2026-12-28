@@ -9,8 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -25,23 +23,16 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,18 +40,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,22 +63,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.ui.components.DockItemSpec
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
+import com.scold.app.ui.components.LiquidGlassDock
 import com.scold.app.ui.components.LiquidGlassPanel
-import com.scold.app.ui.components.LiquidMotion
-import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.screens.DetailsOverlay
@@ -139,11 +126,25 @@ class MainActivity : ComponentActivity() {
                         s.themeMode != value.themeMode ||
                         s.uiSurfaceStyle != value.uiSurfaceStyle ||
                         s.gradientsEnabled != value.gradientsEnabled ||
+                        s.glassRefractionStrength != value.glassRefractionStrength ||
                         s.dynamicColors != value.dynamicColors ||
                         s.backgroundStyle != value.backgroundStyle ||
                         s.fontScale != value.fontScale ||
                         s.uiDensity != value.uiDensity ||
-                        s.highRefreshRate120Hz != value.highRefreshRate120Hz
+                        s.highRefreshRate120Hz != value.highRefreshRate120Hz ||
+                        s.dockStyle != value.dockStyle ||
+                        s.dockSize != value.dockSize ||
+                        s.dockShowLabels != value.dockShowLabels ||
+                        s.dockIndicatorStyle != value.dockIndicatorStyle ||
+                        s.dockTabAnimation != value.dockTabAnimation ||
+                        s.dockLiquidStretch != value.dockLiquidStretch ||
+                        s.dockShowSettingsGear != value.dockShowSettingsGear ||
+                        s.dockHaptics != value.dockHaptics ||
+                        s.dockOpacity != value.dockOpacity ||
+                        s.dockCornerRadius != value.dockCornerRadius ||
+                        s.dockBottomOffset != value.dockBottomOffset ||
+                        s.dockHorizontalMargin != value.dockHorizontalMargin ||
+                        s.dockBorderWidth != value.dockBorderWidth
                     ) {
                         value = s
                     }
@@ -160,7 +161,8 @@ class MainActivity : ComponentActivity() {
                 dynamicColors = themeConfig.dynamicColors,
                 backgroundStyle = themeConfig.backgroundStyle,
                 fontScaleMultiplier = themeConfig.fontScale,
-                uiDensity = themeConfig.uiDensity
+                uiDensity = themeConfig.uiDensity,
+                glassRefractionStrength = themeConfig.glassRefractionStrength
             ) {
                 val isLight = ScoldColors.isLightMode
                 LaunchedEffect(isLight) {
@@ -275,18 +277,51 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             targetState = currentTab,
             transitionSpec = {
                 val forward = targetState.ordinal >= initialState.ordinal
+                val s = state.settings
+                val isUnified = s.dockStyle == "Unified Bar" || s.dockStyle == "Full Width"
+                val hasGear = s.dockShowSettingsGear
+                val totalCount = ScoldTab.entries.size
+                val pivotX = when {
+                    !hasGear -> (targetState.ordinal + 0.5f) / totalCount.toFloat()
+                    isUnified -> (targetState.ordinal + 0.5f) / (totalCount + 1).toFloat()
+                    else -> {
+                        val pillFraction = 0.80f
+                        val marginFraction = if (s.dockStyle == "Full Width") 0f else 0.04f
+                        marginFraction + pillFraction * ((targetState.ordinal + 0.5f) / totalCount.toFloat())
+                    }
+                }.coerceIn(0.10f, 0.90f)
+                val pivotOrigin = TransformOrigin(pivotX, 0.94f)
                 if (reducedMotion) {
                     fadeIn(tween(100)) togetherWith fadeOut(tween(100))
-                } else {
-                    (slideInHorizontally(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)
-                    ) { w -> if (forward) w / 10 else -w / 10 } +
-                        fadeIn(tween(200)) +
-                        scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
+                } else when (s.dockTabAnimation) {
+                    "Fade" -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    "iOS 27 Slide" -> (slideInHorizontally(
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f)
+                    ) { w -> if (forward) w / 6 else -w / 6 } +
+                        fadeIn(tween(210)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f))) togetherWith
                         (slideOutHorizontally(
-                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 400f)
-                        ) { w -> if (forward) -w / 14 else w / 14 } +
-                            fadeOut(tween(150)))
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
+                        ) { w -> if (forward) -w / 8 else w / 8 } +
+                            fadeOut(tween(150)) +
+                            scaleOut(targetScale = 0.97f, animationSpec = tween(150)))
+                    "Liquid Morph" -> (fadeIn(tween(220)) +
+                        slideInVertically(spring(dampingRatio = 0.76f, stiffness = 310f)) { it / 16 } +
+                        scaleIn(initialScale = 0.91f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 290f))) togetherWith
+                        (fadeOut(tween(150)) +
+                            scaleOut(targetScale = 1.03f, animationSpec = tween(160)))
+                    else -> { // "Icon Expand" (default)
+                        (scaleIn(
+                            initialScale = 0.18f,
+                            transformOrigin = pivotOrigin,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 290f)
+                        ) + fadeIn(tween(220))) togetherWith
+                            (scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 0.5f),
+                                animationSpec = tween(160)
+                            ) + fadeOut(tween(150)))
+                    }
                 }
             },
             label = "liquid_tab_transition"
@@ -367,11 +402,30 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Slide-in Liquid Glass Overlay: Repositories & Extensions
+        val expandFromGear = !reducedMotion && state.settings.dockTabAnimation == "Icon Expand"
+        val gearOrigin = TransformOrigin(0.88f, 0.95f)
+        val overlayEnter = if (expandFromGear) {
+            scaleIn(initialScale = 0.14f, transformOrigin = gearOrigin, animationSpec = spring(dampingRatio = 0.80f, stiffness = 285f)) +
+                fadeIn(tween(210))
+        } else if (reducedMotion) {
+            fadeIn(tween(120))
+        } else {
+            slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 340f)) { it } + fadeIn(tween(190))
+        }
+        val overlayExit = if (expandFromGear) {
+            scaleOut(targetScale = 0.14f, transformOrigin = gearOrigin, animationSpec = tween(200)) +
+                fadeOut(tween(160))
+        } else if (reducedMotion) {
+            fadeOut(tween(100))
+        } else {
+            slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+        }
+
+        // Slide-in / Icon-Expand Liquid Glass Overlay: Repositories & Extensions
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Repos && !showDetails && !showPlayer,
-            enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+            enter = overlayEnter,
+            exit = overlayExit
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 LiquidAtmosphereBackdrop(subtleOrbs = true)
@@ -409,11 +463,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Slide-in Liquid Glass Overlay: Profile Hub
+        // Slide-in / Icon-Expand Liquid Glass Overlay: Profile Hub
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Profile && !showDetails && !showPlayer,
-            enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+            enter = overlayEnter,
+            exit = overlayExit
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 LiquidAtmosphereBackdrop(subtleOrbs = true)
@@ -454,11 +508,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Slide-in Liquid Glass Overlay: Settings (opened from detached Gear circle)
+        // Slide-in / Icon-Expand Liquid Glass Overlay: Settings (expands from Settings gear)
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Settings && !showDetails && !showPlayer,
-            enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+            enter = overlayEnter,
+            exit = overlayExit
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 LiquidAtmosphereBackdrop(subtleOrbs = true)
@@ -506,19 +560,23 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Exact Reference Floating Glass Pill (4 icon-only tabs: Home, Sources, Search, Library) + Detached Circular Settings Gear
+        // Ultra-Realistic iOS 27 Sliding Liquid Glass Dock (Home, Search, Library + optional Settings gear)
+        val dockItems = remember {
+            ScoldTab.entries.map { DockItemSpec(it.name, it.label, it.icon, it.selectedIcon) }
+        }
         AnimatedVisibility(
             visible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None,
-            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 340f)) { it / 2 },
+            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.76f, stiffness = 340f)) { it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            ReferenceLiquidDock(
-                currentTab = currentTab,
-                onSelectTab = { currentTab = it },
+            LiquidGlassDock(
+                items = dockItems,
+                selectedIndex = ScoldTab.entries.indexOf(currentTab).coerceAtLeast(0),
+                settings = state.settings,
+                onSelectIndex = { idx -> currentTab = ScoldTab.entries[idx] },
                 onSettingsClick = { subOverlay = SubOverlay.Settings }
             )
         }
@@ -660,13 +718,20 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         }
 
         // Translucent Liquid Glass Toast Capsule
+        val dockVisible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None
+        val dockHeightDp = when (state.settings.dockSize) {
+            "Compact" -> if (state.settings.dockShowLabels) 56 else 50
+            "Large" -> if (state.settings.dockShowLabels) 72 else 66
+            else -> if (state.settings.dockShowLabels) 64 else 60
+        }
+        val dockBottomDp = if (state.settings.dockStyle == "Full Width") 0 else state.settings.dockBottomOffset.coerceIn(6, 28)
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = if (!showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None) 88.dp else 18.dp)
+                .padding(bottom = if (dockVisible) (dockHeightDp + dockBottomDp + 12).dp else 18.dp)
         ) { data ->
             LiquidGlassPanel(
                 elevated = true,
@@ -702,212 +767,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             exit = fadeOut(tween(320)) + scaleOut(targetScale = 1.06f, animationSpec = tween(320))
         ) {
             LiquidSplashOverlay()
-        }
-    }
-}
-
-/**
- * Exact reference floating Liquid Glass navigation bar:
- * - Left pill capsule with 4 minimalist icon-only tabs (Home/Movie, Compass/Discover, Search, Bookmark/Library)
- *   and a sliding raised circular glass active indicator.
- * - Detached right circular glass button for Settings gear.
- */
-@Composable
-private fun ReferenceLiquidDock(
-    currentTab: ScoldTab,
-    onSelectTab: (ScoldTab) -> Unit,
-    onSettingsClick: () -> Unit
-) {
-    val isLight = ScoldColors.isLightMode
-    val surfaceStyle = ScoldColors.surfaceStyle
-    val gradOn = ScoldColors.gradientsEnabled
-    val haptics = LocalHapticFeedback.current
-    val tabs = ScoldTab.entries
-    val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
-
-    val dockFill = when (surfaceStyle) {
-        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-        "Frosted Glass" -> {
-            val top = ScoldColors.SurfaceElevated.copy(alpha = 0.94f)
-            val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.90f) else top
-            Brush.verticalGradient(listOf(top, bot))
-        }
-        else -> {
-            val top = ScoldColors.GlassFillElevated.copy(alpha = if (isLight) 0.90f else 0.78f)
-            val bot = if (gradOn) ScoldColors.Background.copy(alpha = if (isLight) 0.80f else 0.68f) else top
-            Brush.verticalGradient(listOf(top, bot))
-        }
-    }
-    val dockBorder = when (surfaceStyle) {
-        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        "Frosted Glass" -> if (gradOn) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.9f else 0.18f), ScoldColors.Border))
-        } else {
-            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        }
-        else -> if (gradOn) {
-            Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isLight) 0.95f else 0.34f),
-                    Color.White.copy(alpha = 0.10f),
-                    ScoldColors.AccentEnd.copy(alpha = 0.24f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        }
-    }
-    val dockElevation = when (surfaceStyle) {
-        "Solid" -> 6.dp
-        "Frosted Glass" -> 12.dp
-        else -> 20.dp
-    }
-    val showSheen = surfaceStyle == "Liquid Glass" && gradOn
-
-    val pillModifier = Modifier
-        .height(60.dp)
-        .clip(CircleShape)
-        .background(dockFill, CircleShape)
-        .border(0.95.dp, dockBorder, CircleShape)
-        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight) else it }
-
-    val activeLensBg = when (surfaceStyle) {
-        "Solid" -> ScoldColors.Crimson.copy(alpha = if (isLight) 0.16f else 0.24f)
-        "Frosted Glass" -> if (isLight) Color(0x1F0E121B) else Color.White.copy(alpha = 0.14f)
-        else -> if (isLight) Color(0x220E121B) else Color.White.copy(alpha = 0.15f)
-    }
-
-    val gearModifier = Modifier
-        .size(60.dp)
-        .clip(CircleShape)
-        .background(dockFill, CircleShape)
-        .border(0.95.dp, dockBorder, CircleShape)
-        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight) else it }
-        .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onSettingsClick)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Main 4-icon floating glass capsule
-        Surface(
-            shape = CircleShape,
-            color = Color.Transparent,
-            shadowElevation = dockElevation,
-            modifier = Modifier
-                .weight(1f)
-                .then(pillModifier)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 5.dp)
-            ) {
-                val slotWidth = maxWidth / tabs.size
-                val indicatorX by animateDpAsState(
-                    targetValue = slotWidth * selectedIndex,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
-                    label = "ref_dock_x"
-                )
-
-                // Raised circular active indicator lens
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorX)
-                        .width(slotWidth)
-                        .height(50.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(activeLensBg, CircleShape)
-                            .border(
-                                0.85.dp,
-                                when (surfaceStyle) {
-                                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.45f)))
-                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.6f else 0.16f), Color.White.copy(alpha = 0.06f)))
-                                    else -> Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (isLight) 0.75f else 0.34f),
-                                            Color.White.copy(alpha = 0.08f)
-                                        )
-                                    )
-                                },
-                                CircleShape
-                            )
-                    )
-                }
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    tabs.forEach { tab ->
-                        val selected = tab == currentTab
-                        val tint by animateColorAsState(
-                            targetValue = when {
-                                selected && surfaceStyle == "Solid" -> ScoldColors.CrimsonBright
-                                selected && isLight -> ScoldColors.TextPrimary
-                                selected -> Color.White.copy(alpha = 0.96f)
-                                isLight -> ScoldColors.TextSecondary
-                                else -> Color.White.copy(alpha = 0.74f)
-                            },
-                            animationSpec = tween(150),
-                            label = "ref_dock_tint"
-                        )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.08f else 1f,
-                            animationSpec = LiquidMotion.SpringBouncy,
-                            label = "ref_dock_scale"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    if (!selected) {
-                                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                    }
-                                    onSelectTab(tab)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                contentDescription = tab.label,
-                                tint = tint,
-                                modifier = Modifier
-                                    .size(23.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Detached circular floating Settings gear button
-        Surface(
-            shape = CircleShape,
-            color = Color.Transparent,
-            shadowElevation = dockElevation,
-            modifier = gearModifier
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
-                    tint = if (isLight) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
         }
     }
 }
