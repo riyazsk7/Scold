@@ -95,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -500,7 +501,7 @@ fun SettingsScreen(
                         Column {
                             filteredSections.forEachIndexed { idx, item ->
                                 val liveTag = when (item) {
-                                    SettingsSection.Appearance -> "${state.settings.themeMode} • ${state.settings.accentTheme}"
+                                    SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.themeMode}"
                                     SettingsSection.Player -> if (state.settings.directPlayMovies) "Direct Play" else state.settings.defaultPlayer
                                     SettingsSection.Streaming -> state.settings.bufferingProfile
                                     SettingsSection.Downloads -> state.settings.downloadQuality
@@ -570,9 +571,7 @@ fun SettingsScreen(
         } else {
             // --- Dedicated Settings Sub-Screen ---
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
+                modifier = Modifier.fillMaxSize()
             ) {
                 Row(
                     modifier = Modifier
@@ -781,6 +780,106 @@ private fun AppearanceSectionContent(
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("UI Surface Theme") {
+            Text(
+                "Changes the material across panels, bars, pills, dialogs, and controls instantly.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val options = listOf(
+                    Triple("Liquid Glass", "Translucent & glossy", Brush.linearGradient(listOf(Color(0x9E24344F), Color(0x660E1525)))),
+                    Triple("Frosted Glass", "Soft matte blur", Brush.verticalGradient(listOf(Color(0xE82A2E3A), Color(0xE01B1F29)))),
+                    Triple("Solid", "Opaque & crisp", Brush.verticalGradient(listOf(Color(0xFF1A1D24), Color(0xFF14171E))))
+                )
+                options.forEach { (name, desc, previewBrush) ->
+                    val selected = s.uiSurfaceStyle == name
+                    val previewFill = if (ScoldColors.isLightMode) {
+                        when (name) {
+                            "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
+                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEFAFBFD), Color(0xE4EDF1F8)))
+                            else -> Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x99DDE8FA)))
+                        }
+                    } else previewBrush
+                    val previewBorder = when {
+                        selected -> ScoldColors.Crimson
+                        ScoldColors.isLightMode -> Color(0x220E121B)
+                        name == "Liquid Glass" -> Color.White.copy(alpha = 0.36f)
+                        name == "Frosted Glass" -> Color.White.copy(alpha = 0.16f)
+                        else -> Color(0xFF2D323E)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(previewFill, RoundedCornerShape(16.dp))
+                            .border(
+                                width = if (selected) 1.6.dp else 0.9.dp,
+                                color = previewBorder,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable { onUpdate { it.copy(uiSurfaceStyle = name) } }
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (name) {
+                                            "Liquid Glass" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.5f)))
+                                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.12f)))
+                                            else -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                                        }
+                                    )
+                            )
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(ScoldColors.Crimson),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = name,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ScoldColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = desc,
+                            fontSize = 9.5.sp,
+                            color = ScoldColors.TextSecondary,
+                            maxLines = 2,
+                            lineHeight = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsCard("Theme & Palette") {
             ChipSelector("Theme Mode", listOf("Dark", "Light", "System"), s.themeMode) { m ->
                 onUpdate { it.copy(themeMode = m) }

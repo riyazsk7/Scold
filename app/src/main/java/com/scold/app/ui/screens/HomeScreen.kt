@@ -372,25 +372,32 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val surfaceStyle = ScoldColors.surfaceStyle
+            val showTopSheen = surfaceStyle == "Liquid Glass"
+            val leftPillFill = when (surfaceStyle) {
+                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF1A1816), Color(0xFF1A1816)))
+                "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xDC24201B), Color(0xD41B1815)))
+                else -> Brush.verticalGradient(listOf(Color(0x6E2A2218), Color(0x5A16120D)))
+            }
+            val rightPillFill = when (surfaceStyle) {
+                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF1A1816), Color(0xFF1A1816)))
+                "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xDC221F1C), Color(0xD4191715)))
+                else -> Brush.verticalGradient(listOf(Color(0x6E24201C), Color(0x58141210)))
+            }
+            val topPillBorder = when (surfaceStyle) {
+                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF2D2B28), Color(0xFF2D2B28)))
+                "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.10f)))
+                else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
+            }
+
             // Left floating Source Switcher Pill (exact match to "HD 4K HDHUB v")
             Box(
                 modifier = Modifier
                     .height(42.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x6E2A2218), Color(0x5A16120D))
-                        ),
-                        CircleShape
-                    )
-                    .border(
-                        0.85.dp,
-                        Brush.linearGradient(
-                            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f))
-                        ),
-                        CircleShape
-                    )
-                    .liquidInnerSheen(cornerRadius = 21.dp, topAlpha = 0.16f)
+                    .background(leftPillFill, CircleShape)
+                    .border(0.85.dp, topPillBorder, CircleShape)
+                    .let { if (showTopSheen) it.liquidInnerSheen(cornerRadius = 21.dp, topAlpha = 0.16f) else it }
                     .liquidClickable(pressedScale = 0.94f, haptic = true) { providerMenuExpanded = true }
                     .padding(start = 10.dp, end = 12.dp),
                 contentAlignment = Alignment.Center
@@ -430,20 +437,9 @@ fun HomeScreen(
                 modifier = Modifier
                     .height(42.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x6E24201C), Color(0x58141210))
-                        ),
-                        CircleShape
-                    )
-                    .border(
-                        0.85.dp,
-                        Brush.linearGradient(
-                            listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.12f))
-                        ),
-                        CircleShape
-                    )
-                    .liquidInnerSheen(cornerRadius = 21.dp, topAlpha = 0.15f)
+                    .background(rightPillFill, CircleShape)
+                    .border(0.85.dp, topPillBorder, CircleShape)
+                    .let { if (showTopSheen) it.liquidInnerSheen(cornerRadius = 21.dp, topAlpha = 0.15f) else it }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

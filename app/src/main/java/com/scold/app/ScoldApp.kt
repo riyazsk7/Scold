@@ -121,6 +121,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var authSyncManager: AuthSyncManager
         private set
+    lateinit var tmdbClient: com.scold.app.data.tmdb.TmdbClient
+        private set
 
     private val sharedCookieJar = InMemoryCookieJar()
     private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
@@ -151,6 +153,9 @@ class ScoldApp : Application(), ImageLoaderFactory {
         )
         authSyncManager = AuthSyncManager(
             store = store,
+            clientProvider = { httpClient }
+        )
+        tmdbClient = com.scold.app.data.tmdb.TmdbClient(
             clientProvider = { httpClient }
         )
     }

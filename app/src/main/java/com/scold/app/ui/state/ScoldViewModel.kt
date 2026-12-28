@@ -108,7 +108,14 @@ data class ScoldUiState(
     val pendingExternalStream: Pair<StreamSource, String>? = null,
     val playerRequest: PlayerLaunchRequest? = null,
     val settings: ScoldSettings = ScoldSettings(),
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    // Discover-only TMDB state
+    val tmdbSections: List<com.scold.app.data.tmdb.TmdbSection> = emptyList(),
+    val tmdbGenres: List<com.scold.app.data.tmdb.TmdbGenre> = emptyList(),
+    val selectedTmdbGenreId: Int? = null,
+    val tmdbGenreItems: List<com.scold.app.data.tmdb.TmdbItem> = emptyList(),
+    val isLoadingTmdb: Boolean = false,
+    val tmdbError: String? = null
 )
 
 class ScoldViewModel(application: Application) : AndroidViewModel(application) {
@@ -831,6 +838,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.saveRecentSearches(emptyList()) }
             _uiState.update { it.copy(recentSearches = emptyList()) }
+            scheduleAutoSync()
+        }
+    }
+
+    fun removeRecentSearch(term: String) {
+        viewModelScope.launch {
+            val updated = _uiState.value.recentSearches.filterNot { it.equals(term, ignoreCase = true) }
+            withContext(Dispatchers.IO) { store.saveRecentSearches(updated) }
+            _uiState.update { it.copy(recentSearches = updated) }
             scheduleAutoSync()
         }
     }
@@ -1846,5 +1862,75 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             store.saveSettings(fresh)
         }
         app.rebuildHttpClient(fresh)
+    }
+
+    // --- Discover-only TMDB (The Movie Database) ---
+
+    fun saveTmdbApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        updateSettings { it.copy(tmdbApiKey = cleaned) }
+        if (cleaned.isNotEmpty()) {
+            loadTmdbCatalog(force = true, explicitKey = cleaned)
+            showStatus("TMDB API key saved")
+        } else {
+            _uiState.update {
+                it.copy(
+                    tmdbSections = emptyList(),
+                    tmdbGenres = emptyList(),
+                    tmdbGenreItems = emptyList(),
+                    selectedTmdbGenreId = null,
+                    tmdbError = null
+                )
+            }
+            showStatus("TMDB API key cleared")
+        }
+    }
+
+    fun loadTmdbCatalog(force: Boolean = false, explicitKey: String? = null) {
+        val key = (explicitKey ?: _uiState.value.settings.tmdbApiKey).trim()
+        if (key.isEmpty()) {
+            _uiState.update {
+                it.copy(tmdbSections = emptyList(), tmdbError = null, isLoadingTmdb = false)
+            }
+            return
+        }
+        if (!force && _uiState.value.tmdbSections.isNotEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTmdb = true, tmdbError = null) }
+            app.tmdbClient.loadCatalog(key, forceRefresh = force).onSuccess { res ->
+                _uiState.update {
+                    it.copy(
+                        tmdbSections = res.sections,
+                        tmdbGenres = res.genres,
+                        isLoadingTmdb = false,
+                        tmdbError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingTmdb = false,
+                        tmdbError = err.message ?: "Failed to load TMDB"
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectTmdbGenre(genreId: Int?) {
+        _uiState.update { it.copy(selectedTmdbGenreId = genreId, tmdbGenreItems = emptyList()) }
+        if (genreId == null) return
+        val key = _uiState.value.settings.tmdbApiKey.trim()
+        if (key.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTmdb = true, tmdbError = null) }
+            app.tmdbClient.discoverByGenre(key, genreId).onSuccess { items ->
+                _uiState.update { it.copy(tmdbGenreItems = items, isLoadingTmdb = false) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isLoadingTmdb = false, tmdbError = err.message ?: "Genre load failed")
+                }
+            }
+        }
     }
 }

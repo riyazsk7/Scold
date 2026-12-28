@@ -201,9 +201,24 @@ private class RoutingDataSource(
     }
 }
 
-private val PlayerGlassBg = Color(0x9C121316)
-private val PlayerGlassBorder = Color(0x42FFFFFF)
-private val PanelSurface = Color(0xF0151618)
+private val PlayerGlassBg: Color
+    get() = when (ScoldColors.surfaceStyle) {
+        "Solid" -> Color(0xFF15161A)
+        "Frosted Glass" -> Color(0xDE1A1B20)
+        else -> Color(0x9C121316)
+    }
+private val PlayerGlassBorder: Color
+    get() = when (ScoldColors.surfaceStyle) {
+        "Solid" -> Color(0xFF2D3038)
+        "Frosted Glass" -> Color(0x2AFFFFFF)
+        else -> Color(0x42FFFFFF)
+    }
+private val PanelSurface: Color
+    get() = when (ScoldColors.surfaceStyle) {
+        "Solid" -> Color(0xFF141519)
+        "Frosted Glass" -> Color(0xF5191A1F)
+        else -> Color(0xF0151618)
+    }
 private val PanelSelectedRow = Color(0xFF3E3F42)
 private val PanelDivider = Color(0xFF2B2D31)
 private val PanelActiveCream = Color(0xFFF3EFE6)
@@ -443,7 +458,7 @@ fun PlayerOverlay(
                             val fmt = group.getTrackFormat(i)
                             val lang = fmt.language?.takeIf { it.isNotBlank() && it != "und" }
                             val label = fmt.label?.takeIf { it.isNotBlank() }
-                                ?: lang?.let { java.util.Locale(it).displayLanguage.ifBlank { it } }
+                                ?: lang?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
                                 ?: "Audio Track ${idx + 1}"
                             val channels = when (fmt.channelCount) {
                                 1 -> "Mono"

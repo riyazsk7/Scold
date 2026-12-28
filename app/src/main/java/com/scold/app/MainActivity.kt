@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                     val s = st.settings
                     if (s.accentTheme != value.accentTheme ||
                         s.themeMode != value.themeMode ||
+                        s.uiSurfaceStyle != value.uiSurfaceStyle ||
                         s.dynamicColors != value.dynamicColors ||
                         s.backgroundStyle != value.backgroundStyle ||
                         s.fontScale != value.fontScale ||
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
             ScoldTheme(
                 accentName = themeConfig.accentTheme,
                 themeMode = themeConfig.themeMode,
+                uiSurfaceStyle = themeConfig.uiSurfaceStyle,
                 dynamicColors = themeConfig.dynamicColors,
                 backgroundStyle = themeConfig.backgroundStyle,
                 fontScaleMultiplier = themeConfig.fontScale,
@@ -319,7 +321,15 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onToggleMyList = viewModel::toggleMyList,
                     onRefresh = { viewModel.refreshHome() },
                     onNavigateToSearch = { currentTab = ScoldTab.Search },
-                    onNavigateToRepos = { subOverlay = SubOverlay.Repos }
+                    onNavigateToRepos = { subOverlay = SubOverlay.Repos },
+                    onLoadTmdb = { force -> viewModel.loadTmdbCatalog(force = force) },
+                    onSaveTmdbKey = viewModel::saveTmdbApiKey,
+                    onSelectTmdbGenre = viewModel::selectTmdbGenre,
+                    onSearchFromTmdb = { title ->
+                        viewModel.updateSearchQuery(title)
+                        viewModel.performSearch(title)
+                        currentTab = ScoldTab.Search
+                    }
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -327,8 +337,10 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onQueryChange = viewModel::updateSearchQuery,
                     onSubmitSearch = { viewModel.performSearch() },
                     onSelectProvider = viewModel::setSearchProviderFilter,
+                    onRemoveRecent = viewModel::removeRecentSearch,
                     onClearRecent = viewModel::clearRecentSearches,
-                    onItemClick = viewModel::openDetails
+                    onItemClick = viewModel::openDetails,
+                    onNavigateToRepos = { subOverlay = SubOverlay.Repos }
                 )
 
                 ScoldTab.Library -> MyListScreen(
@@ -589,7 +601,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         state.sourceUnavailablePrompt?.let { prompt ->
             AlertDialog(
                 onDismissRequest = viewModel::dismissSourceUnavailable,
-                containerColor = Color(0xF0101624),
+                containerColor = if (ScoldColors.surfaceStyle == "Solid") {
+                    if (ScoldColors.isLightMode) Color.White else Color(0xFF14171E)
+                } else {
+                    if (ScoldColors.isLightMode) Color(0xF5F8FAFD) else Color(0xF0101624)
+                },
                 shape = RoundedCornerShape(28.dp),
                 title = {
                     Row(
@@ -607,7 +623,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                         }
                         Text(
                             text = "Source not available",
-                            color = Color.White,
+                            color = ScoldColors.TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         )
@@ -731,26 +747,78 @@ private fun ReferenceLiquidDock(
     onSettingsClick: () -> Unit
 ) {
     val isLight = ScoldColors.isLightMode
+    val surfaceStyle = ScoldColors.surfaceStyle
     val haptics = LocalHapticFeedback.current
     val tabs = ScoldTab.entries
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
 
-    val dockFill = if (isLight) {
-        Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xD4F1F5FC)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xA6201F1E), Color(0x99121213)))
+    val dockFill = when (surfaceStyle) {
+        "Solid" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White, Color.White))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFF151820), Color(0xFF151820)))
+        }
+        "Frosted Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xF0FAFBFD), Color(0xE8EEF2F9)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xE620232C), Color(0xDF191C24)))
+        }
+        else -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xD4F1F5FC)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xA6201F1E), Color(0x99121213)))
+        }
     }
-    val dockBorder = if (isLight) {
-        Brush.verticalGradient(listOf(Color.White, Color(0x280E121B)))
-    } else {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.22f)
+    val dockBorder = when (surfaceStyle) {
+        "Solid" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0x200E121B), Color(0x200E121B)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFF2B303C), Color(0xFF2B303C)))
+        }
+        "Frosted Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color(0x240E121B)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))
+        }
+        else -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White, Color(0x280E121B)))
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = 0.12f),
+                    Color.White.copy(alpha = 0.22f)
+                )
             )
-        )
+        }
     }
+    val dockElevation = when (surfaceStyle) {
+        "Solid" -> 6.dp
+        "Frosted Glass" -> 12.dp
+        else -> 20.dp
+    }
+    val showSheen = surfaceStyle == "Liquid Glass"
+
+    val pillModifier = Modifier
+        .height(60.dp)
+        .clip(CircleShape)
+        .background(dockFill, CircleShape)
+        .border(0.95.dp, dockBorder, CircleShape)
+        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight) else it }
+
+    val activeLensBg = when (surfaceStyle) {
+        "Solid" -> ScoldColors.Crimson.copy(alpha = if (isLight) 0.16f else 0.24f)
+        "Frosted Glass" -> if (isLight) Color(0x1F0E121B) else Color.White.copy(alpha = 0.14f)
+        else -> if (isLight) Color(0x220E121B) else Color.White.copy(alpha = 0.15f)
+    }
+
+    val gearModifier = Modifier
+        .size(60.dp)
+        .clip(CircleShape)
+        .background(dockFill, CircleShape)
+        .border(0.95.dp, dockBorder, CircleShape)
+        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight) else it }
+        .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onSettingsClick)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -761,14 +829,10 @@ private fun ReferenceLiquidDock(
         Surface(
             shape = CircleShape,
             color = Color.Transparent,
-            shadowElevation = 20.dp,
+            shadowElevation = dockElevation,
             modifier = Modifier
                 .weight(1f)
-                .height(60.dp)
-                .clip(CircleShape)
-                .background(dockFill, CircleShape)
-                .border(0.95.dp, dockBorder, CircleShape)
-                .liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight)
+                .then(pillModifier)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -782,7 +846,7 @@ private fun ReferenceLiquidDock(
                     label = "ref_dock_x"
                 )
 
-                // Raised circular translucent glass lens around active icon
+                // Raised circular active indicator lens
                 Box(
                     modifier = Modifier
                         .offset(x = indicatorX)
@@ -794,19 +858,19 @@ private fun ReferenceLiquidDock(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (isLight) Color(0x220E121B)
-                                else Color.White.copy(alpha = 0.15f),
-                                CircleShape
-                            )
+                            .background(activeLensBg, CircleShape)
                             .border(
                                 0.85.dp,
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (isLight) 0.75f else 0.34f),
-                                        Color.White.copy(alpha = 0.08f)
+                                when (surfaceStyle) {
+                                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.45f)))
+                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.6f else 0.16f), Color.White.copy(alpha = 0.06f)))
+                                    else -> Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (isLight) 0.75f else 0.34f),
+                                            Color.White.copy(alpha = 0.08f)
+                                        )
                                     )
-                                ),
+                                },
                                 CircleShape
                             )
                     )
@@ -817,6 +881,7 @@ private fun ReferenceLiquidDock(
                         val selected = tab == currentTab
                         val tint by animateColorAsState(
                             targetValue = when {
+                                selected && surfaceStyle == "Solid" -> ScoldColors.CrimsonBright
                                 selected && isLight -> ScoldColors.TextPrimary
                                 selected -> Color.White.copy(alpha = 0.96f)
                                 isLight -> ScoldColors.TextSecondary
@@ -863,18 +928,12 @@ private fun ReferenceLiquidDock(
             }
         }
 
-        // Detached circular floating glass Settings gear button
+        // Detached circular floating Settings gear button
         Surface(
             shape = CircleShape,
             color = Color.Transparent,
-            shadowElevation = 20.dp,
-            modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(dockFill, CircleShape)
-                .border(0.95.dp, dockBorder, CircleShape)
-                .liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight)
-                .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onSettingsClick)
+            shadowElevation = dockElevation,
+            modifier = gearModifier
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

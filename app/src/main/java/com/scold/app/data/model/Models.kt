@@ -295,9 +295,11 @@ data class SyncPayload(
 data class ScoldSettings(
     // 1. Appearance
     val themeMode: String = "Dark", // Dark, Light, System
+    val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Frosted Glass, Solid
     val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val dynamicColors: Boolean = false,
     val backgroundStyle: String = "Obsidian", // Obsidian, AMOLED, Midnight, Graphite
+    val tmdbApiKey: String = "",
     val fontScale: Float = 1.0f, // 0.9, 1.0, 1.1, 1.2
     val uiDensity: String = "Comfortable", // Compact, Comfortable, Spacious
     val appLanguage: String = "System", // System, English, Hindi, Spanish, French, Japanese

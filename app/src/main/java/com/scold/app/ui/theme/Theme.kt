@@ -50,6 +50,11 @@ object ScoldColors {
     var isLightMode by mutableStateOf(false)
         private set
 
+    var surfaceStyle by mutableStateOf("Liquid Glass")
+        private set
+
+    val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
+
     val GlassSurface = Color(0xBD101521)
     val GlassSurfaceLight = Color(0x28FFFFFF)
     val GlassBorder = Color(0x26FFFFFF)
@@ -68,6 +73,7 @@ object ScoldColors {
     private var lastUseLight: Boolean? = null
     private var lastBgStyle: String = ""
     private var lastDynamicPrimary: Color? = null
+    private var lastSurfaceStyle: String = ""
 
     var AccentBrush: Brush by mutableStateOf(Brush.linearGradient(listOf(Crimson, AccentEnd)))
         private set
@@ -111,17 +117,21 @@ object ScoldColors {
         accentName: String,
         useLight: Boolean,
         backgroundStyle: String,
-        dynamicPrimary: Color? = null
+        dynamicPrimary: Color? = null,
+        uiSurfaceStyle: String = "Liquid Glass"
     ) {
         if (lastAccent == accentName &&
             lastUseLight == useLight &&
             lastBgStyle == backgroundStyle &&
-            lastDynamicPrimary == dynamicPrimary
+            lastDynamicPrimary == dynamicPrimary &&
+            lastSurfaceStyle == uiSurfaceStyle
         ) return
         lastAccent = accentName
         lastUseLight = useLight
         lastBgStyle = backgroundStyle
         lastDynamicPrimary = dynamicPrimary
+        lastSurfaceStyle = uiSurfaceStyle
+        surfaceStyle = uiSurfaceStyle
 
         isLightMode = useLight
         if (useLight) {
@@ -310,6 +320,7 @@ fun ScoldTheme(
     backgroundStyle: String = "Obsidian",
     fontScaleMultiplier: Float = 1.0f,
     uiDensity: String = "Comfortable",
+    uiSurfaceStyle: String = "Liquid Glass",
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -328,7 +339,8 @@ fun ScoldTheme(
         accentName = accentName,
         useLight = !useDark,
         backgroundStyle = backgroundStyle,
-        dynamicPrimary = dynamicScheme?.primary
+        dynamicPrimary = dynamicScheme?.primary,
+        uiSurfaceStyle = uiSurfaceStyle
     )
 
     val scheme = dynamicScheme?.copy(

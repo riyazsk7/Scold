@@ -84,7 +84,8 @@ fun CategoryBrowseScreen(
     onToggleMyList: (MediaItem) -> Unit,
     onRefresh: () -> Unit,
     onNavigateToSearch: () -> Unit,
-    onNavigateToRepos: () -> Unit
+    onNavigateToRepos: () -> Unit,
+    embedded: Boolean = false
 ) {
     var localSort by remember { mutableStateOf("Default") }
     var selectedGenre by remember(category) { mutableStateOf("All") }
@@ -224,13 +225,17 @@ fun CategoryBrowseScreen(
                         scrollParallaxPx = scrollParallax
                     )
                 }
-            } else {
+            } else if (!embedded) {
                 item(key = "cat_spacer_$category") {
                     Spacer(
                         modifier = Modifier
                             .statusBarsPadding()
                             .height(74.dp)
                     )
+                }
+            } else {
+                item(key = "cat_spacer_embedded_$category") {
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
 
@@ -390,45 +395,47 @@ fun CategoryBrowseScreen(
             }
         }
 
-        // Scroll-aware floating Liquid Glass header
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(headerBrush)
-        ) {
-            Row(
+        // Scroll-aware floating header (suppressed when embedded inside DiscoverScreen)
+        if (!embedded) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(headerBrush)
             ) {
-                Text(
-                    text = headerTitle,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    ),
-                    color = if (heroItems.isNotEmpty() && !headerSolid) Color.White else ScoldColors.TextPrimary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        onClick = onRefresh,
-                        size = 38.dp,
-                        iconSize = 18.dp,
-                        containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = if (heroItems.isNotEmpty() && !headerSolid) Color.White else ScoldColors.TextPrimary
                     )
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        onClick = onNavigateToSearch,
-                        size = 38.dp,
-                        iconSize = 18.dp,
-                        containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            onClick = onRefresh,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
+                        )
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            onClick = onNavigateToSearch,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
+                        )
+                    }
                 }
             }
         }

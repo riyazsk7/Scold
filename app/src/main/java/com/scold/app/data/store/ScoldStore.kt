@@ -96,8 +96,49 @@ class ScoldStore(context: Context) {
     fun saveDownloads(items: List<DownloadItem>) =
         writeJsonFile(file("downloads.json"), items.sortedByDescending { it.createdAt })
 
-    fun loadSettings(): ScoldSettings = readJsonFile(file("settings.json"), ScoldSettings())
+    fun loadSettings(): ScoldSettings =
+        sanitizeSettings(readJsonFile(file("settings.json"), ScoldSettings()))
+
     fun saveSettings(settings: ScoldSettings) = writeJsonFile(file("settings.json"), settings)
+
+    @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
+    private fun sanitizeSettings(raw: ScoldSettings): ScoldSettings = runCatching {
+        val def = ScoldSettings()
+        raw.copy(
+            themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
+            uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
+                it == "Liquid Glass" || it == "Frosted Glass" || it == "Solid"
+            } ?: def.uiSurfaceStyle,
+            accentTheme = raw.accentTheme?.ifBlank { def.accentTheme } ?: def.accentTheme,
+            backgroundStyle = raw.backgroundStyle?.ifBlank { def.backgroundStyle } ?: def.backgroundStyle,
+            tmdbApiKey = raw.tmdbApiKey ?: "",
+            uiDensity = raw.uiDensity?.ifBlank { def.uiDensity } ?: def.uiDensity,
+            appLanguage = raw.appLanguage?.ifBlank { def.appLanguage } ?: def.appLanguage,
+            defaultPlayer = raw.defaultPlayer?.ifBlank { def.defaultPlayer } ?: def.defaultPlayer,
+            preferredQuality = raw.preferredQuality?.ifBlank { def.preferredQuality } ?: def.preferredQuality,
+            defaultAspectMode = raw.defaultAspectMode?.ifBlank { def.defaultAspectMode } ?: def.defaultAspectMode,
+            fullscreenOrientation = raw.fullscreenOrientation?.ifBlank { def.fullscreenOrientation } ?: def.fullscreenOrientation,
+            sourceUnavailableBehavior = raw.sourceUnavailableBehavior?.ifBlank { def.sourceUnavailableBehavior } ?: def.sourceUnavailableBehavior,
+            preferredSourceKey = raw.preferredSourceKey ?: "",
+            wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
+            mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,
+            bufferingProfile = raw.bufferingProfile?.ifBlank { def.bufferingProfile } ?: def.bufferingProfile,
+            dnsProvider = raw.dnsProvider?.ifBlank { def.dnsProvider } ?: def.dnsProvider,
+            customUserAgent = raw.customUserAgent?.ifBlank { def.customUserAgent } ?: def.customUserAgent,
+            preferredLanguage = raw.preferredLanguage?.ifBlank { def.preferredLanguage } ?: def.preferredLanguage,
+            downloadQuality = raw.downloadQuality?.ifBlank { def.downloadQuality } ?: def.downloadQuality,
+            defaultDownloadQuality = raw.defaultDownloadQuality?.ifBlank { def.defaultDownloadQuality } ?: def.defaultDownloadQuality,
+            visibleCategories = raw.visibleCategories?.ifEmpty { def.visibleCategories } ?: def.visibleCategories,
+            homeContentSort = raw.homeContentSort?.ifBlank { def.homeContentSort } ?: def.homeContentSort,
+            defaultHomeSection = raw.defaultHomeSection?.ifBlank { def.defaultHomeSection } ?: def.defaultHomeSection,
+            preferredSubtitleLanguage = raw.preferredSubtitleLanguage?.ifBlank { def.preferredSubtitleLanguage } ?: def.preferredSubtitleLanguage,
+            preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
+            subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,
+            performanceMode = raw.performanceMode?.ifBlank { def.performanceMode } ?: def.performanceMode,
+            repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl,
+            cloudSyncConfig = raw.cloudSyncConfig ?: def.cloudSyncConfig
+        )
+    }.getOrElse { ScoldSettings() }
 
     // --- Accounts & Sync ---
 
@@ -141,7 +182,10 @@ class ScoldStore(context: Context) {
     fun parseBackupJson(json: String): SyncPayload {
         val cleaned = json.removePrefix("\uFEFF").trim()
         require(cleaned.startsWith("{")) { "Selected file is not a valid JSON backup" }
-        return gson.fromJson(cleaned, SyncPayload::class.java)
+        val parsed = gson.fromJson(cleaned, SyncPayload::class.java)
             ?: error("Invalid backup JSON")
+        return parsed.copy(
+            settings = sanitizeSettings(parsed.settings ?: ScoldSettings())
+        )
     }
 }
