@@ -10,7 +10,6 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -24,7 +23,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,16 +46,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tv
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,12 +92,14 @@ import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidMotion
+import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
-import com.scold.app.ui.screens.CategoryBrowseScreen
 import com.scold.app.ui.screens.DetailsOverlay
+import com.scold.app.ui.screens.DiscoverScreen
 import com.scold.app.ui.screens.ExtensionsScreen
 import com.scold.app.ui.screens.HomeScreen
+import com.scold.app.ui.screens.MyListScreen
 import com.scold.app.ui.screens.PlayerOverlay
 import com.scold.app.ui.screens.ProfileHubScreen
 import com.scold.app.ui.screens.SearchScreen
@@ -116,14 +115,13 @@ enum class ScoldTab(
     val icon: ImageVector,
     val selectedIcon: ImageVector
 ) {
-    Home("Home", Icons.Outlined.Home, Icons.Rounded.Home),
-    Movies("Movies", Icons.Outlined.Movie, Icons.Rounded.Movie),
-    Series("Series", Icons.Outlined.Tv, Icons.Rounded.Tv),
+    Home("Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
+    Discover("Discover", Icons.Outlined.Explore, Icons.Rounded.Explore),
     Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    Profile("Profile", Icons.Outlined.Person, Icons.Rounded.Person)
+    Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
 }
 
-private enum class SubOverlay { None, Repos, Settings }
+private enum class SubOverlay { None, Repos, Settings, Profile }
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ScoldViewModel by viewModels()
@@ -237,7 +235,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     var showLaunchSplash by remember { mutableStateOf(!reducedMotion) }
     LaunchedEffect(Unit) {
         if (showLaunchSplash) {
-            delay(650L)
+            delay(600L)
             showLaunchSplash = false
         }
     }
@@ -245,7 +243,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
 
-    // Hardware back handling: close sub-overlay first, then return to Home
     BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer) {
         subOverlay = SubOverlay.None
     }
@@ -267,10 +264,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dynamic ambient electric blue & violet atmospheric canvas beneath all glass layers
-        LiquidAtmosphereBackdrop()
+        // Pure cinema black canvas on Home (exact reference match), subtle Liquid Glass orbs elsewhere
+        LiquidAtmosphereBackdrop(subtleOrbs = currentTab != ScoldTab.Home)
 
-        // Main tab screens with iOS-style horizontal spring + fade + subtle scale transitions
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
@@ -297,17 +293,14 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onItemClick = viewModel::openDetails,
                     onHeroPlay = viewModel::openDetails,
                     onToggleMyList = viewModel::toggleMyList,
-                    onSelectCategory = { cat ->
-                        when (cat) {
-                            "Movies" -> currentTab = ScoldTab.Movies
-                            "Series" -> currentTab = ScoldTab.Series
-                            else -> viewModel.selectHomeCategory(cat)
-                        }
-                    },
+                    onSelectCategory = viewModel::selectHomeCategory,
                     onSelectProvider = viewModel::selectHomeProvider,
                     onRefresh = { viewModel.refreshHome() },
                     onNavigateToSearch = { currentTab = ScoldTab.Search },
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
+                    onNavigateToLibrary = { currentTab = ScoldTab.Library },
+                    onNavigateToProfile = { subOverlay = SubOverlay.Profile },
+                    onNavigateToDiscover = { currentTab = ScoldTab.Discover },
                     onAddRepoShortcut = { url, verified ->
                         viewModel.addRepository(url, verifiedHint = verified)
                         subOverlay = SubOverlay.Repos
@@ -320,18 +313,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
                 )
 
-                ScoldTab.Movies -> CategoryBrowseScreen(
-                    category = "Movies",
-                    state = state,
-                    onItemClick = viewModel::openDetails,
-                    onToggleMyList = viewModel::toggleMyList,
-                    onRefresh = { viewModel.refreshHome() },
-                    onNavigateToSearch = { currentTab = ScoldTab.Search },
-                    onNavigateToRepos = { subOverlay = SubOverlay.Repos }
-                )
-
-                ScoldTab.Series -> CategoryBrowseScreen(
-                    category = "Series",
+                ScoldTab.Discover -> DiscoverScreen(
                     state = state,
                     onItemClick = viewModel::openDetails,
                     onToggleMyList = viewModel::toggleMyList,
@@ -349,7 +331,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onItemClick = viewModel::openDetails
                 )
 
-                ScoldTab.Profile -> ProfileHubScreen(
+                ScoldTab.Library -> MyListScreen(
                     state = state,
                     onItemClick = viewModel::openDetails,
                     onResume = viewModel::resumeContinueWatchingDirect,
@@ -358,22 +340,19 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onResumeDownload = viewModel::resumeDownload,
                     onDeleteDownload = viewModel::deleteDownload,
                     onPlayOffline = viewModel::playOfflineDownload,
-                    onClearAllDownloads = viewModel::clearAllDownloads,
-                    onOpenRepos = { subOverlay = SubOverlay.Repos },
-                    onOpenSettings = { subOverlay = SubOverlay.Settings },
-                    onSyncNow = { viewModel.syncNow(silent = false) }
+                    onClearAllDownloads = viewModel::clearAllDownloads
                 )
             }
         }
 
-        // Slide-in full-screen Liquid Glass overlays for Repositories & Settings
+        // Slide-in Liquid Glass Overlay: Repositories & Extensions
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Repos && !showDetails && !showPlayer,
             enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                LiquidAtmosphereBackdrop()
+                LiquidAtmosphereBackdrop(subtleOrbs = true)
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -408,13 +387,59 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
+        // Slide-in Liquid Glass Overlay: Profile Hub
+        AnimatedVisibility(
+            visible = subOverlay == SubOverlay.Profile && !showDetails && !showPlayer,
+            enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LiquidAtmosphereBackdrop(subtleOrbs = true)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(start = 14.dp, top = 8.dp)
+                    ) {
+                        GlassCircleButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = { subOverlay = SubOverlay.None },
+                            size = 38.dp,
+                            iconSize = 19.dp,
+                            tint = ScoldColors.TextPrimary,
+                            containerColor = ScoldColors.GlassFillElevated
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        ProfileHubScreen(
+                            state = state,
+                            onItemClick = viewModel::openDetails,
+                            onResume = viewModel::resumeContinueWatchingDirect,
+                            onRemoveHistory = viewModel::removeContinueWatching,
+                            onPauseDownload = viewModel::pauseDownload,
+                            onResumeDownload = viewModel::resumeDownload,
+                            onDeleteDownload = viewModel::deleteDownload,
+                            onPlayOffline = viewModel::playOfflineDownload,
+                            onClearAllDownloads = viewModel::clearAllDownloads,
+                            onOpenRepos = { subOverlay = SubOverlay.Repos },
+                            onOpenSettings = { subOverlay = SubOverlay.Settings },
+                            onSyncNow = { viewModel.syncNow(silent = false) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Slide-in Liquid Glass Overlay: Settings (opened from detached Gear circle)
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Settings && !showDetails && !showPlayer,
             enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                LiquidAtmosphereBackdrop()
+                LiquidAtmosphereBackdrop(subtleOrbs = true)
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -459,7 +484,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // iOS 26 Floating Liquid Glass Capsule Navigation Dock
+        // Exact Reference Floating Glass Pill (4 icon-only tabs) + Detached Circular Settings Gear
         AnimatedVisibility(
             visible = !showDetails && !showPlayer && subOverlay == SubOverlay.None,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 340f)) { it / 2 },
@@ -467,11 +492,12 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            LiquidGlassDock(
+            ReferenceLiquidDock(
                 currentTab = currentTab,
-                onSelectTab = { currentTab = it }
+                onSelectTab = { currentTab = it },
+                onSettingsClick = { subOverlay = SubOverlay.Settings }
             )
         }
 
@@ -559,7 +585,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Liquid Glass Source Unavailable AlertDialog
+        // Source Unavailable AlertDialog
         state.sourceUnavailablePrompt?.let { prompt ->
             AlertDialog(
                 onDismissRequest = viewModel::dismissSourceUnavailable,
@@ -652,7 +678,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = if (!showDetails && !showPlayer && subOverlay == SubOverlay.None) 92.dp else 18.dp)
+                .padding(bottom = if (!showDetails && !showPlayer && subOverlay == SubOverlay.None) 88.dp else 18.dp)
         ) { data ->
             LiquidGlassPanel(
                 elevated = true,
@@ -681,11 +707,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Brief cold-launch iOS 26 Liquid Glass Splash reveal
+        // Brief cold-launch splash reveal
         AnimatedVisibility(
             visible = showLaunchSplash,
             enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(340)) + scaleOut(targetScale = 1.06f, animationSpec = tween(340))
+            exit = fadeOut(tween(320)) + scaleOut(targetScale = 1.06f, animationSpec = tween(320))
         ) {
             LiquidSplashOverlay()
         }
@@ -693,16 +719,16 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
 }
 
 /**
- * Floating iOS 26 Liquid Glass capsule navigation dock with:
- * - Multi-layer translucent glass material + glossy specular top sheen
- * - Sliding spring-animated active pill indicator
- * - Subtle electric-blue/violet glow under active item
- * - Crisp outline → filled icon transitions & tactile haptic feedback
+ * Exact reference floating Liquid Glass navigation bar:
+ * - Left pill capsule with 4 minimalist icon-only tabs (Home/Movie, Compass/Discover, Search, Bookmark/Library)
+ *   and a sliding raised circular glass active indicator.
+ * - Detached right circular glass button for Settings gear.
  */
 @Composable
-private fun LiquidGlassDock(
+private fun ReferenceLiquidDock(
     currentTab: ScoldTab,
-    onSelectTab: (ScoldTab) -> Unit
+    onSelectTab: (ScoldTab) -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     val isLight = ScoldColors.isLightMode
     val haptics = LocalHapticFeedback.current
@@ -710,144 +736,153 @@ private fun LiquidGlassDock(
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
 
     val dockFill = if (isLight) {
-        Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD4F1F5FC)))
+        Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xD4F1F5FC)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xD6151C2B), Color(0xCC0A0E17)))
+        Brush.verticalGradient(listOf(Color(0xA6201F1E), Color(0x99121213)))
     }
     val dockBorder = if (isLight) {
-        Brush.verticalGradient(listOf(Color.White, Color(0x240E121B)))
+        Brush.verticalGradient(listOf(Color.White, Color(0x280E121B)))
     } else {
         Brush.linearGradient(
             listOf(
                 Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.08f),
-                ScoldColors.AccentEnd.copy(alpha = 0.24f)
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.22f)
             )
         )
     }
 
-    Surface(
-        shape = CircleShape,
-        color = Color.Transparent,
-        shadowElevation = 18.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(dockFill, CircleShape)
-            .border(0.95.dp, dockBorder, CircleShape)
-            .liquidInnerSheen(cornerRadius = 36.dp, topAlpha = 0.14f, isLight = isLight)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BoxWithConstraints(
+        // Main 4-icon floating glass capsule
+        Surface(
+            shape = CircleShape,
+            color = Color.Transparent,
+            shadowElevation = 20.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .weight(1f)
+                .height(60.dp)
+                .clip(CircleShape)
+                .background(dockFill, CircleShape)
+                .border(0.95.dp, dockBorder, CircleShape)
+                .liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight)
         ) {
-            val slotWidth = maxWidth / tabs.size
-            val indicatorX by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
-                label = "dock_indicator_x"
-            )
-
-            // Sliding translucent Liquid Glass selection pill
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
-                    .offset(x = indicatorX)
-                    .width(slotWidth)
-                    .height(54.dp)
-                    .padding(horizontal = 2.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isLight) {
-                            Brush.verticalGradient(
-                                listOf(
-                                    ScoldColors.Crimson.copy(alpha = 0.18f),
-                                    ScoldColors.AccentEnd.copy(alpha = 0.12f)
-                                )
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.18f),
-                                    ScoldColors.Crimson.copy(alpha = 0.14f)
-                                )
-                            )
-                        },
-                        CircleShape
-                    )
-                    .border(
-                        0.8.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (isLight) 0.9f else 0.36f),
-                                ScoldColors.Crimson.copy(alpha = 0.35f)
-                            )
-                        ),
-                        CircleShape
-                    )
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
-                tabs.forEach { tab ->
-                    val selected = tab == currentTab
-                    val tint by animateColorAsState(
-                        targetValue = when {
-                            selected && isLight -> ScoldColors.TextPrimary
-                            selected -> Color.White
-                            isLight -> ScoldColors.TextSecondary
-                            else -> Color(0xFFB5C0D4).copy(alpha = 0.78f)
-                        },
-                        animationSpec = tween(160),
-                        label = "dock_tint"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1f,
-                        animationSpec = LiquidMotion.SpringBouncy,
-                        label = "dock_icon_scale"
-                    )
-                    val interaction = remember { MutableInteractionSource() }
+                val slotWidth = maxWidth / tabs.size
+                val indicatorX by animateDpAsState(
+                    targetValue = slotWidth * selectedIndex,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                    label = "ref_dock_x"
+                )
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                // Raised circular translucent glass lens around active icon
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorX)
+                        .width(slotWidth)
+                        .height(50.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null
-                            ) {
-                                if (!selected) {
-                                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                }
-                                onSelectTab(tab)
-                            }
-                    ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.icon,
-                            contentDescription = tab.label,
-                            tint = tint,
+                            .background(
+                                if (isLight) Color(0x220E121B)
+                                else Color.White.copy(alpha = 0.15f),
+                                CircleShape
+                            )
+                            .border(
+                                0.85.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isLight) 0.75f else 0.34f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                CircleShape
+                            )
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    tabs.forEach { tab ->
+                        val selected = tab == currentTab
+                        val tint by animateColorAsState(
+                            targetValue = when {
+                                selected && isLight -> ScoldColors.TextPrimary
+                                selected -> Color.White.copy(alpha = 0.96f)
+                                isLight -> ScoldColors.TextSecondary
+                                else -> Color.White.copy(alpha = 0.74f)
+                            },
+                            animationSpec = tween(150),
+                            label = "ref_dock_tint"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = LiquidMotion.SpringBouncy,
+                            label = "ref_dock_scale"
+                        )
+                        Box(
                             modifier = Modifier
-                                .size(21.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = tint,
-                            maxLines = 1
-                        )
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (!selected) {
+                                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    }
+                                    onSelectTab(tab)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier
+                                    .size(23.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Detached circular floating glass Settings gear button
+        Surface(
+            shape = CircleShape,
+            color = Color.Transparent,
+            shadowElevation = 20.dp,
+            modifier = Modifier
+                .size(60.dp)
+                .clip(CircleShape)
+                .background(dockFill, CircleShape)
+                .border(0.95.dp, dockBorder, CircleShape)
+                .liquidInnerSheen(cornerRadius = 30.dp, topAlpha = 0.14f, isLight = isLight)
+                .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onSettingsClick)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Settings",
+                    tint = if (isLight) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
@@ -865,10 +900,9 @@ private fun LiquidSplashOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScoldColors.Background),
+            .background(Color(0xFF050507)),
         contentAlignment = Alignment.Center
     ) {
-        LiquidAtmosphereBackdrop()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -904,7 +938,7 @@ private fun LiquidSplashOverlay() {
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.5).sp,
-                color = ScoldColors.TextPrimary
+                color = Color.White
             )
         }
     }

@@ -297,9 +297,18 @@ fun LiquidGlassPill(
  */
 @Composable
 fun LiquidAtmosphereBackdrop(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtleOrbs: Boolean = true
 ) {
     val isLight = ScoldColors.isLightMode
+    if (!subtleOrbs && !isLight) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF050507))
+        )
+        return
+    }
     val reducedMotion = rememberReducedMotion()
     val drift = if (!reducedMotion) {
         val transition = rememberInfiniteTransition(label = "ambient_drift")

@@ -70,7 +70,6 @@ fun ProfileHubScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
     ) {
         // Header row
         Row(
