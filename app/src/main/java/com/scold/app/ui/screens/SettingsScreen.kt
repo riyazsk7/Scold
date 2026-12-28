@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -117,6 +118,8 @@ import com.scold.app.data.model.ScoldSettings
 import com.scold.app.ui.components.DockItemSpec
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassDock
+import com.scold.app.ui.components.PlayerActionRegistry
+import com.scold.app.ui.components.PlayerPreviewCard
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
@@ -151,10 +154,10 @@ private enum class SettingsSection(
     ),
     Player(
         "Video Player",
-        "Player engine, hardware accel, speed & gestures",
+        "Preview, layouts, top/center/bottom icons & sliders",
         Icons.Rounded.PlayCircle,
         Color(0xFF38BDF8),
-        "default player quality auto hardware acceleration speed aspect ratio seek step double tap orientation next episode resume"
+        "default player preview layout cinema minimal netflix apple tv seek bar button shape opacity icon position top center bottom brightness volume slider gesture quality auto hardware acceleration speed aspect ratio seek step double tap orientation next episode resume"
     ),
     Streaming(
         "Streaming & Network",
@@ -526,7 +529,7 @@ fun SettingsScreen(
                                 val liveTag = when (item) {
                                     SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.backgroundStyle}"
                                     SettingsSection.Dock -> "${state.settings.dockStyle} • ${state.settings.dockIndicatorStyle}"
-                                    SettingsSection.Player -> if (state.settings.directPlayMovies) "Direct Play" else state.settings.defaultPlayer
+                                    SettingsSection.Player -> state.settings.playerLayoutStyle
                                     SettingsSection.Streaming -> state.settings.bufferingProfile
                                     SettingsSection.Downloads -> state.settings.downloadQuality
                                     SettingsSection.Home -> state.settings.homeContentSort
@@ -1274,7 +1277,265 @@ private fun VideoPlayerSectionContent(
         )
     }
 
+    var selectedIconId by remember { mutableStateOf<String?>(null) }
+
+    fun moveIconTo(iconId: String, targetSection: String) {
+        onUpdate { cur ->
+            val top = cur.playerTopIcons.filterNot { it == iconId }.toMutableList()
+            val center = cur.playerCenterIcons.filterNot { it == iconId }.toMutableList()
+            val bottom = cur.playerBottomIcons.filterNot { it == iconId }.toMutableList()
+            when (targetSection) {
+                "Top" -> top.add(iconId)
+                "Center" -> center.add(iconId)
+                "Bottom" -> bottom.add(iconId)
+            }
+            cur.copy(
+                playerTopIcons = top,
+                playerCenterIcons = center,
+                playerBottomIcons = bottom
+            )
+        }
+    }
+
+    fun shiftIconInSection(iconId: String, section: String, delta: Int) {
+        onUpdate { cur ->
+            val list = when (section) {
+                "Top" -> cur.playerTopIcons.toMutableList()
+                "Center" -> cur.playerCenterIcons.toMutableList()
+                else -> cur.playerBottomIcons.toMutableList()
+            }
+            val idx = list.indexOf(iconId)
+            val newIdx = idx + delta
+            if (idx !in list.indices || newIdx !in list.indices) return@onUpdate cur
+            val tmp = list[idx]
+            list[idx] = list[newIdx]
+            list[newIdx] = tmp
+            when (section) {
+                "Top" -> cur.copy(playerTopIcons = list)
+                "Center" -> cur.copy(playerCenterIcons = list)
+                else -> cur.copy(playerBottomIcons = list)
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 1. Live Interactive Player Preview
+        SettingsCard("Live Player Preview") {
+            PlayerPreviewCard(settings = s)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tap Play/Pause or drag the Brightness (left) and Volume (right) sliders right in this preview. Every change below updates immediately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+        }
+
+        // 2. Player Layout Design & Visual Style
+        SettingsCard("Player Design & Layout") {
+            ChipSelector(
+                "Layout Design",
+                PlayerActionRegistry.layoutStyles,
+                s.playerLayoutStyle
+            ) { v -> onUpdate { it.copy(playerLayoutStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Seek Bar Style",
+                PlayerActionRegistry.seekBarStyles,
+                s.playerSeekBarStyle
+            ) { v -> onUpdate { it.copy(playerSeekBarStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Button Shape",
+                PlayerActionRegistry.buttonShapes,
+                s.playerButtonShape
+            ) { v -> onUpdate { it.copy(playerButtonShape = v) } }
+            Spacer(Modifier.height(10.dp))
+            val autoHideOptions = listOf("2s" to 2, "3s" to 3, "5s" to 5, "8s" to 8, "Never" to 0)
+            val currentHideLabel = autoHideOptions.firstOrNull { it.second == s.playerAutoHideSeconds }?.first ?: "${s.playerAutoHideSeconds}s"
+            ChipSelector(
+                "Auto-Hide Controls",
+                autoHideOptions.map { it.first },
+                currentHideLabel
+            ) { label ->
+                val sec = autoHideOptions.firstOrNull { it.first == label }?.second ?: 5
+                onUpdate { it.copy(playerAutoHideSeconds = sec) }
+            }
+            Spacer(Modifier.height(10.dp))
+            SliderSettingRow(
+                title = "Controls Opacity",
+                valueLabel = "${(s.playerControlsOpacity * 100f).roundToInt()}%",
+                value = s.playerControlsOpacity,
+                valueRange = 0.35f..1.0f,
+                subtitle = "Translucency of player bars, pills & sliders"
+            ) { v -> onUpdate { it.copy(playerControlsOpacity = v) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Center Play Size",
+                valueLabel = "${(s.playerCenterButtonScale * 100f).roundToInt()}%",
+                value = s.playerCenterButtonScale,
+                valueRange = 0.80f..1.25f,
+                subtitle = "Scale Play/Pause, -10s, +10s & center icons"
+            ) { v -> onUpdate { it.copy(playerCenterButtonScale = (v * 20f).roundToInt() / 20f) } }
+        }
+
+        // 3. Brightness & Volume Sliders (Fixed + On/Off Toggles)
+        SettingsCard("Brightness & Volume Sliders") {
+            ToggleRow(
+                "Brightness Slider & Gesture",
+                "Swipe left side or drag the vertical brightness slider",
+                s.playerBrightnessGesture
+            ) { v -> onUpdate { it.copy(playerBrightnessGesture = v) } }
+            ToggleRow(
+                "Volume Slider & Gesture",
+                "Swipe right side or drag the vertical volume slider",
+                s.playerVolumeGesture
+            ) { v -> onUpdate { it.copy(playerVolumeGesture = v) } }
+            ToggleRow(
+                "Show Side Sliders with Controls",
+                "Display draggable vertical Brightness & Volume bars when controls are visible",
+                s.playerShowSideSliders
+            ) { v -> onUpdate { it.copy(playerShowSideSliders = v) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Swipe Gesture Sensitivity",
+                valueLabel = String.format(Locale.US, "%.1fx", s.playerGestureSensitivity),
+                value = s.playerGestureSensitivity,
+                valueRange = 0.5f..2.0f,
+                subtitle = "Controls how fast brightness & volume respond to vertical swipes"
+            ) { v -> onUpdate { it.copy(playerGestureSensitivity = (v * 10f).roundToInt() / 10f) } }
+        }
+
+        // 4. 3-Section Icon Placement Editor (Top / Center / Bottom / Hidden)
+        SettingsCard("Icon Positions (Top · Center · Bottom)") {
+            Text(
+                "Tap any icon chip below to reorder it (← →) or move it between Top, Center, Bottom, or Hidden.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            ChipSelector(
+                "Quick Layout Presets",
+                listOf("Default", "Cinema", "All Bottom", "All Top", "Side Wings", "Minimal"),
+                ""
+            ) { preset ->
+                val (top, center, bottom) = PlayerActionRegistry.presetPlacement(preset)
+                selectedIconId = null
+                onUpdate {
+                    it.copy(
+                        playerTopIcons = top,
+                        playerCenterIcons = center,
+                        playerBottomIcons = bottom
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            val hidden = PlayerActionRegistry.hiddenIcons(s)
+            PlayerIconZoneEditor(
+                title = "Top Bar",
+                sectionKey = "Top",
+                iconIds = s.playerTopIcons,
+                selectedIconId = selectedIconId,
+                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                onMove = ::moveIconTo,
+                onShift = ::shiftIconInSection
+            )
+            Spacer(Modifier.height(10.dp))
+            PlayerIconZoneEditor(
+                title = "Center Controls",
+                sectionKey = "Center",
+                iconIds = s.playerCenterIcons,
+                selectedIconId = selectedIconId,
+                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                onMove = ::moveIconTo,
+                onShift = ::shiftIconInSection
+            )
+            Spacer(Modifier.height(10.dp))
+            PlayerIconZoneEditor(
+                title = "Bottom Bar",
+                sectionKey = "Bottom",
+                iconIds = s.playerBottomIcons,
+                selectedIconId = selectedIconId,
+                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                onMove = ::moveIconTo,
+                onShift = ::shiftIconInSection
+            )
+            Spacer(Modifier.height(10.dp))
+            PlayerIconZoneEditor(
+                title = "Hidden Icons",
+                sectionKey = "Hidden",
+                iconIds = hidden,
+                selectedIconId = selectedIconId,
+                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                onMove = ::moveIconTo,
+                onShift = ::shiftIconInSection
+            )
+        }
+
+        // 5. Overlay Display Elements
+        SettingsCard("Display Elements") {
+            ToggleRow(
+                "Show Title & Logo",
+                "Display movie/series logo or title capsule in top-left",
+                s.playerShowTitleLogo
+            ) { v -> onUpdate { it.copy(playerShowTitleLogo = v) } }
+            ToggleRow(
+                "Show Rating Badge",
+                "Display content rating pill (e.g. U/A 16+)",
+                s.playerShowRatingBadge
+            ) { v -> onUpdate { it.copy(playerShowRatingBadge = v) } }
+            ToggleRow(
+                "Show Live Source Pill",
+                "Display green-dot server name & quality badge in bottom bar",
+                s.playerShowSourceBadge
+            ) { v -> onUpdate { it.copy(playerShowSourceBadge = v) } }
+            ToggleRow(
+                "Show Time Remaining",
+                "Display -MM:SS remaining instead of total duration",
+                s.playerShowTimeRemaining
+            ) { v -> onUpdate { it.copy(playerShowTimeRemaining = v) } }
+            ToggleRow(
+                "Show Buffering Spinner",
+                "Display circular ring around Play button while buffering",
+                s.playerShowBufferSpinner
+            ) { v -> onUpdate { it.copy(playerShowBufferSpinner = v) } }
+        }
+
+        OutlinedButton(
+            onClick = {
+                selectedIconId = null
+                onUpdate {
+                    it.copy(
+                        playerLayoutStyle = "Cinema Glass",
+                        playerSeekBarStyle = "Capsule White",
+                        playerButtonShape = "Circle",
+                        playerControlsOpacity = 0.78f,
+                        playerCenterButtonScale = 1.0f,
+                        playerAutoHideSeconds = 5,
+                        playerBrightnessGesture = true,
+                        playerVolumeGesture = true,
+                        playerShowSideSliders = true,
+                        playerGestureSensitivity = 1.0f,
+                        playerShowTitleLogo = true,
+                        playerShowRatingBadge = true,
+                        playerShowSourceBadge = true,
+                        playerShowTimeRemaining = false,
+                        playerShowBufferSpinner = true,
+                        playerTopIcons = listOf("pip", "aspect", "rotate", "lock", "next"),
+                        playerCenterIcons = emptyList(),
+                        playerBottomIcons = listOf("episodes", "subtitles", "speed", "audio")
+                    )
+                }
+            },
+            shape = CircleShape,
+            border = BorderStroke(1.dp, ScoldColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reset Player Layout Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+
         SettingsCard("Direct Play & Source Lock") {
             ToggleRow(
                 "Direct play movies",
@@ -1395,6 +1656,183 @@ private fun VideoPlayerSectionContent(
             }
             ToggleRow("Double-tap to seek", "Tap left/right halves to jump", s.doubleTapToSeek) { v ->
                 onUpdate { it.copy(doubleTapToSeek = v) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerIconZoneEditor(
+    title: String,
+    sectionKey: String,
+    iconIds: List<String>,
+    selectedIconId: String?,
+    onSelect: (String) -> Unit,
+    onMove: (String, String) -> Unit,
+    onShift: (String, String, Int) -> Unit
+) {
+    val selectedInHere = selectedIconId != null && selectedIconId in iconIds
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ScoldColors.Background.copy(alpha = 0.55f),
+        border = BorderStroke(0.8.dp, if (selectedInHere) ScoldColors.Crimson.copy(alpha = 0.65f) else ScoldColors.Border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    title.uppercase(),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selectedInHere) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                    letterSpacing = 0.8.sp
+                )
+                Text(
+                    "${iconIds.size}",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ScoldColors.TextMuted
+                )
+            }
+
+            if (iconIds.isEmpty()) {
+                Text(
+                    if (sectionKey == "Hidden") "All icons are visible." else "Empty — tap any icon in another section to move it here.",
+                    fontSize = 11.5.sp,
+                    color = ScoldColors.TextMuted
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    iconIds.forEach { id ->
+                        val spec = PlayerActionRegistry.get(id) ?: return@forEach
+                        val isSelected = selectedIconId == id
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isSelected) ScoldColors.Crimson else ScoldColors.SurfaceElevated,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.2.dp else 0.7.dp,
+                                color = if (isSelected) Color.White.copy(alpha = 0.6f) else ScoldColors.Border
+                            ),
+                            modifier = Modifier.clickable { onSelect(id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    spec.icon,
+                                    contentDescription = spec.label,
+                                    tint = if (isSelected) Color.White else ScoldColors.TextPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    spec.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) Color.White else ScoldColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedInHere && selectedIconId != null) {
+                val idx = iconIds.indexOf(selectedIconId)
+                val spec = PlayerActionRegistry.get(selectedIconId)
+                HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.6f))
+                Text(
+                    "Move ${spec?.label ?: selectedIconId}:",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ScoldColors.TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (sectionKey != "Hidden") {
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.SurfaceElevated,
+                            border = BorderStroke(0.7.dp, ScoldColors.Border),
+                            modifier = Modifier.clickable(enabled = idx > 0) { onShift(selectedIconId, sectionKey, -1) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    contentDescription = "Move left",
+                                    tint = if (idx > 0) ScoldColors.TextPrimary else ScoldColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    "Left",
+                                    fontSize = 10.5.sp,
+                                    color = if (idx > 0) ScoldColors.TextPrimary else ScoldColors.TextMuted
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.SurfaceElevated,
+                            border = BorderStroke(0.7.dp, ScoldColors.Border),
+                            modifier = Modifier.clickable(enabled = idx < iconIds.lastIndex) { onShift(selectedIconId, sectionKey, 1) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "Right",
+                                    fontSize = 10.5.sp,
+                                    color = if (idx < iconIds.lastIndex) ScoldColors.TextPrimary else ScoldColors.TextMuted
+                                )
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Move right",
+                                    tint = if (idx < iconIds.lastIndex) ScoldColors.TextPrimary else ScoldColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                    listOf("Top", "Center", "Bottom", "Hidden").filter { it != sectionKey }.forEach { dest ->
+                        Surface(
+                            shape = CircleShape,
+                            color = if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.16f) else ScoldColors.Crimson.copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                0.7.dp,
+                                if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.45f) else ScoldColors.Crimson.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier.clickable { onMove(selectedIconId, dest) }
+                        ) {
+                            Text(
+                                text = if (dest == "Hidden") "Hide" else "→ $dest",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dest == "Hidden") ScoldColors.Danger else ScoldColors.CrimsonBright,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

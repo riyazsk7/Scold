@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Rational
 import android.util.TypedValue
 import android.view.ViewGroup
@@ -100,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -141,11 +143,14 @@ import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.PlayerLaunchRequest
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.StreamSource
+import com.scold.app.ui.components.PlayerActionRegistry
+import com.scold.app.ui.components.PlayerVerticalSlider
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
 import java.net.URI
+import kotlin.math.roundToInt
 
 private enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
     Quality("Quality", Icons.Rounded.Hd),
@@ -302,10 +307,53 @@ fun PlayerOverlay(
     }
     var bufferingStalled by remember(request.episodeData, activeStreamIndex, retryCounter) { mutableStateOf(false) }
 
-    // Gesture feedback HUDs
+    // Gesture feedback & interactive slider state
     var seekBadgeText by remember { mutableStateOf<String?>(null) }
     var seekBadgeIsForward by remember { mutableStateOf(true) }
     var hudIndicator by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+
+    val initialBrightness = remember(activity, context) {
+        val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+        if (winB in 0f..1f) winB
+        else runCatching {
+            val sysB = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            (sysB / 255f).coerceIn(0.02f, 1f)
+        }.getOrDefault(0.5f)
+    }
+    var brightnessLevel by remember { mutableFloatStateOf(initialBrightness) }
+
+    val maxMusicVol = remember(audioManager) {
+        audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+    }
+    val initialVolume = remember(audioManager, maxMusicVol) {
+        audioManager?.let {
+            (it.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMusicVol.toFloat()).coerceIn(0f, 1f)
+        } ?: 0.5f
+    }
+    var volumeLevel by remember { mutableFloatStateOf(initialVolume) }
+
+    val applyBrightness: (Float) -> Unit = { target ->
+        val clamped = target.coerceIn(0.02f, 1f)
+        brightnessLevel = clamped
+        activity?.window?.let { win ->
+            val lp = win.attributes
+            lp.screenBrightness = clamped
+            win.attributes = lp
+        }
+        hudIndicator = false to clamped
+    }
+
+    val applyVolume: (Float) -> Unit = { target ->
+        val clamped = target.coerceIn(0f, 1f)
+        volumeLevel = clamped
+        audioManager?.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            (clamped * maxMusicVol).roundToInt().coerceIn(0, maxMusicVol),
+            0
+        )
+        hudIndicator = true to clamped
+    }
 
     val aspectLabel = when (resizeMode) {
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
@@ -570,9 +618,10 @@ fun PlayerOverlay(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, isLocked, activeMenuTab) {
-        if (controlsVisible && isPlaying && !isLocked && activeMenuTab == null) {
-            delay(4500L)
+    LaunchedEffect(controlsVisible, isPlaying, isLocked, activeMenuTab, isDraggingSlider, settings.playerAutoHideSeconds) {
+        val hideSec = settings.playerAutoHideSeconds
+        if (hideSec > 0 && controlsVisible && isPlaying && !isLocked && activeMenuTab == null && !isDraggingSlider) {
+            delay(hideSec * 1000L)
             controlsVisible = false
         }
     }
@@ -584,9 +633,9 @@ fun PlayerOverlay(
         }
     }
 
-    LaunchedEffect(hudIndicator) {
-        if (hudIndicator != null) {
-            delay(900L)
+    LaunchedEffect(hudIndicator, isDraggingSlider) {
+        if (hudIndicator != null && !isDraggingSlider) {
+            delay(850L)
             hudIndicator = null
         }
     }
@@ -684,30 +733,40 @@ fun PlayerOverlay(
                     }
                 )
             }
-            .pointerInput(isLocked, activeMenuTab) {
-                detectVerticalDragGestures { change, dragAmount ->
-                    if (isLocked || activeMenuTab != null) return@detectVerticalDragGestures
-                    val isRightSide = change.position.x > size.width / 2f
-                    val delta = -dragAmount / size.height.coerceAtLeast(1)
-                    if (isRightSide && audioManager != null) {
-                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
-                        val nextVol = (curVol + delta * 1.4f).coerceIn(0f, 1f)
-                        audioManager.setStreamVolume(
-                            AudioManager.STREAM_MUSIC,
-                            (nextVol * maxVol).toInt(),
-                            0
-                        )
-                        hudIndicator = true to nextVol
-                    } else if (!isRightSide && activity != null) {
-                        val lp = activity.window.attributes
-                        val curB = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
-                        val nextB = (curB + delta * 1.4f).coerceIn(0.05f, 1f)
-                        lp.screenBrightness = nextB
-                        activity.window.attributes = lp
-                        hudIndicator = false to nextB
+            .pointerInput(
+                isLocked,
+                activeMenuTab,
+                settings.playerBrightnessGesture,
+                settings.playerVolumeGesture,
+                settings.playerGestureSensitivity
+            ) {
+                if (!settings.playerBrightnessGesture && !settings.playerVolumeGesture) return@pointerInput
+                var gestureIsRight = false
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        if (isLocked || activeMenuTab != null) return@detectVerticalDragGestures
+                        gestureIsRight = offset.x > size.width / 2f
+                        if (gestureIsRight && settings.playerVolumeGesture && audioManager != null) {
+                            volumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMusicVol.toFloat()).coerceIn(0f, 1f)
+                            isDraggingSlider = true
+                        } else if (!gestureIsRight && settings.playerBrightnessGesture) {
+                            isDraggingSlider = true
+                        }
+                    },
+                    onDragEnd = { isDraggingSlider = false },
+                    onDragCancel = { isDraggingSlider = false },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (isLocked || activeMenuTab != null) return@detectVerticalDragGestures
+                        val delta = (-dragAmount / size.height.coerceAtLeast(1)) * (1.35f * settings.playerGestureSensitivity.coerceIn(0.5f, 2.0f))
+                        if (gestureIsRight && settings.playerVolumeGesture && audioManager != null) {
+                            change.consume()
+                            applyVolume(volumeLevel + delta)
+                        } else if (!gestureIsRight && settings.playerBrightnessGesture) {
+                            change.consume()
+                            applyBrightness(brightnessLevel + delta)
+                        }
                     }
-                }
+                )
             }
     ) {
         // Video Surface
@@ -810,56 +869,29 @@ fun PlayerOverlay(
             }
         }
 
-        // Volume / Brightness HUD capsule
+        // Volume / Brightness swipe HUD (only when persistent side slider for that side is not already visible)
+        val hudIsVol = hudIndicator?.first == true
+        val hudSideAlreadyVisible = controlsVisible && settings.playerShowSideSliders &&
+            ((hudIsVol && settings.playerVolumeGesture) || (!hudIsVol && settings.playerBrightnessGesture))
         AnimatedVisibility(
-            visible = hudIndicator != null,
+            visible = hudIndicator != null && !hudSideAlreadyVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(if (hudIndicator?.first == true) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 32.dp)
+                .align(if (hudIsVol) Alignment.CenterEnd else Alignment.CenterStart)
+                .displayCutoutPadding()
+                .padding(horizontal = 24.dp)
         ) {
             val (isVol, level) = hudIndicator ?: (true to 0f)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = PlayerGlassBg,
-                border = BorderStroke(0.8.dp, PlayerGlassBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        if (isVol) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.BrightnessMedium,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(5.dp)
-                            .height(82.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(level.coerceIn(0.02f, 1f))
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-                    Text(
-                        "${(level * 100).toInt()}%",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            PlayerVerticalSlider(
+                value = level,
+                isVolume = isVol,
+                controlsOpacity = settings.playerControlsOpacity,
+                buttonShape = settings.playerButtonShape,
+                accentGlow = settings.playerSeekBarStyle == "Accent Glow",
+                onValueChange = { if (isVol) applyVolume(it) else applyBrightness(it) },
+                onDragActiveChange = { isDraggingSlider = it }
+            )
         }
 
         // Error overlay with recovery actions
@@ -947,43 +979,100 @@ fun PlayerOverlay(
             }
         }
 
-        // Exact Reference Watching UI Controls Overlay (Image 1)
+        // Fully Customizable Watching UI Controls Overlay (5 layouts, 3-section icon placement, live side sliders)
         AnimatedVisibility(
             visible = controlsVisible && playerError == null && activeMenuTab == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
+            val layout = settings.playerLayoutStyle
+            val isMinimalLayout = layout == "Minimal Clean"
+            val isNetflixLayout = layout == "Netflix Classic"
+            val isAppleLayout = layout == "Apple TV"
+            val isCompactLayout = layout == "Compact Pro"
+            val btnShape: Shape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 14.dp)
+            val isMinimalBtn = settings.playerButtonShape == "Minimal" || isMinimalLayout
+            val opacity = settings.playerControlsOpacity.coerceIn(0.35f, 1.0f)
+
+            val surfaceBg = when {
+                isMinimalLayout -> Color.Transparent
+                isNetflixLayout -> Color(0xFF0A0C10).copy(alpha = (opacity * 0.76f).coerceIn(0.28f, 0.88f))
+                isAppleLayout -> Color(0xFF1A202D).copy(alpha = (opacity * 0.84f).coerceIn(0.32f, 0.92f))
+                else -> PlayerGlassBg.copy(alpha = (opacity * 0.95f).coerceIn(0.32f, 0.96f))
+            }
+            val borderStroke: BorderStroke? = when {
+                isMinimalBtn || isNetflixLayout -> null
+                isAppleLayout -> BorderStroke(0.95.dp, Color.White.copy(alpha = 0.28f))
+                else -> BorderStroke(0.85.dp, PlayerGlassBorder)
+            }
+            val hPad = if (isCompactLayout) 14.dp else 20.dp
+            val vPad = if (isCompactLayout) 10.dp else 14.dp
+            val barHeight = if (isCompactLayout) 40.dp else 46.dp
+            val cScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
+
+            val dispatchPlayerAction: (String) -> Unit = { id ->
+                when (id) {
+                    "pip" -> enterPip()
+                    "aspect" -> cycleAspect()
+                    "rotate" -> cycleOrientation()
+                    "lock" -> isLocked = true
+                    "next" -> {
+                        if (request.nextEpisode != null) onPlayNextEpisode(request)
+                        else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
+                        else {
+                            exoPlayer.seekTo(0L)
+                            positionMs = 0L
+                        }
+                    }
+                    "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
+                    "subtitles" -> activeMenuTab = PlayerMenuTab.Subtitles
+                    "audio" -> activeMenuTab = PlayerMenuTab.Audio
+                    "speed" -> activeMenuTab = PlayerMenuTab.More
+                    "sources" -> activeMenuTab = PlayerMenuTab.Sources
+                    "quality" -> activeMenuTab = PlayerMenuTab.Quality
+                }
+            }
+
+            val iconTintFor: (String) -> Color = { id ->
+                when {
+                    id == "subtitles" && selectedSubtitleUrl != null -> ScoldColors.CrimsonBright
+                    id == "next" && request.nextEpisode == null && request.allEpisodes.isEmpty() -> Color.White.copy(alpha = 0.45f)
+                    else -> Color.White
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0x99000000),
+                            0.0f to Color.Black.copy(alpha = (0.62f * opacity).coerceIn(0.28f, 0.72f)),
                             0.35f to Color.Transparent,
                             0.68f to Color.Transparent,
-                            1.0f to Color(0xB8000000)
+                            1.0f to Color.Black.copy(alpha = (0.74f * opacity).coerceIn(0.35f, 0.84f))
                         )
                     )
                     .displayCutoutPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = hPad, vertical = vPad)
             ) {
                 if (isLocked) {
-                    Box(
+                    Surface(
+                        shape = btnShape,
+                        color = surfaceBg,
+                        border = borderStroke,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
                             .size(50.dp)
-                            .clip(CircleShape)
-                            .background(PlayerGlassBg, CircleShape)
-                            .border(0.9.dp, PlayerGlassBorder, CircleShape)
-                            .liquidClickable(pressedScale = 0.92f, haptic = true) { isLocked = false },
-                        contentAlignment = Alignment.Center
+                            .liquidClickable(pressedScale = 0.92f, haptic = true) { isLocked = false }
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
                     }
                 } else {
-                    // --- TOP BAR (Left Title Glass Capsule + Right 5-Icon Utility Capsule) ---
+                    // --- TOP BAR (Left Title/Logo + Right Customizable Top Icons) ---
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -995,16 +1084,19 @@ fun PlayerOverlay(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            // Top-left floating glass title capsule
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 390.dp)
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .background(PlayerGlassBg, RoundedCornerShape(26.dp))
-                                    .border(0.9.dp, PlayerGlassBorder, RoundedCornerShape(26.dp))
-                                    .padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 9.dp)
+                            Surface(
+                                shape = if (isMinimalLayout) CircleShape else RoundedCornerShape(if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp),
+                                color = if (isMinimalLayout) Color.Transparent else surfaceBg,
+                                border = if (isMinimalLayout) null else borderStroke,
+                                modifier = Modifier.widthIn(max = 390.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(
+                                        start = if (isMinimalLayout) 2.dp else 10.dp,
+                                        end = if (settings.playerShowTitleLogo) 18.dp else 6.dp,
+                                        top = if (isCompactLayout) 6.dp else 8.dp,
+                                        bottom = if (isCompactLayout) 6.dp else 9.dp
+                                    ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -1026,66 +1118,68 @@ fun PlayerOverlay(
                                         )
                                     }
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        if (!request.logoUrl.isNullOrBlank()) {
-                                            ScoldImage(
-                                                url = request.logoUrl,
-                                                contentDescription = request.title,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .height(34.dp)
-                                                    .widthIn(min = 90.dp, max = 230.dp)
-                                            )
-                                        } else {
-                                            Text(
-                                                text = request.title.uppercase(),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 18.sp,
-                                                letterSpacing = 0.6.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = episodeSubtitle,
-                                                color = Color.White.copy(alpha = 0.85f),
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            if (!request.contentRating.isNullOrBlank()) {
-                                                Box(
+                                    if (settings.playerShowTitleLogo) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            if (!request.logoUrl.isNullOrBlank()) {
+                                                ScoldImage(
+                                                    url = request.logoUrl,
+                                                    contentDescription = request.title,
+                                                    contentScale = ContentScale.Fit,
                                                     modifier = Modifier
-                                                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                ) {
-                                                    Text(
-                                                        request.contentRating,
-                                                        color = Color.White.copy(alpha = 0.9f),
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                }
+                                                        .height(if (isCompactLayout) 28.dp else 34.dp)
+                                                        .widthIn(min = 90.dp, max = 230.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = request.title.uppercase(),
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = if (isCompactLayout) 15.sp else 18.sp,
+                                                    letterSpacing = 0.6.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            activeStream?.qualityLabel?.let { q ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                ) {
-                                                    Text(
-                                                        q,
-                                                        color = Color.White.copy(alpha = 0.9f),
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = episodeSubtitle,
+                                                    color = Color.White.copy(alpha = 0.85f),
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank()) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            request.contentRating,
+                                                            color = Color.White.copy(alpha = 0.9f),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
+                                                }
+                                                activeStream?.qualityLabel?.let { q ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            q,
+                                                            color = Color.White.copy(alpha = 0.9f),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1093,124 +1187,191 @@ fun PlayerOverlay(
                                 }
                             }
 
-                            // Optional floating rating badge beneath title capsule (matches "U/A 16+" chip in Image 1)
-                            if (!request.contentRating.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(start = 42.dp)
-                                        .clip(CircleShape)
-                                        .background(PlayerGlassBg, CircleShape)
-                                        .border(0.8.dp, PlayerGlassBorder, CircleShape)
-                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                            if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank() && !isCompactLayout) {
+                                Surface(
+                                    shape = btnShape,
+                                    color = surfaceBg,
+                                    border = borderStroke,
+                                    modifier = Modifier.padding(start = 42.dp)
                                 ) {
                                     Text(
                                         text = request.contentRating,
                                         color = Color.White.copy(alpha = 0.92f),
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(12.dp))
 
-                        // Top-right 5-icon floating glass utility capsule
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .height(46.dp)
-                                .clip(CircleShape)
-                                .background(PlayerGlassBg, CircleShape)
-                                .border(0.9.dp, PlayerGlassBorder, CircleShape)
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        // Top-right customizable icon pill (Section 1: TOP)
+                        if (settings.playerTopIcons.isNotEmpty()) {
+                            Surface(
+                                shape = btnShape,
+                                color = surfaceBg,
+                                border = borderStroke,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .height(barHeight)
                             ) {
-                                TopBarIconButton(Icons.Rounded.PictureInPictureAlt, "Picture in Picture", enterPip)
-                                TopBarIconButton(Icons.Rounded.FitScreen, "Aspect ($aspectLabel)", cycleAspect)
-                                TopBarIconButton(Icons.Rounded.ScreenRotation, "Rotate", cycleOrientation)
-                                TopBarIconButton(Icons.Rounded.LockOpen, "Lock Controls") { isLocked = true }
-                                TopBarIconButton(Icons.Rounded.SkipNext, "Next Episode") {
-                                    if (request.nextEpisode != null) onPlayNextEpisode(request)
-                                    else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
-                                    else {
-                                        exoPlayer.seekTo(0L)
-                                        positionMs = 0L
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    settings.playerTopIcons.forEach { id ->
+                                        PlayerActionRegistry.get(id)?.let { spec ->
+                                            TopBarIconButton(
+                                                icon = spec.icon,
+                                                contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
+                                                tint = iconTintFor(id)
+                                            ) { dispatchPlayerAction(id) }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // --- CENTER 3 TRANSLUCENT GLASS PLAYBACK CIRCLES ---
+                    // --- LEFT INTERACTIVE BRIGHTNESS SLIDER ---
+                    if (settings.playerShowSideSliders && settings.playerBrightnessGesture) {
+                        PlayerVerticalSlider(
+                            value = brightnessLevel,
+                            isVolume = false,
+                            controlsOpacity = opacity,
+                            buttonShape = settings.playerButtonShape,
+                            accentGlow = settings.playerSeekBarStyle == "Accent Glow",
+                            onValueChange = applyBrightness,
+                            onDragActiveChange = { isDraggingSlider = it },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 4.dp)
+                        )
+                    }
+
+                    // --- RIGHT INTERACTIVE VOLUME SLIDER ---
+                    if (settings.playerShowSideSliders && settings.playerVolumeGesture) {
+                        PlayerVerticalSlider(
+                            value = volumeLevel,
+                            isVolume = true,
+                            controlsOpacity = opacity,
+                            buttonShape = settings.playerButtonShape,
+                            accentGlow = settings.playerSeekBarStyle == "Accent Glow",
+                            onValueChange = applyVolume,
+                            onDragActiveChange = { isDraggingSlider = it },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 4.dp)
+                        )
+                    }
+
+                    // --- CENTER CONTROLS (Section 2: CENTER icons flanking -10s / Play / +10s) ---
+                    val leftCenterIcons = settings.playerCenterIcons.take((settings.playerCenterIcons.size + 1) / 2)
+                    val rightCenterIcons = settings.playerCenterIcons.drop((settings.playerCenterIcons.size + 1) / 2)
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(26.dp)
+                        horizontalArrangement = Arrangement.spacedBy((18 * cScale).dp)
                     ) {
-                        Box(
+                        leftCenterIcons.forEach { id ->
+                            PlayerActionRegistry.get(id)?.let { spec ->
+                                Surface(
+                                    shape = btnShape,
+                                    color = surfaceBg,
+                                    border = borderStroke,
+                                    modifier = Modifier
+                                        .size((44 * cScale).dp)
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = btnShape,
+                            color = if (isMinimalLayout) Color.Transparent else Color(0x7815171A).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
+                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x7815171A), CircleShape)
-                                .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .size((54 * cScale).dp)
                                 .liquidClickable(pressedScale = 0.90f, haptic = true) {
                                     val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
                                     exoPlayer.seekTo(target)
                                     positionMs = target
-                                },
-                            contentAlignment = Alignment.Center
+                                }
                         ) {
-                            Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(26.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                            }
                         }
 
                         Box(contentAlignment = Alignment.Center) {
-                            if (isBuffering) {
+                            if (isBuffering && settings.playerShowBufferSpinner) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
+                                    color = if (settings.playerSeekBarStyle == "Accent Glow") ScoldColors.CrimsonBright else Color.White,
                                     strokeWidth = 2.6.dp,
-                                    modifier = Modifier.size(88.dp)
+                                    modifier = Modifier.size((88 * cScale).dp)
                                 )
                             }
-                            Box(
+                            Surface(
+                                shape = btnShape,
+                                color = if (isMinimalLayout) Color.White.copy(alpha = 0.14f) else Color(0x8A17191D).copy(alpha = (opacity * 0.88f).coerceIn(0.32f, 0.95f)),
+                                border = if (isMinimalBtn) null else BorderStroke(1.0.dp, Color.White.copy(alpha = 0.36f)),
                                 modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x8A17191D), CircleShape)
-                                    .border(1.0.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                                    .size((76 * cScale).dp)
                                     .liquidClickable(pressedScale = 0.92f, haptic = true) {
                                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    },
-                                contentAlignment = Alignment.Center
+                                    }
                             ) {
-                                Icon(
-                                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(40.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play/Pause",
+                                        tint = Color.White,
+                                        modifier = Modifier.size((40 * cScale).dp)
+                                    )
+                                }
                             }
                         }
 
-                        Box(
+                        Surface(
+                            shape = btnShape,
+                            color = if (isMinimalLayout) Color.Transparent else Color(0x7815171A).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
+                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x7815171A), CircleShape)
-                                .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .size((54 * cScale).dp)
                                 .liquidClickable(pressedScale = 0.90f, haptic = true) {
                                     val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
                                     val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
                                     exoPlayer.seekTo(target)
                                     positionMs = target
-                                },
-                            contentAlignment = Alignment.Center
+                                }
                         ) {
-                            Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(26.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                            }
+                        }
+
+                        rightCenterIcons.forEach { id ->
+                            PlayerActionRegistry.get(id)?.let { spec ->
+                                Surface(
+                                    shape = btnShape,
+                                    color = surfaceBg,
+                                    border = borderStroke,
+                                    modifier = Modifier
+                                        .size((44 * cScale).dp)
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1225,7 +1386,7 @@ fun PlayerOverlay(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = PlayerGlassBg,
+                            color = surfaceBg,
                             border = BorderStroke(0.85.dp, ScoldColors.Warning.copy(alpha = 0.55f))
                         ) {
                             Row(
@@ -1250,17 +1411,18 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // --- BOTTOM SEEK BAR + TIME PILL + ACTION CAPSULE + DETACHED NEXT CIRCLE ---
+                    // --- BOTTOM SEEK BAR + TIME PILL + CUSTOMIZABLE BOTTOM ICONS (Section 3: BOTTOM) ---
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactLayout) 6.dp else 10.dp)
                     ) {
                         ReferenceSeekBar(
                             positionMs = positionMs,
                             bufferedMs = bufferedMs,
                             durationMs = durationMs,
+                            seekBarStyle = settings.playerSeekBarStyle,
                             onSeek = { targetMs ->
                                 positionMs = targetMs
                                 exoPlayer.seekTo(targetMs)
@@ -1273,125 +1435,97 @@ fun PlayerOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // Left floating time pill ("4:05 / 40:24")
-                            Box(
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .clip(CircleShape)
-                                    .background(PlayerGlassBg, CircleShape)
-                                    .border(0.85.dp, PlayerGlassBorder, CircleShape)
-                                    .padding(horizontal = 15.dp),
-                                contentAlignment = Alignment.Center
+                            // Left floating time pill (supports Elapsed / Total or Elapsed / -Remaining)
+                            val rightTimeLabel = if (durationMs > 0L) {
+                                if (settings.playerShowTimeRemaining) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
+                                else formatTime(durationMs)
+                            } else "--:--"
+                            Surface(
+                                shape = btnShape,
+                                color = surfaceBg,
+                                border = borderStroke,
+                                modifier = Modifier.height(if (isCompactLayout) 36.dp else 42.dp)
                             ) {
-                                Text(
-                                    text = "${formatTime(positionMs)} / ${if (durationMs > 0L) formatTime(durationMs) else "--:--"}",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 15.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${formatTime(positionMs)} / $rightTimeLabel",
+                                        color = Color.White,
+                                        fontSize = if (isCompactLayout) 11.sp else 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
 
                             Spacer(Modifier.width(10.dp))
 
-                            // Right cluster: Main glass control capsule + detached Next button
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .height(46.dp)
-                                        .clip(CircleShape)
-                                        .background(PlayerGlassBg, CircleShape)
-                                        .border(0.85.dp, PlayerGlassBorder, CircleShape)
-                                        .padding(horizontal = 8.dp),
-                                    contentAlignment = Alignment.Center
+                            // Right cluster: Bottom customizable icons + optional live source pill
+                            if (settings.playerBottomIcons.isNotEmpty() || settings.playerShowSourceBadge) {
+                                Surface(
+                                    shape = btnShape,
+                                    color = surfaceBg,
+                                    border = borderStroke,
+                                    modifier = Modifier.height(barHeight)
                                 ) {
                                     Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        BottomBarIconButton(Icons.Rounded.VideoLibrary, "Episodes") {
-                                            activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
-                                        }
-                                        BottomBarIconButton(
-                                            Icons.Rounded.ClosedCaption,
-                                            "Subtitles",
-                                            tint = if (selectedSubtitleUrl != null) Color.White else Color.White.copy(alpha = 0.78f)
-                                        ) {
-                                            activeMenuTab = PlayerMenuTab.Subtitles
-                                        }
-
-                                        // Live source pill: green dot + truncated source name + white quality badge
-                                        activeStream?.let { s ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { activeMenuTab = PlayerMenuTab.Sources }
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(LiveGreen)
-                                                )
-                                                Text(
-                                                    text = s.name.ifBlank { s.source },
-                                                    color = Color.White,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.widthIn(max = 155.dp)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color.White)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = s.qualityLabel,
-                                                        color = Color(0xFF0A0C0F),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.ExtraBold
-                                                    )
-                                                }
+                                        settings.playerBottomIcons.forEach { id ->
+                                            PlayerActionRegistry.get(id)?.let { spec ->
+                                                BottomBarIconButton(
+                                                    icon = spec.icon,
+                                                    contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
+                                                    tint = iconTintFor(id)
+                                                ) { dispatchPlayerAction(id) }
                                             }
                                         }
 
-                                        BottomBarIconButton(Icons.Rounded.Tune, "More") { activeMenuTab = PlayerMenuTab.More }
-                                        BottomBarIconButton(Icons.Rounded.GraphicEq, "Audio") { activeMenuTab = PlayerMenuTab.Audio }
-                                        BottomBarIconButton(Icons.Rounded.AspectRatio, "Aspect ($aspectLabel)", onClick = cycleAspect)
+                                        if (settings.playerShowSourceBadge) {
+                                            activeStream?.let { s ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable { activeMenuTab = PlayerMenuTab.Sources }
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(LiveGreen)
+                                                    )
+                                                    Text(
+                                                        text = s.name.ifBlank { s.source },
+                                                        color = Color.White,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.widthIn(max = 155.dp)
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(Color.White)
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = s.qualityLabel,
+                                                            color = Color(0xFF0A0C0F),
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                }
-
-                                // Detached circular Next button
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(PlayerGlassBg, CircleShape)
-                                        .border(0.85.dp, PlayerGlassBorder, CircleShape)
-                                        .liquidClickable(
-                                            enabled = request.nextEpisode != null || request.allEpisodes.isNotEmpty(),
-                                            pressedScale = 0.90f,
-                                            haptic = true
-                                        ) {
-                                            if (request.nextEpisode != null) onPlayNextEpisode(request)
-                                            else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.SkipNext,
-                                        contentDescription = "Next Episode",
-                                        tint = if (request.nextEpisode != null) Color.White else Color.White.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(22.dp)
-                                    )
                                 }
                             }
                         }
@@ -1808,6 +1942,7 @@ fun PlayerOverlay(
 private fun TopBarIconButton(
     icon: ImageVector,
     contentDescription: String,
+    tint: Color = Color.White,
     onClick: () -> Unit
 ) {
     Box(
@@ -1817,7 +1952,7 @@ private fun TopBarIconButton(
             .liquidClickable(pressedScale = 0.88f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 
@@ -1914,13 +2049,14 @@ private fun PanelEmptyState(message: String) {
 }
 
 /**
- * Full-width clean white scrubbable seek bar matching Image 1.
+ * Customizable full-width scrubbable seek bar supporting Capsule White, Accent Glow, Thin Line, and Segmented styles.
  */
 @Composable
 private fun ReferenceSeekBar(
     positionMs: Long,
     bufferedMs: Long,
     durationMs: Long,
+    seekBarStyle: String = "Capsule White",
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1968,16 +2104,30 @@ private fun ReferenceSeekBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val trackHeight = if (isDragging) 5.5.dp else 4.dp
-        val thumbSize = if (isDragging) 17.dp else 14.dp
+        val trackHeight = when (seekBarStyle) {
+            "Thin Line" -> if (isDragging) 4.dp else 2.5.dp
+            "Segmented" -> if (isDragging) 7.5.dp else 6.dp
+            else -> if (isDragging) 5.5.dp else 4.dp
+        }
+        val thumbSize = when (seekBarStyle) {
+            "Thin Line" -> if (isDragging) 14.dp else 10.dp
+            "Segmented" -> if (isDragging) 18.dp else 15.dp
+            else -> if (isDragging) 17.dp else 14.dp
+        }
         val usableWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+        val fillBrush = if (seekBarStyle == "Accent Glow") {
+            Brush.horizontalGradient(listOf(ScoldColors.Crimson, ScoldColors.AccentEnd))
+        } else {
+            Brush.horizontalGradient(listOf(Color.White, Color.White))
+        }
+        val thumbColor = if (seekBarStyle == "Accent Glow") ScoldColors.CrimsonBright else Color.White
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeight)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.24f))
+                .background(Color.White.copy(alpha = if (seekBarStyle == "Segmented") 0.28f else 0.24f))
         )
         if (bufferedFraction > 0f) {
             Box(
@@ -1985,7 +2135,7 @@ private fun ReferenceSeekBar(
                     .fillMaxWidth(bufferedFraction)
                     .height(trackHeight)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.42f))
+                    .background(Color.White.copy(alpha = if (seekBarStyle == "Segmented") 0.56f else 0.42f))
             )
         }
         if (activeFraction > 0f) {
@@ -1994,7 +2144,7 @@ private fun ReferenceSeekBar(
                     .fillMaxWidth(activeFraction)
                     .height(trackHeight)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(fillBrush)
             )
         }
         if (durationMs > 0L) {
@@ -2003,7 +2153,7 @@ private fun ReferenceSeekBar(
                     .offset(x = usableWidth * activeFraction)
                     .size(thumbSize)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(thumbColor)
             )
         }
     }

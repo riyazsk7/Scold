@@ -139,6 +139,26 @@ class ScoldStore(context: Context) {
             fullscreenOrientation = raw.fullscreenOrientation?.ifBlank { def.fullscreenOrientation } ?: def.fullscreenOrientation,
             sourceUnavailableBehavior = raw.sourceUnavailableBehavior?.ifBlank { def.sourceUnavailableBehavior } ?: def.sourceUnavailableBehavior,
             preferredSourceKey = raw.preferredSourceKey ?: "",
+            playerLayoutStyle = raw.playerLayoutStyle?.takeIf {
+                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV", "Compact Pro")
+            } ?: def.playerLayoutStyle,
+            playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
+                it in setOf("Capsule White", "Accent Glow", "Thin Line", "Segmented")
+            } ?: def.playerSeekBarStyle,
+            playerButtonShape = raw.playerButtonShape?.takeIf {
+                it in setOf("Circle", "Rounded", "Minimal")
+            } ?: def.playerButtonShape,
+            playerControlsOpacity = if (raw.playerControlsOpacity <= 0f) def.playerControlsOpacity
+                else raw.playerControlsOpacity.coerceIn(0.35f, 1.0f),
+            playerCenterButtonScale = if (raw.playerCenterButtonScale <= 0f) def.playerCenterButtonScale
+                else raw.playerCenterButtonScale.coerceIn(0.80f, 1.25f),
+            playerAutoHideSeconds = if (raw.playerAutoHideSeconds < 0) def.playerAutoHideSeconds
+                else raw.playerAutoHideSeconds.coerceIn(0, 10),
+            playerGestureSensitivity = if (raw.playerGestureSensitivity <= 0f) def.playerGestureSensitivity
+                else raw.playerGestureSensitivity.coerceIn(0.5f, 2.0f),
+            playerTopIcons = raw.playerTopIcons?.distinct() ?: def.playerTopIcons,
+            playerCenterIcons = raw.playerCenterIcons?.distinct() ?: def.playerCenterIcons,
+            playerBottomIcons = raw.playerBottomIcons?.distinct() ?: def.playerBottomIcons,
             wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
             mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,
             bufferingProfile = raw.bufferingProfile?.ifBlank { def.bufferingProfile } ?: def.bufferingProfile,

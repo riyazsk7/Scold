@@ -348,6 +348,25 @@ data class ScoldSettings(
     val sourceUnavailableBehavior: String = "Popup", // Popup, Auto-Switch
     val fastStreamSelection: Boolean = true,
     val preferredSourceKey: String = "",
+    // Player UI Customization, Layouts, Sliders & 3-Section Icon Placement
+    val playerLayoutStyle: String = "Cinema Glass", // Cinema Glass, Minimal Clean, Netflix Classic, Apple TV, Compact Pro
+    val playerSeekBarStyle: String = "Capsule White", // Capsule White, Accent Glow, Thin Line, Segmented
+    val playerButtonShape: String = "Circle", // Circle, Rounded, Minimal
+    val playerControlsOpacity: Float = 0.78f, // 0.35..1.0
+    val playerCenterButtonScale: Float = 1.0f, // 0.80..1.25
+    val playerAutoHideSeconds: Int = 5, // 0 = Never, else 2..10
+    val playerBrightnessGesture: Boolean = true,
+    val playerVolumeGesture: Boolean = true,
+    val playerShowSideSliders: Boolean = true,
+    val playerGestureSensitivity: Float = 1.0f, // 0.5..2.0
+    val playerShowTitleLogo: Boolean = true,
+    val playerShowRatingBadge: Boolean = true,
+    val playerShowSourceBadge: Boolean = true,
+    val playerShowTimeRemaining: Boolean = false,
+    val playerShowBufferSpinner: Boolean = true,
+    val playerTopIcons: List<String> = listOf("pip", "aspect", "rotate", "lock", "next"),
+    val playerCenterIcons: List<String> = emptyList(),
+    val playerBottomIcons: List<String> = listOf("episodes", "subtitles", "speed", "audio"),
     // 3. Streaming & Network
     val wifiQuality: String = "Auto", // Auto, 4K, 1080p, 720p, 480p
     val mobileDataQuality: String = "720p", // Auto, 1080p, 720p, 480p
