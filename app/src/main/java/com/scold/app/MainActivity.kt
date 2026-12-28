@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
         enableEdgeToEdge()
         handleRepoDeepLink(intent)
 
@@ -101,6 +102,18 @@ class MainActivity : ComponentActivity() {
                 ScoldRootApp(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
+    }
+
+    override fun onDestroy() {
+        if (com.lagradost.cloudstream3.CommonActivity.activity === this) {
+            com.lagradost.cloudstream3.CommonActivity.setActivityInstance(null)
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

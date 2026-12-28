@@ -149,11 +149,11 @@ fun DetailsOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (!preview?.posterUrl.isNullOrBlank()) {
+                    if (preview != null && !preview.posterUrl.isNullOrBlank()) {
                         ScoldImage(
-                            url = preview?.posterUrl,
-                            headers = preview?.posterHeaders.orEmpty(),
-                            contentDescription = preview?.title,
+                            url = preview.posterUrl,
+                            headers = preview.posterHeaders,
+                            contentDescription = preview.title,
                             modifier = Modifier
                                 .width(120.dp)
                                 .aspectRatio(2f / 3f)
@@ -167,7 +167,7 @@ fun DetailsOverlay(
                         modifier = Modifier.size(30.dp)
                     )
                     Text(
-                        text = if (!preview?.title.isNullOrBlank()) "Loading ${preview?.title}…" else "Loading title details…",
+                        text = if (preview != null && preview.title.isNotBlank()) "Loading ${preview.title}…" else "Loading title details…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ScoldColors.TextPrimary
                     )

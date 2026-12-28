@@ -312,7 +312,7 @@ private fun DownloadRowCard(
                         DownloadStatus.PAUSED -> ScoldColors.Warning
                         else -> ScoldColors.TextSecondary
                     },
-                    maxLines = 1,
+                    maxLines = if (item.status == DownloadStatus.FAILED) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

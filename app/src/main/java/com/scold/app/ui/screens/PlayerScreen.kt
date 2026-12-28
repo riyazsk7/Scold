@@ -20,10 +20,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -50,7 +54,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -67,8 +70,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -203,7 +204,7 @@ fun PlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableLongStateOf(request.startPositionMs) }
+    var positionMs by remember(request.episodeData, activeStreamIndex) { mutableLongStateOf(0L) }
     var bufferedMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableFloatStateOf(settings.defaultPlaybackSpeed) }
@@ -218,6 +219,14 @@ fun PlayerOverlay(
     }
     var playerError by remember { mutableStateOf<String?>(null) }
     var activeSheet by remember { mutableStateOf(PlayerSheetType.None) }
+    var pendingResumeSeekMs by remember(request.episodeData, activeStreamIndex) {
+        mutableStateOf(
+            if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+                request.startPositionMs
+            } else null
+        )
+    }
+    var bufferingStalled by remember(request.episodeData, activeStreamIndex, retryCounter) { mutableStateOf(false) }
 
     // Gesture feedback HUDs
     var seekBadgeText by remember { mutableStateOf<String?>(null) }
@@ -268,10 +277,7 @@ fun PlayerOverlay(
         val stream = activeStream ?: return@LaunchedEffect
         playerError = null
         isBuffering = true
-
-        val resumePos = if (positionMs > 2_000L && positionMs < (durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)) {
-            positionMs
-        } else request.startPositionMs
+        bufferingStalled = false
 
         val dataSourceFactory = if (request.isOfflineLocal || stream.url.startsWith("file://")) {
             DefaultDataSource.Factory(context)
@@ -308,10 +314,19 @@ fun PlayerOverlay(
             )
         )
         exoPlayer.prepare()
-        if (resumePos > 0L && !request.type.contains("Live", ignoreCase = true)) {
-            exoPlayer.seekTo(resumePos)
-        }
         exoPlayer.playWhenReady = true
+    }
+
+    // Watchdog: if buffering takes > 14s before STATE_READY, show quick Switch Server / Start at 0:00 actions
+    LaunchedEffect(isBuffering, durationMs, playerError, activeStreamIndex, retryCounter) {
+        if (isBuffering && playerError == null) {
+            delay(14_000L)
+            if (isBuffering && playerError == null) {
+                bufferingStalled = true
+            }
+        } else {
+            bufferingStalled = false
+        }
     }
 
     DisposableEffect(exoPlayer, request, activeStreamIndex, selectedSubtitleUrl, forceAutoMime) {
@@ -327,6 +342,17 @@ fun PlayerOverlay(
                     durationMs = if (dur > 0L && dur != C.TIME_UNSET) dur else 0L
                     playerError = null
                     recoveryNote = null
+                    bufferingStalled = false
+
+                    // Perform deferred resume seek ONLY after metadata is ready & stream is seekable
+                    val resumeTarget = pendingResumeSeekMs
+                    if (resumeTarget != null) {
+                        pendingResumeSeekMs = null
+                        if (exoPlayer.isCurrentMediaItemSeekable && durationMs > resumeTarget + 5_000L) {
+                            exoPlayer.seekTo(resumeTarget)
+                            positionMs = resumeTarget
+                        }
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     if (settings.autoPlayNext && request.nextEpisode != null) {
                         onPlayNextEpisode(request)
@@ -909,6 +935,57 @@ fun PlayerOverlay(
                         )
                     }
 
+                    // Buffering stall helper pill (never leaves user stuck on endless spinner!)
+                    AnimatedVisibility(
+                        visible = bufferingStalled && playerError == null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 74.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xDD11131A),
+                            border = BorderStroke(0.8.dp, ScoldColors.Warning.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Taking longer than usual…",
+                                    color = ScoldColors.TextPrimary,
+                                    fontSize = 11.5.sp
+                                )
+                                if (request.preloadedStreams.size > 1) {
+                                    Text(
+                                        "Next Server",
+                                        color = ScoldColors.CrimsonBright,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.clickable {
+                                            triedServersCount = 1
+                                            activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
+                                        }
+                                    )
+                                }
+                                activeStream?.let { s ->
+                                    Text(
+                                        "External",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.clickable {
+                                            openExternalPlayer(context, s, request.title)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Nuvio Floating Translucent Bottom Player Dock
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -922,13 +999,13 @@ fun PlayerOverlay(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     formatTime(positionMs),
@@ -936,45 +1013,16 @@ fun PlayerOverlay(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    // Subtle buffered progress line behind slider
-                                    if (durationMs > 0L) {
-                                        val bufFrac = (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.14f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(bufFrac)
-                                                    .height(4.dp)
-                                                    .background(Color.White.copy(alpha = 0.34f))
-                                            )
-                                        }
-                                    }
-                                    Slider(
-                                        value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                                        onValueChange = { fraction ->
-                                            if (durationMs > 0L) {
-                                                val seekPos = (fraction * durationMs).toLong()
-                                                positionMs = seekPos
-                                                exoPlayer.seekTo(seekPos)
-                                            }
-                                        },
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = Color.White,
-                                            activeTrackColor = ScoldColors.Crimson,
-                                            inactiveTrackColor = Color.Transparent
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                                NuvioSeekBar(
+                                    positionMs = positionMs,
+                                    bufferedMs = bufferedMs,
+                                    durationMs = durationMs,
+                                    onSeek = { targetMs ->
+                                        positionMs = targetMs
+                                        exoPlayer.seekTo(targetMs)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Text(
                                     if (durationMs > 0L) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}" else "--:--",
                                     color = ScoldColors.TextSecondary,
@@ -1002,7 +1050,7 @@ fun PlayerOverlay(
                                     }
                                 }
                                 if (request.allEpisodes.size > 1) {
-                                    PlayerActionPill(Icons.Rounded.List, "Episodes") { activeSheet = PlayerSheetType.Episodes }
+                                    PlayerActionPill(Icons.AutoMirrored.Rounded.List, "Episodes") { activeSheet = PlayerSheetType.Episodes }
                                 }
                                 if (request.nextEpisode != null) {
                                     PlayerActionPill(Icons.Rounded.SkipNext, "Next") { onPlayNextEpisode(request) }
@@ -1244,6 +1292,108 @@ private fun SheetOptionRow(
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * Sleek Nuvio-style scrubbable seekbar: slim capsule track, buffered range,
+ * accent progress fill, and crisp circular thumb (no tall vertical Material3 bar
+ * or stop-indicator dot).
+ */
+@Composable
+private fun NuvioSeekBar(
+    positionMs: Long,
+    bufferedMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val activeFraction = when {
+        isDragging -> dragFraction
+        durationMs > 0L -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val bufferedFraction = if (durationMs > 0L) {
+        (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(28.dp)
+            .pointerInput(durationMs) {
+                if (durationMs <= 0L) return@pointerInput
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeek((frac * durationMs).toLong())
+                }
+            }
+            .pointerInput(durationMs) {
+                if (durationMs <= 0L) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        onSeek((dragFraction * durationMs).toLong())
+                        isDragging = false
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val trackHeight = if (isDragging) 5.5.dp else 4.dp
+        val thumbSize = if (isDragging) 16.dp else 13.dp
+        val usableWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+
+        // Base track
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.18f))
+        )
+        // Buffered range
+        if (bufferedFraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(bufferedFraction)
+                    .height(trackHeight)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.36f))
+            )
+        }
+        // Played progress fill
+        if (activeFraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(activeFraction)
+                    .height(trackHeight)
+                    .clip(CircleShape)
+                    .background(ScoldColors.AccentBrush)
+            )
+        }
+        // Crisp circular white thumb (only shown once duration is known)
+        if (durationMs > 0L) {
+            Box(
+                modifier = Modifier
+                    .offset(x = usableWidth * activeFraction)
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
         }
     }
 }

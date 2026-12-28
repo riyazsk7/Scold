@@ -180,19 +180,81 @@ class DownloadManager(
         activeJobs[id] = job
     }
 
-    private fun buildRequest(url: String, item: DownloadItem, rangeStart: Long = 0L): Request {
-        val b = Request.Builder().url(url)
+    private fun buildRequest(
+        url: String,
+        item: DownloadItem,
+        rangeStart: Long = 0L,
+        includeOrigin: Boolean = true,
+        includeReferer: Boolean = true
+    ): Request {
+        val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
+        val headers = linkedMapOf<String, String>()
         item.headers.forEach { (k, v) ->
+            val key = k.trim()
             val value = v.replace("\r", "").replace("\n", "").trim()
-            if (k.isNotBlank() && value.isNotBlank()) b.header(k.trim(), value)
+            val lower = key.lowercase()
+            if (key.isEmpty() || value.isEmpty() || lower in blocked) return@forEach
+            if (!includeReferer && lower == "referer") return@forEach
+            if (!includeOrigin && lower == "origin") return@forEach
+            headers[key] = value
         }
-        if (item.referer.isNotBlank() && item.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
-            b.header("Referer", item.referer.trim())
+        if (includeReferer && item.referer.isNotBlank() &&
+            headers.keys.none { it.equals("Referer", ignoreCase = true) }
+        ) {
+            headers["Referer"] = item.referer.replace("\r", "").replace("\n", "").trim()
         }
+        if (includeOrigin && headers.keys.none { it.equals("Origin", ignoreCase = true) }) {
+            val ref = headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
+            if (!ref.isNullOrBlank()) {
+                runCatching {
+                    val uri = URI(ref)
+                    if (uri.scheme != null && uri.host != null) {
+                        headers["Origin"] = "${uri.scheme}://${uri.host}"
+                    }
+                }
+            }
+        }
+        if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            headers["User-Agent"] = com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT
+        }
+        if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
+            headers["Accept"] = "*/*"
+        }
+
+        val b = Request.Builder().url(url)
+        headers.forEach { (k, v) -> b.header(k, v) }
         if (rangeStart > 0L) {
             b.header("Range", "bytes=$rangeStart-")
         }
         return b.build()
+    }
+
+    private fun executeWithHeaderFallback(
+        client: OkHttpClient,
+        url: String,
+        item: DownloadItem,
+        rangeStart: Long = 0L
+    ): okhttp3.Response {
+        val attempts = listOf(
+            true to true,   // Full sanitized headers + derived Origin
+            false to true,  // Drop Origin
+            false to false  // Clean UA only (fixes hotlink-rejecting CDNs)
+        )
+        var lastResponse: okhttp3.Response? = null
+        for ((idx, pair) in attempts.withIndex()) {
+            val (useOrigin, useReferer) = pair
+            val resp = client.newCall(buildRequest(url, item, rangeStart, useOrigin, useReferer)).execute()
+            if (resp.isSuccessful || resp.code == 206) {
+                return resp
+            }
+            if (resp.code in listOf(400, 401, 403) && idx < attempts.lastIndex) {
+                resp.close()
+                continue
+            }
+            lastResponse = resp
+            break
+        }
+        return lastResponse ?: error("Failed to connect to download server")
     }
 
     private fun downloadDirect(item: DownloadItem) {
@@ -200,10 +262,12 @@ class DownloadManager(
         val existingBytes = if (target.exists()) target.length() else 0L
         val client = clientProvider()
 
-        client.newCall(buildRequest(item.streamUrl, item, existingBytes)).execute().use { resp ->
+        executeWithHeaderFallback(client, item.streamUrl, item, existingBytes).use { resp ->
             val resumed = resp.code == 206 && existingBytes > 0L
             if (!resp.isSuccessful && resp.code != 206) {
-                error("HTTP ${resp.code} downloading video")
+                if (target.exists() && target.length() == 0L) target.delete()
+                val hint = if (resp.code == 403) " (server rejected link — try another source)" else ""
+                error("HTTP ${resp.code}$hint")
             }
             val bodyLen = resp.body.contentLength()
             val totalBytes = when {
@@ -265,8 +329,11 @@ class DownloadManager(
         val client = clientProvider()
 
         var playlistUrl = item.streamUrl
-        var playlistText = client.newCall(buildRequest(playlistUrl, item)).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code} fetching HLS playlist")
+        var playlistText = executeWithHeaderFallback(client, playlistUrl, item).use { resp ->
+            if (!resp.isSuccessful) {
+                val hint = if (resp.code == 403) " (server rejected playlist — try another source)" else ""
+                error("HTTP ${resp.code} fetching HLS$hint")
+            }
             resp.body.string()
         }
 

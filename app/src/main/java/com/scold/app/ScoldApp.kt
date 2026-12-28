@@ -99,6 +99,7 @@ class ScoldApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.lagradost.cloudstream3.CloudStreamApp.setAppContext(this)
         store = ScoldStore(this)
         val initialSettings = store.loadSettings()
         httpClient = buildHttpClient(initialSettings)

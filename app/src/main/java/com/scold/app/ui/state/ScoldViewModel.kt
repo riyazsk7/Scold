@@ -1075,6 +1075,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         scheduleAutoSync()
     }
 
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearCache() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
