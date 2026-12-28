@@ -64,14 +64,31 @@ private class InMemoryCookieJar : CookieJar {
  * if DoH times out, fails, or returns empty records (prevents ISP/CDN playback errors).
  */
 private class FallbackDns(private val primary: Dns?) : Dns {
+    private data class CacheEntry(val addresses: List<InetAddress>, val expiresAt: Long)
+    private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val ttlMs = 5L * 60L * 1000L
+
     override fun lookup(hostname: String): List<InetAddress> {
+        val now = System.currentTimeMillis()
+        cache[hostname]?.let { entry ->
+            if (entry.expiresAt > now && entry.addresses.isNotEmpty()) {
+                return entry.addresses
+            }
+        }
         val doh = primary
         if (doh != null) {
             val resolved = runCatching { doh.lookup(hostname) }.getOrNull()
-            if (!resolved.isNullOrEmpty()) return resolved
+            if (!resolved.isNullOrEmpty()) {
+                cache[hostname] = CacheEntry(resolved, now + ttlMs)
+                return resolved
+            }
         }
         return try {
-            Dns.SYSTEM.lookup(hostname)
+            val sys = Dns.SYSTEM.lookup(hostname)
+            if (sys.isNotEmpty()) {
+                cache[hostname] = CacheEntry(sys, now + ttlMs)
+            }
+            sys
         } catch (e: UnknownHostException) {
             throw e
         }
@@ -132,22 +149,29 @@ class ScoldApp : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        // Tuned for locked 120 FPS poster carousels (hardware bitmaps + large memory/disk cache)
+        // Tuned for locked 120 FPS poster carousels: no crossfade jank, hardware bitmaps, generous cache
+        val imageDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 48
+            maxRequestsPerHost = 12
+        }
+        val imageClient = httpClient.newBuilder()
+            .dispatcher(imageDispatcher)
+            .build()
         return ImageLoader.Builder(this)
-            .okHttpClient { httpClient }
+            .okHttpClient { imageClient }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.28)
+                    .maxSizePercent(0.30)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_images"))
-                    .maxSizeBytes(120L * 1024L * 1024L)
+                    .maxSizeBytes(160L * 1024L * 1024L)
                     .build()
             }
             .allowHardware(true)
-            .crossfade(140)
+            .crossfade(false)
             .respectCacheHeaders(false)
             .build()
     }
@@ -198,7 +222,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
             .connectTimeout(timeout, TimeUnit.SECONDS)
-            .readTimeout(timeout + 10L, TimeUnit.SECONDS)
+            .readTimeout(timeout + 8L, TimeUnit.SECONDS)
             .writeTimeout(timeout, TimeUnit.SECONDS)
             .retryOnConnectionFailure(settings.connectionRetries > 0)
             .followRedirects(true)
@@ -211,8 +235,16 @@ class ScoldApp : Application(), ImageLoaderFactory {
                 chain.proceed(newReq)
             }
 
-        val bootstrap = baseBuilder.build()
-        val dohDns = buildDohDns(settings.dnsProvider, bootstrap)
+        // Fast 3-second DoH client so unreachable DoH immediately falls back to system DNS
+        val dohBootstrap = OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+        val dohDns = buildDohDns(settings.dnsProvider, dohBootstrap)
         return baseBuilder.dns(FallbackDns(dohDns)).build()
     }
 

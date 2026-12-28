@@ -288,7 +288,7 @@ class DownloadManager(
             resp.body.byteStream().use { input ->
                 RandomAccessFile(target, "rw").use { raf ->
                     if (resumed) raf.seek(startOffset) else raf.setLength(0L)
-                    val buf = ByteArray(16 * 1024)
+                    val buf = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buf)
                         if (read <= 0) break
@@ -296,9 +296,9 @@ class DownloadManager(
                         downloaded += read
                         bytesSinceEmit += read
                         val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 450L) {
+                        if (now - lastEmit >= 650L) {
                             val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
-                            update(item.id) {
+                            update(item.id, persist = false) {
                                 it.copy(
                                     bytesDownloaded = downloaded,
                                     totalBytes = totalBytes,
@@ -421,9 +421,9 @@ class DownloadManager(
             bytesSinceEmit += len
             doneCount++
             val now = System.currentTimeMillis()
-            if (now - lastEmit >= 350L || index == segmentEntries.lastIndex) {
+            if (now - lastEmit >= 650L || index == segmentEntries.lastIndex) {
                 val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
-                update(item.id) {
+                update(item.id, persist = (index == segmentEntries.lastIndex)) {
                     it.copy(
                         segmentsDone = doneCount,
                         segmentsTotal = segmentEntries.size,
@@ -468,10 +468,21 @@ class DownloadManager(
         }
     }
 
-    private fun update(id: String, transform: (DownloadItem) -> DownloadItem) {
+    @Volatile
+    private var lastPersistMs = 0L
+
+    private fun update(
+        id: String,
+        persist: Boolean = true,
+        transform: (DownloadItem) -> DownloadItem
+    ) {
         _downloads.update { current ->
             val next = current.map { if (it.id == id) transform(it) else it }
-            store.saveDownloads(next)
+            val now = System.currentTimeMillis()
+            if (persist || now - lastPersistMs >= 4_000L) {
+                lastPersistMs = now
+                store.saveDownloads(next)
+            }
             next
         }
     }

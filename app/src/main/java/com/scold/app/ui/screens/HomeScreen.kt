@@ -1,8 +1,15 @@
 package com.scold.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,26 +29,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +82,16 @@ import com.scold.app.ui.components.SectionRow
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 
+private val SourceAvatarColors = listOf(
+    Color(0xFF38BDF8),
+    Color(0xFF8B5CF6),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFFFB7185),
+    Color(0xFF06B6D4),
+    Color(0xFFEC4899)
+)
+
 @Composable
 fun HomeScreen(
     state: ScoldUiState,
@@ -91,7 +116,18 @@ fun HomeScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var localSort by remember(state.settings.homeContentSort) { mutableStateOf(state.settings.homeContentSort) }
 
+    androidx.activity.compose.BackHandler(enabled = providerMenuExpanded || sortMenuExpanded) {
+        providerMenuExpanded = false
+        sortMenuExpanded = false
+    }
+
     val myListIds = remember(state.myList) { state.myList.map { it.id }.toSet() }
+    val listState = rememberLazyListState()
+    val headerSolid by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36
+        }
+    }
 
     // Smart category filtering: inspects BOTH item.type AND section title so CloudStream plugins
     // with inconsistent TvType tags still filter accurately!
@@ -139,14 +175,33 @@ fun HomeScreen(
         }
     }
 
+    val topHeaderBrush = remember(ScoldColors.Background, headerSolid, heroSlides.isEmpty()) {
+        if (headerSolid || heroSlides.isEmpty()) {
+            Brush.verticalGradient(
+                listOf(
+                    ScoldColors.Background.copy(alpha = 0.96f),
+                    ScoldColors.Background.copy(alpha = 0.90f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    ScoldColors.Background.copy(alpha = 0.84f),
+                    Color.Transparent
+                )
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 112.dp),
+            contentPadding = PaddingValues(bottom = 122.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item(key = "hero_or_onboarding", contentType = "hero") {
@@ -186,7 +241,7 @@ fun HomeScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(visibleCats, key = { it }) { category ->
+                            items(visibleCats, key = { it }, contentType = { "cat_chip" }) { category ->
                                 val selected = category == state.selectedHomeCategory
                                 Surface(
                                     shape = CircleShape,
@@ -210,21 +265,21 @@ fun HomeScreen(
                             }
                         }
 
-                        // Compact Sort pill
+                        // Compact glass Sort pill
                         Box(modifier = Modifier.padding(end = 16.dp)) {
                             Surface(
                                 shape = CircleShape,
                                 color = if (localSort != "Default") ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated,
                                 border = BorderStroke(
                                     0.8.dp,
-                                    if (localSort != "Default") ScoldColors.Crimson else ScoldColors.Border
+                                    if (localSort != "Default") ScoldColors.Crimson.copy(alpha = 0.7f) else ScoldColors.GlassEdgeBrush.let { ScoldColors.GlassBorder }
                                 ),
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .clickable { sortMenuExpanded = true }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -239,27 +294,6 @@ fun HomeScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (localSort != "Default") ScoldColors.CrimsonBright else ScoldColors.TextSecondary
-                                    )
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = sortMenuExpanded,
-                                onDismissRequest = { sortMenuExpanded = false },
-                                containerColor = ScoldColors.SurfaceElevated
-                            ) {
-                                listOf("Default", "Rating", "Title", "Year").forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                option,
-                                                color = if (localSort == option) ScoldColors.CrimsonBright else ScoldColors.TextPrimary,
-                                                fontWeight = if (localSort == option) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        onClick = {
-                                            localSort = option
-                                            sortMenuExpanded = false
-                                        }
                                     )
                                 }
                             }
@@ -280,7 +314,11 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(state.continueWatching, key = { it.id }) { item ->
+                            items(
+                                items = state.continueWatching,
+                                key = { it.id },
+                                contentType = { "cw_card" }
+                            ) { item ->
                                 ContinueWatchingCard(
                                     item = item,
                                     onResumeClick = { onResumeContinueWatching(item.url, item.providerName) },
@@ -300,12 +338,17 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(state.myList.take(15), key = { "fav_${it.id}" }) { item ->
+                            items(
+                                items = state.myList.take(15),
+                                key = { "fav_${it.id}" },
+                                contentType = { "fav_card" }
+                            ) { item ->
                                 MediaPosterCard(
                                     item = item,
                                     width = 122.dp,
                                     showRatingBadge = state.settings.showRatingBadges,
                                     showProviderBadge = state.settings.showProviderBadges,
+                                    imageSizePx = 380,
                                     onClick = { onItemClick(item) }
                                 )
                             }
@@ -323,7 +366,7 @@ fun HomeScreen(
             if (state.homeErrors.isNotEmpty() && filteredSections.isNotEmpty()) {
                 item(key = "partial_errors", contentType = "banner") {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = Color(0x1AFBBF24),
                         border = BorderStroke(0.7.dp, ScoldColors.Warning.copy(alpha = 0.35f)),
                         modifier = Modifier
@@ -375,35 +418,42 @@ fun HomeScreen(
             }
         }
 
-        // Translucent Nuvio Floating Header Bar
-        Row(
+        // Scroll-aware frosted obsidian header bar (never overlaps unreadable content)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            ScoldColors.Background.copy(alpha = 0.86f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .background(topHeaderBrush)
         ) {
-            ScoldBrandMark()
-
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (state.activeProviders.isNotEmpty()) {
-                    Box {
+                ScoldBrandMark()
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.activeProviders.isNotEmpty()) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0x9911131B),
-                            border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush),
+                            color = if (state.selectedHomeProvider != "All") {
+                                ScoldColors.CrimsonSoft
+                            } else {
+                                Color(0xB811141E)
+                            },
+                            border = BorderStroke(
+                                0.85.dp,
+                                if (state.selectedHomeProvider != "All") {
+                                    ScoldColors.Crimson.copy(alpha = 0.65f)
+                                } else {
+                                    Color.White.copy(alpha = 0.18f)
+                                }
+                            ),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable { providerMenuExpanded = true }
@@ -413,36 +463,141 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (state.selectedHomeProvider != "All") ScoldColors.CrimsonBright
+                                            else ScoldColors.Success
+                                        )
                                 )
                                 Text(
                                     text = state.selectedHomeProvider,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 1.dp)
+                                )
+                                Icon(
+                                    Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Switch source",
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
-                        DropdownMenu(
-                            expanded = providerMenuExpanded,
-                            onDismissRequest = { providerMenuExpanded = false },
-                            containerColor = ScoldColors.SurfaceElevated
+                    }
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh",
+                        onClick = onRefresh,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        onClick = onNavigateToSearch,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                }
+            }
+            if (headerSolid || heroSlides.isEmpty()) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.6.dp)
+            }
+        }
+
+        // Premium Frosted Glass Rounded Source Switcher Modal
+        AnimatedVisibility(
+            visible = providerMenuExpanded,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120))
+        ) {
+            GlassPickerBackdrop(onDismiss = { providerMenuExpanded = false }) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xF00E121B),
+                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
+                    shadowElevation = 24.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(tween(170), initialScale = 0.94f),
+                            exit = scaleOut(tween(120), targetScale = 0.95f)
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("All Providers", color = ScoldColors.TextPrimary) },
+                            Column {
+                                Text(
+                                    text = "Switch Source",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "${state.activeProviders.size} active extension${if (state.activeProviders.size == 1) "" else "s"}",
+                                    fontSize = 12.sp,
+                                    color = ScoldColors.TextSecondary
+                                )
+                            }
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                onClick = { providerMenuExpanded = false },
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                containerColor = Color.White.copy(alpha = 0.08f)
+                            )
+                        }
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GlassSourceOptionRow(
+                                label = "All Providers",
+                                subtitle = "Combined feed from all active sources",
+                                isSelected = state.selectedHomeProvider == "All",
+                                accentColor = ScoldColors.Crimson,
+                                isAllIcon = true,
                                 onClick = {
                                     providerMenuExpanded = false
                                     onSelectProvider("All")
                                 }
                             )
-                            state.activeProviders.forEach { name ->
-                                DropdownMenuItem(
-                                    text = { Text(name, color = ScoldColors.TextPrimary) },
+                            state.activeProviders.forEachIndexed { idx, name ->
+                                val avatarColor = SourceAvatarColors[idx % SourceAvatarColors.size]
+                                val sectionCount = state.homeSections.count {
+                                    it.providerName.equals(name, ignoreCase = true)
+                                }
+                                GlassSourceOptionRow(
+                                    label = name,
+                                    subtitle = if (sectionCount > 0) "$sectionCount rail${if (sectionCount == 1) "" else "s"} loaded" else "Tap to load catalog",
+                                    isSelected = state.selectedHomeProvider.equals(name, ignoreCase = true),
+                                    accentColor = avatarColor,
+                                    isAllIcon = false,
                                     onClick = {
                                         providerMenuExpanded = false
                                         onSelectProvider(name)
@@ -452,20 +607,223 @@ fun HomeScreen(
                         }
                     }
                 }
-                GlassCircleButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh",
-                    onClick = onRefresh,
-                    size = 36.dp,
-                    iconSize = 18.dp
+            }
+        }
+
+        // Matching Frosted Glass Rounded Sort Modal
+        AnimatedVisibility(
+            visible = sortMenuExpanded,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120))
+        ) {
+            GlassPickerBackdrop(onDismiss = { sortMenuExpanded = false }) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xF00E121B),
+                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
+                    shadowElevation = 22.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(tween(160), initialScale = 0.94f),
+                            exit = scaleOut(tween(110), targetScale = 0.95f)
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Sort Rails",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                onClick = { sortMenuExpanded = false },
+                                size = 30.dp,
+                                iconSize = 15.dp,
+                                containerColor = Color.White.copy(alpha = 0.08f)
+                            )
+                        }
+                        listOf(
+                            "Default" to "Original provider order",
+                            "Rating" to "Highest rated first",
+                            "Title" to "Alphabetical A–Z",
+                            "Year" to "Newest releases first"
+                        ).forEach { (option, desc) ->
+                            val selected = localSort == option
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) ScoldColors.CrimsonSoft else Color.White.copy(alpha = 0.05f),
+                                border = BorderStroke(
+                                    0.8.dp,
+                                    if (selected) ScoldColors.Crimson.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        localSort = option
+                                        sortMenuExpanded = false
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = option,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) Color.White else ScoldColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = desc,
+                                            fontSize = 11.sp,
+                                            color = ScoldColors.TextSecondary
+                                        )
+                                    }
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(ScoldColors.Crimson),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color(0xFF07080B),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassPickerBackdrop(
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99040508))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+@Composable
+private fun GlassSourceOptionRow(
+    label: String,
+    subtitle: String,
+    isSelected: Boolean,
+    accentColor: Color,
+    isAllIcon: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isSelected) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
+        border = BorderStroke(
+            0.9.dp,
+            if (isSelected) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isAllIcon) {
+                    Icon(
+                        Icons.Rounded.GridView,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                } else {
+                    Text(
+                        text = label.take(2).uppercase(),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    fontSize = 14.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                GlassCircleButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    onClick = onNavigateToSearch,
-                    size = 36.dp,
-                    iconSize = 18.dp
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = ScoldColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = "Selected",
+                        tint = Color(0xFF07080B),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }
@@ -537,8 +895,9 @@ private fun HomeOnboardingHero(
                     )
                 )
             )
+            .statusBarsPadding()
             .padding(horizontal = 24.dp)
-            .padding(top = 120.dp, bottom = 28.dp),
+            .padding(top = 82.dp, bottom = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(

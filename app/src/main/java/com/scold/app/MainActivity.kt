@@ -97,17 +97,31 @@ class MainActivity : ComponentActivity() {
         handleRepoDeepLink(intent)
 
         setContent {
-            val state by viewModel.uiState.collectAsState()
-            LaunchedEffect(state.settings.highRefreshRate120Hz) {
-                applyHighRefreshRate(state.settings.highRefreshRate120Hz)
+            val themeConfig by androidx.compose.runtime.produceState(initialValue = viewModel.uiState.value.settings) {
+                viewModel.uiState.collect { st ->
+                    val s = st.settings
+                    if (s.accentTheme != value.accentTheme ||
+                        s.themeMode != value.themeMode ||
+                        s.dynamicColors != value.dynamicColors ||
+                        s.backgroundStyle != value.backgroundStyle ||
+                        s.fontScale != value.fontScale ||
+                        s.uiDensity != value.uiDensity ||
+                        s.highRefreshRate120Hz != value.highRefreshRate120Hz
+                    ) {
+                        value = s
+                    }
+                }
+            }
+            LaunchedEffect(themeConfig.highRefreshRate120Hz) {
+                applyHighRefreshRate(themeConfig.highRefreshRate120Hz)
             }
             ScoldTheme(
-                accentName = state.settings.accentTheme,
-                themeMode = state.settings.themeMode,
-                dynamicColors = state.settings.dynamicColors,
-                backgroundStyle = state.settings.backgroundStyle,
-                fontScaleMultiplier = state.settings.fontScale,
-                uiDensity = state.settings.uiDensity
+                accentName = themeConfig.accentTheme,
+                themeMode = themeConfig.themeMode,
+                dynamicColors = themeConfig.dynamicColors,
+                backgroundStyle = themeConfig.backgroundStyle,
+                fontScaleMultiplier = themeConfig.fontScale,
+                uiDensity = themeConfig.uiDensity
             ) {
                 ScoldRootApp(viewModel = viewModel)
             }
@@ -191,7 +205,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
-        Crossfade(targetState = currentTab, label = "tab_fade") { tab ->
+        Crossfade(
+            targetState = currentTab,
+            animationSpec = androidx.compose.animation.core.tween(140),
+            label = "tab_fade"
+        ) { tab ->
             when (tab) {
                 ScoldTab.Home -> HomeScreen(
                     state = state,
@@ -260,6 +278,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onSyncNow = { viewModel.syncNow(silent = false) },
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = viewModel::importBackupJson,
+                    onShowMessage = viewModel::showMessage,
                     onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
                     onClearAllDownloads = viewModel::clearAllDownloads,
                     onClearSearchHistory = viewModel::clearRecentSearches,
@@ -275,12 +294,12 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         // Sleek Nuvio Floating Capsule Glass Dock
         AnimatedVisibility(
             visible = !showDetails && !showPlayer,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            enter = fadeIn(androidx.compose.animation.core.tween(160)) + slideInVertically { it / 2 },
+            exit = fadeOut(androidx.compose.animation.core.tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             NuvioFloatingDock(
                 currentTab = currentTab,
@@ -290,8 +309,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
 
         AnimatedVisibility(
             visible = showDetails && !showPlayer,
-            enter = fadeIn() + slideInVertically { it / 10 },
-            exit = fadeOut() + slideOutVertically { it / 10 }
+            enter = fadeIn(androidx.compose.animation.core.tween(160)) + slideInVertically { it / 12 },
+            exit = fadeOut(androidx.compose.animation.core.tween(130)) + slideOutVertically { it / 12 }
         ) {
             DetailsOverlay(
                 state = state,
@@ -317,19 +336,48 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             )
         }
 
+        // Sleek dark obsidian glass toast capsule
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (!showDetails && !showPlayer) 88.dp else 18.dp)
-        )
+                .padding(horizontal = 18.dp)
+                .padding(bottom = if (!showDetails && !showPlayer) 86.dp else 18.dp)
+        ) { data ->
+            Surface(
+                shape = CircleShape,
+                color = Color(0xF012151F),
+                border = BorderStroke(0.9.dp, ScoldColors.GlassEdgeBrush),
+                shadowElevation = 10.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(ScoldColors.CrimsonBright)
+                    )
+                    Text(
+                        text = data.visuals.message,
+                        color = Color(0xFFF5F7FA),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2
+                    )
+                }
+            }
+        }
     }
 }
 
 /**
  * Floating Nuvio-style pill dock: translucent obsidian glass capsule with
- * luminous hairline top border and smooth spring-expanding active tab pill.
+ * luminous hairline top border and snappy low-overhead active tab highlight.
  */
 @Composable
 private fun NuvioFloatingDock(
@@ -338,9 +386,9 @@ private fun NuvioFloatingDock(
 ) {
     Surface(
         shape = CircleShape,
-        color = Color(0xDC0E1017),
-        border = BorderStroke(0.9.dp, ScoldColors.GlassEdgeBrush),
-        shadowElevation = 22.dp,
+        color = Color(0xE80D1017),
+        border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush),
+        shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -354,11 +402,12 @@ private fun NuvioFloatingDock(
                 val selected = tab == currentTab
                 val pillBg by animateColorAsState(
                     targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = androidx.compose.animation.core.tween(140),
                     label = "dock_bg"
                 )
                 val iconTint by animateColorAsState(
                     targetValue = if (selected) Color.White else ScoldColors.TextSecondary.copy(alpha = 0.78f),
+                    animationSpec = androidx.compose.animation.core.tween(140),
                     label = "dock_tint"
                 )
                 val interactionSource = remember { MutableInteractionSource() }
@@ -367,12 +416,6 @@ private fun NuvioFloatingDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
                         .clip(CircleShape)
                         .background(pillBg)
                         .clickable(
@@ -380,7 +423,7 @@ private fun NuvioFloatingDock(
                             indication = null
                         ) { onSelectTab(tab) }
                         .padding(
-                            horizontal = if (selected) 15.dp else 13.dp,
+                            horizontal = if (selected) 14.dp else 13.dp,
                             vertical = 10.dp
                         )
                 ) {

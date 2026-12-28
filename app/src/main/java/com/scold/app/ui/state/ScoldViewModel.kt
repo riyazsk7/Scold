@@ -102,7 +102,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             downloadManager.downloads.collect { list ->
-                val bytes = withContext(Dispatchers.IO) { downloadManager.getTotalStorageBytes() }
+                val bytes = list.sumOf { it.bytesDownloaded }
                 _uiState.update { it.copy(downloads = list, downloadStorageBytes = bytes) }
             }
         }
@@ -116,9 +116,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
             val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
             val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
-            val cacheBytes = withContext(Dispatchers.IO) { app.getCacheSizeBytes() }
+            val cachedHome = withContext(Dispatchers.IO) { store.loadCachedHomeSections() }
             val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
             val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }
+            val initialHeroes = buildHeroCandidates(cachedHome)
 
             _uiState.update {
                 it.copy(
@@ -127,11 +128,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     repos = savedRepos,
                     remotePlugins = cachedRemote,
                     installedPlugins = savedPlugins,
+                    homeSections = cachedHome,
+                    heroItems = initialHeroes,
+                    heroItem = initialHeroes.firstOrNull(),
                     myList = savedList,
                     continueWatching = savedCw,
                     recentSearches = savedSearches,
                     activeAccount = savedAccount,
-                    cacheSizeBytes = cacheBytes,
                     availableStorageBytes = availBytes,
                     totalStorageBytes = totalBytes
                 )
@@ -155,9 +158,26 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun showMessage(msg: String) {
+        showStatus(msg)
+    }
+
     private fun showStatus(msg: String) {
         _uiState.update { it.copy(statusMessage = msg) }
     }
+
+    private fun buildHeroCandidates(sections: List<HomeSection>): List<MediaItem> =
+        buildList {
+            sections.forEach { sec ->
+                sec.items.firstOrNull { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
+                    ?.let { add(it) }
+            }
+            if (size < 6) {
+                sections.flatMap { it.items }
+                    .filter { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
+                    .forEach { if (size < 6) add(it) }
+            }
+        }.distinctBy { it.id }.take(6)
 
     // --- Email Login & Sync ---
 
@@ -298,7 +318,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun importBackupJson(rawJson: String) {
         viewModelScope.launch {
             runCatching {
-                store.parseBackupJson(rawJson)
+                withContext(Dispatchers.Default) { store.parseBackupJson(rawJson) }
             }.onSuccess { payload ->
                 applySyncedPayload(payload)
                 showStatus("Imported backup (${payload.myList.size} saved, ${payload.continueWatching.size} history)")
@@ -392,19 +412,28 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingRepos = true) }
             val useMirror = _uiState.value.settings.useMirrorFallback
+            val existingRemote = _uiState.value.remotePlugins
+
+            val results = coroutineScope {
+                repos.map { repo ->
+                    async(Dispatchers.IO) {
+                        repo to repoManager.fetchRepository(repo.url, repo.isVerified, useMirror)
+                    }
+                }.awaitAll()
+            }
+
             val updatedRepos = mutableListOf<RepoEntry>()
             val allPlugins = mutableListOf<RemotePlugin>()
             var failCount = 0
 
-            repos.forEach { repo ->
-                val res = repoManager.fetchRepository(repo.url, repo.isVerified, useMirror)
+            results.forEach { (repo, res) ->
                 res.onSuccess { (freshRepo, plugins) ->
                     updatedRepos.add(freshRepo)
                     allPlugins.addAll(plugins)
                 }.onFailure { err ->
                     failCount++
                     updatedRepos.add(repo.copy(lastError = err.message ?: "Sync failed"))
-                    allPlugins.addAll(_uiState.value.remotePlugins.filter { it.repoUrl == repo.url })
+                    allPlugins.addAll(existingRemote.filter { it.repoUrl == repo.url })
                 }
             }
             val deduped = allPlugins.distinctBy { it.uniqueId }
@@ -694,28 +723,28 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingHome = true, homeErrors = emptyList()) }
             val result = mediaRepo.loadHomeSections(providerFilter)
-            // Build a rich, varied hero carousel (up to 6 titles with artwork from distinct sections)
-            val heroCandidates = buildList {
-                result.sections.forEach { sec ->
-                    sec.items.firstOrNull { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
-                        ?.let { add(it) }
-                }
-                if (size < 6) {
-                    result.sections.flatMap { it.items }
-                        .filter { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
-                        .forEach { if (size < 6) add(it) }
-                }
-            }.distinctBy { it.id }.take(6)
-
+            val heroCandidates = buildHeroCandidates(result.sections)
             val hero = heroCandidates.firstOrNull()
                 ?: result.sections.firstOrNull()?.items?.firstOrNull()
 
-            _uiState.update {
-                it.copy(
-                    homeSections = result.sections,
+            if (result.sections.isNotEmpty() && providerFilter == "All") {
+                launch(Dispatchers.IO) { store.saveCachedHomeSections(result.sections) }
+            }
+
+            _uiState.update { state ->
+                val useSections = result.sections.ifEmpty {
+                    if (providerFilter == "All") state.homeSections else emptyList()
+                }
+                val useHeroes = if (result.sections.isNotEmpty()) {
+                    heroCandidates.ifEmpty { listOfNotNull(hero) }
+                } else if (providerFilter == "All") {
+                    state.heroItems
+                } else emptyList()
+                state.copy(
+                    homeSections = useSections,
                     homeErrors = result.errors,
-                    heroItems = heroCandidates.ifEmpty { listOfNotNull(hero) },
-                    heroItem = hero,
+                    heroItems = useHeroes,
+                    heroItem = useHeroes.firstOrNull() ?: hero,
                     isLoadingHome = false
                 )
             }

@@ -119,9 +119,19 @@ class ScoldStore(context: Context) {
     fun saveProfileSnapshot(email: String, payload: SyncPayload) =
         writeJsonFile(profileFile(email), payload)
 
-    fun exportBackupJson(payload: SyncPayload): String = gson.toJson(payload)
+    fun loadCachedHomeSections(): List<com.scold.app.data.model.HomeSection> =
+        readJsonFile(file("home_sections_cache.json"), emptyList())
 
-    fun parseBackupJson(json: String): SyncPayload =
-        gson.fromJson(json, SyncPayload::class.java)
+    fun saveCachedHomeSections(sections: List<com.scold.app.data.model.HomeSection>) =
+        writeJsonFile(file("home_sections_cache.json"), sections.take(24))
+
+    fun exportBackupJson(payload: SyncPayload): String =
+        com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(payload)
+
+    fun parseBackupJson(json: String): SyncPayload {
+        val cleaned = json.removePrefix("\uFEFF").trim()
+        require(cleaned.startsWith("{")) { "Selected file is not a valid JSON backup" }
+        return gson.fromJson(cleaned, SyncPayload::class.java)
             ?: error("Invalid backup JSON")
+    }
 }

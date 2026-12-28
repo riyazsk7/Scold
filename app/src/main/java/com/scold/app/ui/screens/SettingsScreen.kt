@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,10 +44,10 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -88,6 +90,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,12 +104,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.BuildConfig
-import com.scold.app.data.model.CloudSyncConfig
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -209,6 +214,7 @@ fun SettingsScreen(
     onSyncNow: () -> Unit,
     onExportBackupJson: () -> String,
     onImportBackupJson: (String) -> Unit,
+    onShowMessage: (String) -> Unit,
     onReloadAllPlugins: () -> Unit,
     onClearAllDownloads: () -> Unit,
     onClearSearchHistory: () -> Unit,
@@ -219,15 +225,65 @@ fun SettingsScreen(
     onRefreshStorageStats: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
     var showAuthDialog by remember { mutableStateOf(false) }
-    var showCloudConfigDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
     var showErrorLogDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingConfirm by remember { mutableStateOf<ConfirmAction?>(null) }
+
+    // Real file Export (Storage Access Framework -> .json file)
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = onExportBackupJson()
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Could not open file for writing")
+                    out.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        writer.write(json)
+                    }
+                }
+            }
+            result.onSuccess {
+                onShowMessage("Backup saved to file successfully")
+            }.onFailure { err ->
+                onShowMessage("Export failed: ${err.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    // Real file Import (Storage Access Framework <- .json file)
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Could not open selected file")
+                    input.bufferedReader(Charsets.UTF_8).use { reader ->
+                        reader.readText()
+                    }
+                }
+            }
+            result.onSuccess { rawJson ->
+                if (rawJson.isBlank()) {
+                    onShowMessage("Selected file is empty")
+                } else {
+                    onImportBackupJson(rawJson)
+                }
+            }.onFailure { err ->
+                onShowMessage("Import failed: ${err.message ?: "could not read file"}")
+            }
+        }
+    }
 
     LaunchedEffect(activeSection) {
         if (activeSection == SettingsSection.StoragePerformance ||
@@ -296,7 +352,6 @@ fun SettingsScreen(
 
     if (showAuthDialog) {
         EmailAuthDialog(
-            isCloudConfigured = state.settings.cloudSyncConfig.isConfigured,
             isBusy = state.isAuthBusy,
             onDismiss = { showAuthDialog = false },
             onSignIn = { email, pw ->
@@ -306,28 +361,6 @@ fun SettingsScreen(
             onSignUp = { email, pw, name ->
                 onSignUp(email, pw, name)
                 showAuthDialog = false
-            },
-            onResetPassword = onResetPassword
-        )
-    }
-
-    if (showCloudConfigDialog) {
-        CloudSyncConfigDialog(
-            current = state.settings.cloudSyncConfig,
-            onDismiss = { showCloudConfigDialog = false },
-            onSave = { cfg ->
-                onUpdateSettings { it.copy(cloudSyncConfig = cfg) }
-                showCloudConfigDialog = false
-            }
-        )
-    }
-
-    if (showImportDialog) {
-        ImportBackupDialog(
-            onDismiss = { showImportDialog = false },
-            onImport = { json ->
-                onImportBackupJson(json)
-                showImportDialog = false
             }
         )
     }
@@ -364,11 +397,11 @@ fun SettingsScreen(
         targetState = activeSection,
         transitionSpec = {
             if (targetState != null) {
-                (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(180)) { -it / 5 } + fadeOut(tween(150)))
+                (slideInHorizontally(tween(190)) { it / 5 } + fadeIn(tween(170))) togetherWith
+                    (slideOutHorizontally(tween(150)) { -it / 6 } + fadeOut(tween(130)))
             } else {
-                (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(180)) { it / 5 } + fadeOut(tween(150)))
+                (slideInHorizontally(tween(190)) { -it / 5 } + fadeIn(tween(170))) togetherWith
+                    (slideOutHorizontally(tween(150)) { it / 6 } + fadeOut(tween(130)))
             }
         },
         label = "settings_nav",
@@ -392,39 +425,20 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 118.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 122.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                            Text(
-                                "Scold v${BuildConfig.VERSION_NAME} • ${state.activeProviders.size} active sources",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = ScoldColors.CrimsonSoft,
-                            border = BorderStroke(0.7.dp, ScoldColors.Crimson.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = if (state.settings.highRefreshRate120Hz) "120Hz" else "60Hz",
-                                color = ScoldColors.CrimsonBright,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                item(key = "header", contentType = "header") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            "Scold v${BuildConfig.VERSION_NAME} • ${state.activeProviders.size} active sources",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
 
-                item(key = "search") {
+                item(key = "search", contentType = "search") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -452,31 +466,35 @@ fun SettingsScreen(
                     )
                 }
 
-                // Account & Sync Card
+                // Account & Sync Card (local profile + file export/import)
                 if (searchQuery.isBlank()) {
-                    item(key = "account_card") {
+                    item(key = "account_card", contentType = "account") {
                         AccountSyncCard(
                             state = state,
                             onShowAuth = { showAuthDialog = true },
-                            onShowCloudConfig = { showCloudConfigDialog = true },
                             onSyncNow = onSyncNow,
                             onSignOut = onSignOut,
                             onExport = {
-                                val json = onExportBackupJson()
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(Intent.EXTRA_TEXT, json)
-                                    putExtra(Intent.EXTRA_SUBJECT, "Scold Backup JSON")
+                                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                runCatching {
+                                    exportLauncher.launch("scold-backup-$stamp.json")
+                                }.onFailure { err ->
+                                    onShowMessage("Could not open file picker: ${err.message}")
                                 }
-                                runCatching { context.startActivity(Intent.createChooser(send, "Export Scold Backup")) }
                             },
-                            onImport = { showImportDialog = true },
+                            onImport = {
+                                runCatching {
+                                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                }.onFailure { err ->
+                                    onShowMessage("Could not open file picker: ${err.message}")
+                                }
+                            },
                             onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } }
                         )
                     }
                 }
 
-                item(key = "categories_group") {
+                item(key = "categories_group", contentType = "categories") {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = ScoldColors.Surface,
@@ -730,12 +748,12 @@ fun SettingsScreen(
                                 onShowPrivacyPolicy = {
                                     infoDialog = "Privacy Policy" to
                                         "Scold collects ZERO telemetry, analytics, or advertising identifiers.\n\n" +
-                                        "All watch history, watchlist items, downloads, and settings are stored locally on your device unless you explicitly configure your own Firebase Cloud Sync project."
+                                        "All watch history, watchlist items, downloads, and settings are stored locally on your device. You can back them up or restore them anytime using JSON files."
                                 },
                                 onShowAbout = {
                                     infoDialog = "About Scold" to
                                         "Scold v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\n\n" +
-                                        "A fast, 120Hz obsidian-glass Android streaming app built for CloudStream 3 repositories and .cs3 extensions.\n\n" +
+                                        "A fast, obsidian-glass Android streaming app built for CloudStream 3 repositories and .cs3 extensions.\n\n" +
                                         "Source: github.com/riyazsk7/Scold"
                                 },
                                 onResetSettings = {
@@ -1246,7 +1264,10 @@ private fun StoragePerformanceSectionContent(
                 s.highRefreshRate120Hz
             ) { v -> onUpdateSettings { it.copy(highRefreshRate120Hz = v) } }
             Spacer(Modifier.height(8.dp))
-            ChipSelector("Performance Mode", listOf("Battery", "Balanced", "High 120fps"), s.performanceMode) { p ->
+            ChipSelector("Performance Mode", listOf("Battery", "Balanced", "Performance"), when (s.performanceMode) {
+                "High 120fps" -> "Performance"
+                else -> s.performanceMode
+            }) { p ->
                 onUpdateSettings {
                     it.copy(
                         performanceMode = p,
@@ -1428,13 +1449,13 @@ private fun AppAndExtensionsSectionContent(
 private fun AccountSyncCard(
     state: ScoldUiState,
     onShowAuth: () -> Unit,
-    onShowCloudConfig: () -> Unit,
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onToggleAutoSync: (Boolean) -> Unit
 ) {
+    val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     SettingsCard("Account & Sync") {
         val account = state.activeAccount
         if (account == null) {
@@ -1451,8 +1472,7 @@ private fun AccountSyncCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (state.settings.cloudSyncConfig.isConfigured) "Firebase Cloud Sync ready"
-                        else "Sync history, favorites & settings per profile",
+                        "Save history, favorites & settings per profile",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -1470,20 +1490,19 @@ private fun AccountSyncCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    if (account.isCloudBacked) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                    Icons.Rounded.AccountCircle,
                     contentDescription = null,
-                    tint = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.CrimsonBright,
+                    tint = ScoldColors.CrimsonBright,
                     modifier = Modifier.size(42.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
                     Text(account.email, style = MaterialTheme.typography.bodySmall)
                     if (account.lastSyncedAt > 0L) {
-                        val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
                         Text(
-                            "${if (account.isCloudBacked) "Cloud" else "Local"} • Synced ${fmt.format(Date(account.lastSyncedAt))}",
+                            "Local Profile • Synced ${dateFmt.format(Date(account.lastSyncedAt))}",
                             fontSize = 11.sp,
-                            color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary
+                            color = ScoldColors.TextSecondary
                         )
                     }
                 }
@@ -1503,7 +1522,7 @@ private fun AccountSyncCard(
                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onSignOut,
@@ -1512,29 +1531,33 @@ private fun AccountSyncCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Sign Out", color = ScoldColors.TextPrimary, fontSize = 12.sp)
+                    Text("Sign Out", color = ScoldColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        ToggleRow("Auto-sync changes", "Sync automatically when lists change", state.settings.autoSyncOnChange, onToggleAutoSync)
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ToggleRow("Auto-sync changes", "Save snapshot automatically when lists change", state.settings.autoSyncOnChange, onToggleAutoSync)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
-                onClick = onShowCloudConfig,
+                onClick = onExport,
                 shape = CircleShape,
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (state.settings.cloudSyncConfig.isConfigured) "Cloud" else "Firebase", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
-            OutlinedButton(onClick = onExport, shape = CircleShape, border = BorderStroke(1.dp, ScoldColors.Border), modifier = Modifier.weight(1f)) {
-                Text("Export", fontSize = 11.sp, color = ScoldColors.TextPrimary)
-            }
-            OutlinedButton(onClick = onImport, shape = CircleShape, border = BorderStroke(1.dp, ScoldColors.Border), modifier = Modifier.weight(1f)) {
-                Text("Import", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+            OutlinedButton(
+                onClick = onImport,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, ScoldColors.Border),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Import File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
         }
     }
@@ -1643,12 +1666,10 @@ private fun DropdownSettingRow(
 
 @Composable
 private fun EmailAuthDialog(
-    isCloudConfigured: Boolean,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSignIn: (String, String) -> Unit,
-    onSignUp: (String, String, String) -> Unit,
-    onResetPassword: (String) -> Unit
+    onSignUp: (String, String, String) -> Unit
 ) {
     var isCreateMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -1674,8 +1695,7 @@ private fun EmailAuthDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (isCloudConfigured) "Connected to Firebase Cloud Sync."
-                    else "Creates a local password-protected email profile on this device.",
+                    "Creates a local password-protected profile on this device.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (isCreateMode) {
@@ -1683,15 +1703,8 @@ private fun EmailAuthDialog(
                 }
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { isCreateMode = !isCreateMode }) {
-                        Text(if (isCreateMode) "Have an account? Sign In" else "New? Create Account", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
-                    }
-                    if (!isCreateMode && isCloudConfigured) {
-                        TextButton(onClick = { onResetPassword(email) }) {
-                            Text("Forgot?", color = ScoldColors.TextSecondary, fontSize = 12.sp)
-                        }
-                    }
+                TextButton(onClick = { isCreateMode = !isCreateMode }) {
+                    Text(if (isCreateMode) "Have an account? Sign In" else "New? Create Account", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
                 }
             }
         },
@@ -1704,83 +1717,6 @@ private fun EmailAuthDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
             ) { Text(if (isCreateMode) "Create Account" else "Sign In", fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
-    )
-}
-
-@Composable
-private fun CloudSyncConfigDialog(
-    current: CloudSyncConfig,
-    onDismiss: () -> Unit,
-    onSave: (CloudSyncConfig) -> Unit
-) {
-    var projectId by remember { mutableStateOf(current.firebaseProjectId) }
-    var apiKey by remember { mutableStateOf(current.firebaseApiKey) }
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = ScoldColors.Crimson,
-        unfocusedBorderColor = ScoldColors.Border,
-        focusedContainerColor = ScoldColors.Surface,
-        unfocusedContainerColor = ScoldColors.Surface,
-        focusedTextColor = ScoldColors.TextPrimary,
-        unfocusedTextColor = ScoldColors.TextPrimary
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ScoldColors.SurfaceElevated,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Firebase Cloud Sync", color = ScoldColors.TextPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Optional: connect your own Firebase project (Email/Password Auth + Firestore) to sync across devices.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(value = projectId, onValueChange = { projectId = it }, label = { Text("Firebase Project ID") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("Firebase Web API Key") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(CloudSyncConfig(projectId.trim(), apiKey.trim())) },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
-            ) { Text("Save", fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
-    )
-}
-
-@Composable
-private fun ImportBackupDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
-    var jsonText by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ScoldColors.SurfaceElevated,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Import Scold Backup JSON", color = ScoldColors.TextPrimary) },
-        text = {
-            OutlinedTextField(
-                value = jsonText,
-                onValueChange = { jsonText = it },
-                placeholder = { Text("Paste exported Scold JSON backup here…", fontSize = 12.sp, color = ScoldColors.TextMuted) },
-                minLines = 4,
-                maxLines = 8,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ScoldColors.Crimson,
-                    unfocusedBorderColor = ScoldColors.Border,
-                    focusedContainerColor = ScoldColors.Surface,
-                    unfocusedContainerColor = ScoldColors.Surface,
-                    focusedTextColor = ScoldColors.TextPrimary,
-                    unfocusedTextColor = ScoldColors.TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onImport(jsonText.trim()) },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
-            ) { Text("Import", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
     )

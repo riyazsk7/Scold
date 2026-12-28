@@ -95,7 +95,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             pages.take(4).map { pageData ->
                 async(Dispatchers.IO) {
                     var errMsg: String? = null
-                    val response = withTimeoutOrNull(15_000L) {
+                    val response = withTimeoutOrNull(12_000L) {
                         try {
                             val req = MainPageRequest(
                                 name = pageData.name,
@@ -103,12 +103,14 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                                 horizontalImages = pageData.horizontalImages
                             )
                             api.getMainPage(1, req)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
                         } catch (t: Throwable) {
                             errMsg = friendlyError(t)
                             null
                         }
                     } ?: run {
-                        if (errMsg == null) errMsg = "Timed out after 15s"
+                        if (errMsg == null) errMsg = "Timed out after 12s"
                         null
                     }
                     response to errMsg
@@ -362,7 +364,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         return when {
             msg.contains("403") -> "HTTP 403 (blocked / Cloudflare)"
             msg.contains("404") -> "HTTP 404 (not found)"
-            msg.contains("timeout", ignoreCase = true) -> "Connection timed out"
+            msg.contains("timeout", ignoreCase = true) ||
+                msg.contains("timed out", ignoreCase = true) -> "Connection timed out"
             msg.contains("Unable to resolve host", ignoreCase = true) -> "Host unreachable (try changing DNS)"
             msg.isNotBlank() -> msg.take(80)
             else -> t.javaClass.simpleName

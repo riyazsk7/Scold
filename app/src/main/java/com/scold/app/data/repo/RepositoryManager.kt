@@ -392,14 +392,16 @@ class RepositoryManager(
             onUpdate(initial)
 
             val current = initial.toMutableList()
-            val semaphore = Semaphore(8)
+            val semaphore = Semaphore(10)
+            val lastEmitTime = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+            val pendingUpdates = java.util.concurrent.atomic.AtomicInteger(0)
             coroutineScope {
                 initial.mapIndexed { idx, entry ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val enriched = runCatching {
                                 val manifest = JSONObject(
-                                    fetchString(entry.url, useMirrorFallback, timeoutSeconds = 6L)
+                                    fetchString(entry.url, useMirrorFallback, timeoutSeconds = 5L)
                                 )
                                 entry.copy(
                                     name = manifest.optString("name").ifBlank { entry.name },
@@ -416,23 +418,32 @@ class RepositoryManager(
                                     isLoaded = true
                                 )
                             }
+                            var snapshot: List<DirectoryRepo>? = null
                             synchronized(current) {
                                 current[idx] = enriched
-                                onUpdate(
-                                    current.sortedWith(
+                                val pending = pendingUpdates.incrementAndGet()
+                                val now = System.currentTimeMillis()
+                                if (pending >= 8 || now - lastEmitTime.get() >= 450L) {
+                                    pendingUpdates.set(0)
+                                    lastEmitTime.set(now)
+                                    snapshot = current.sortedWith(
                                         compareByDescending<DirectoryRepo> { it.isVerified }
                                             .thenBy { it.name.lowercase() }
                                     )
-                                )
+                                }
                             }
+                            snapshot?.let(onUpdate)
                         }
                     }
                 }.awaitAll()
             }
 
-            current.sortedWith(
+            val finalSorted = current.sortedWith(
                 compareByDescending<DirectoryRepo> { it.isVerified }.thenBy { it.name.lowercase() }
             )
+            onUpdate(finalSorted)
+
+            finalSorted
         }
     }
 

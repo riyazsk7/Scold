@@ -141,16 +141,17 @@ fun MyListScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(state.myList, key = { it.id }) { item ->
+                        items(state.myList, key = { it.id }, contentType = { "saved_poster" }) { item ->
                             MediaPosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },
                                 showProviderBadge = state.settings.showProviderBadges,
-                                showRatingBadge = state.settings.showRatingBadges
+                                showRatingBadge = state.settings.showRatingBadges,
+                                imageSizePx = 380
                             )
                         }
                     }
@@ -163,11 +164,11 @@ fun MyListScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(state.continueWatching, key = { it.id }) { cw ->
+                        items(state.continueWatching, key = { it.id }, contentType = { "cw_grid" }) { cw ->
                             ContinueWatchingCard(
                                 item = cw,
                                 onResumeClick = { onResume(cw.url, cw.providerName) },
@@ -184,10 +185,10 @@ fun MyListScreen(
                     EmptyLibraryMessage("Tap the Download icon on any movie, episode, or stream to watch offline.")
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item {
+                        item(key = "dl_header", contentType = "dl_header") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -203,7 +204,7 @@ fun MyListScreen(
                             }
                         }
 
-                        items(state.downloads, key = { it.id }) { dl ->
+                        items(state.downloads, key = { it.id }, contentType = { "dl_row" }) { dl ->
                             DownloadRowCard(
                                 item = dl,
                                 onPause = { onPauseDownload(dl.id) },

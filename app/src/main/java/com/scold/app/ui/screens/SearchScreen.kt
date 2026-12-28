@@ -107,7 +107,7 @@ fun SearchScreen(
         if (providers.size > 1) {
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(providers) { provider ->
+                items(providers, key = { it }, contentType = { "search_provider" }) { provider ->
                     val selected = provider == state.searchProviderFilter
                     FilterChip(
                         selected = selected,
@@ -166,16 +166,21 @@ fun SearchScreen(
             state.searchResults.isNotEmpty() -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                    contentPadding = PaddingValues(bottom = 112.dp),
+                    contentPadding = PaddingValues(bottom = 122.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(state.searchResults, key = { it.id }) { item ->
+                    items(
+                        items = state.searchResults,
+                        key = { it.id },
+                        contentType = { "search_poster" }
+                    ) { item ->
                         MediaPosterCard(
                             item = item,
                             onClick = { onItemClick(item) },
                             showProviderBadge = state.settings.showProviderBadges,
-                            showRatingBadge = state.settings.showRatingBadges
+                            showRatingBadge = state.settings.showRatingBadges,
+                            imageSizePx = 380
                         )
                     }
                 }

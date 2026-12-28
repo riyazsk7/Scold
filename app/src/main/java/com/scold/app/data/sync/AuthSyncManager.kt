@@ -128,7 +128,7 @@ class AuthSyncManager(
                 account
             } else {
                 val record = store.loadLocalAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
-                    ?: error("No local account found for $email. Tap Create Account or connect Firebase Cloud Sync.")
+                    ?: error("No account found for $email. Tap Create Account to get started.")
                 val computed = hashPassword(record.saltHex, password)
                 if (computed != record.passwordHashHex) {
                     error("Incorrect password")

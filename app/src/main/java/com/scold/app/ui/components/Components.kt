@@ -148,7 +148,8 @@ fun ScoldImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     headers: Map<String, String> = emptyMap(),
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    sizePx: Int? = null
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -164,13 +165,20 @@ fun ScoldImage(
             )
         }
     } else {
-        val request = remember(url, headers) {
+        val request = remember(url, headers, sizePx) {
             ImageRequest.Builder(context)
                 .data(url)
-                .crossfade(280)
+                .crossfade(false)
+                .precision(coil.size.Precision.INEXACT)
+                .allowHardware(true)
                 .apply {
-                    headers.forEach { (k, v) ->
-                        if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
+                    if (sizePx != null && sizePx > 0) {
+                        size(sizePx)
+                    }
+                    if (headers.isNotEmpty()) {
+                        headers.forEach { (k, v) ->
+                            if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
+                        }
                     }
                 }
                 .build()
@@ -264,13 +272,35 @@ fun HeroCarousel(
         }
     }
 
+    val topVignette = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xD907080B),
+                Color(0x5507080B),
+                Color.Transparent
+            )
+        )
+    }
+    val bottomVignette = remember(ScoldColors.Background) {
+        Brush.verticalGradient(
+            listOf(
+                Color.Transparent,
+                Color(0x6607080B),
+                Color(0xD807080B),
+                ScoldColors.Background
+            )
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(500.dp)
+            .height(490.dp)
     ) {
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
+            key = { items[it].id },
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = items[page]
@@ -284,6 +314,7 @@ fun HeroCarousel(
                     url = item.backgroundUrl ?: item.posterUrl,
                     headers = item.posterHeaders,
                     contentDescription = item.title,
+                    sizePx = 1080,
                     modifier = Modifier.fillMaxSize()
                 )
                 // Soft top vignette for header controls
@@ -291,32 +322,15 @@ fun HeroCarousel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(145.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xD907080B),
-                                    Color(0x5507080B),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .background(topVignette)
                 )
                 // Seamless cinematic fade into obsidian canvas
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(330.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0x6607080B),
-                                    Color(0xD807080B),
-                                    ScoldColors.Background
-                                )
-                            )
-                        )
+                        .background(bottomVignette)
                 )
 
                 Column(
@@ -506,6 +520,11 @@ fun SmallPill(
     }
 }
 
+private val PosterBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x6607080B)))
+private val ContinueWatchingScrim = Brush.verticalGradient(
+    listOf(Color(0x2207080B), Color(0x4407080B), Color(0xCC07080B))
+)
+
 @Composable
 fun SectionRow(
     section: HomeSection,
@@ -557,7 +576,11 @@ fun SectionRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(section.items, key = { it.id }) { item ->
+            items(
+                items = section.items,
+                key = { it.id },
+                contentType = { if (section.isHorizontal) "poster_h" else "poster_v" }
+            ) { item ->
                 if (section.isHorizontal) {
                     MediaPosterCard(
                         item = item,
@@ -565,7 +588,8 @@ fun SectionRow(
                         width = 220.dp,
                         aspectRatio = 16f / 9f,
                         showRatingBadge = showRatingBadges,
-                        showProviderBadge = showProviderBadges
+                        showProviderBadge = showProviderBadges,
+                        imageSizePx = 560
                     )
                 } else {
                     MediaPosterCard(
@@ -574,7 +598,8 @@ fun SectionRow(
                         width = 128.dp,
                         aspectRatio = 2f / 3f,
                         showRatingBadge = showRatingBadges,
-                        showProviderBadge = showProviderBadges
+                        showProviderBadge = showProviderBadges,
+                        imageSizePx = 400
                     )
                 }
             }
@@ -590,7 +615,8 @@ fun MediaPosterCard(
     width: Dp? = null,
     aspectRatio: Float = 2f / 3f,
     showProviderBadge: Boolean = false,
-    showRatingBadge: Boolean = true
+    showRatingBadge: Boolean = true,
+    imageSizePx: Int = 420
 ) {
     val sizeModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     Column(
@@ -609,6 +635,7 @@ fun MediaPosterCard(
                 url = item.posterUrl,
                 headers = item.posterHeaders,
                 contentDescription = item.title,
+                sizePx = imageSizePx,
                 modifier = Modifier.fillMaxSize()
             )
             // Subtle bottom rim darkening for polish
@@ -617,9 +644,7 @@ fun MediaPosterCard(
                     .fillMaxWidth()
                     .height(48.dp)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x6607080B)))
-                    )
+                    .background(PosterBottomScrim)
             )
             if (showRatingBadge && item.rating != null) {
                 Surface(
@@ -677,11 +702,13 @@ fun MediaPosterCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp)
         )
-        val subText = buildString {
-            item.year?.let { append(it) }
-            if (item.quality != null) {
-                if (isNotEmpty()) append(" • ")
-                append(item.quality)
+        val subText = remember(item.year, item.quality) {
+            buildString {
+                item.year?.let { append(it) }
+                if (item.quality != null) {
+                    if (isNotEmpty()) append(" • ")
+                    append(item.quality)
+                }
             }
         }
         if (subText.isNotEmpty()) {
@@ -719,16 +746,13 @@ fun ContinueWatchingCard(
             ScoldImage(
                 url = item.backgroundUrl ?: item.posterUrl,
                 contentDescription = item.title,
+                sizePx = 560,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x2207080B), Color(0x4407080B), Color(0xCC07080B))
-                        )
-                    )
+                    .background(ContinueWatchingScrim)
             )
             // Center play pill
             Box(

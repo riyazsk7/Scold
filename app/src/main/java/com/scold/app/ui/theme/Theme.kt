@@ -59,16 +59,20 @@ object ScoldColors {
     var AccentEnd by mutableStateOf(Color(0xFF6366F1))
         private set
 
-    val AccentBrush: Brush
-        get() = Brush.linearGradient(listOf(Crimson, AccentEnd))
+    private var lastAccent: String = ""
+    private var lastUseLight: Boolean? = null
+    private var lastBgStyle: String = ""
+    private var lastDynamicPrimary: Color? = null
 
-    val GlassEdgeBrush: Brush
-        get() = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isLightMode) 0.45f else 0.22f),
-                Color.White.copy(alpha = if (isLightMode) 0.12f else 0.06f)
-            )
+    var AccentBrush: Brush by mutableStateOf(Brush.linearGradient(listOf(Crimson, AccentEnd)))
+        private set
+
+    var GlassEdgeBrush: Brush by mutableStateOf(
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
         )
+    )
+        private set
 
     var TextPrimary by mutableStateOf(Color(0xFFF5F7FA))
         private set
@@ -100,6 +104,16 @@ object ScoldColors {
         backgroundStyle: String,
         dynamicPrimary: Color? = null
     ) {
+        if (lastAccent == accentName &&
+            lastUseLight == useLight &&
+            lastBgStyle == backgroundStyle &&
+            lastDynamicPrimary == dynamicPrimary
+        ) return
+        lastAccent = accentName
+        lastUseLight = useLight
+        lastBgStyle = backgroundStyle
+        lastDynamicPrimary = dynamicPrimary
+
         isLightMode = useLight
         if (useLight) {
             Background = Color(0xFFF4F6FA)
@@ -151,6 +165,13 @@ object ScoldColors {
             CrimsonBright = dynamicPrimary
             CrimsonSoft = dynamicPrimary.copy(alpha = 0.22f)
             AccentEnd = dynamicPrimary
+            AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
+            GlassEdgeBrush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (useLight) 0.45f else 0.22f),
+                    Color.White.copy(alpha = if (useLight) 0.12f else 0.06f)
+                )
+            )
             return
         }
 
@@ -198,6 +219,13 @@ object ScoldColors {
                 AccentEnd = Color(0xFF6366F1)
             }
         }
+        AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
+        GlassEdgeBrush = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (useLight) 0.45f else 0.22f),
+                Color.White.copy(alpha = if (useLight) 0.12f else 0.06f)
+            )
+        )
     }
 }
 
@@ -334,15 +362,20 @@ fun ScoldTheme(
         "Spacious" -> 1.08f
         else -> 1.0f
     }
-    val customDensity = Density(
-        density = baseDensity.density * densityFactor,
-        fontScale = (baseDensity.fontScale * fontScaleMultiplier.coerceIn(0.85f, 1.3f))
-    )
+    val customDensity = androidx.compose.runtime.remember(baseDensity.density, baseDensity.fontScale, densityFactor, fontScaleMultiplier) {
+        Density(
+            density = baseDensity.density * densityFactor,
+            fontScale = (baseDensity.fontScale * fontScaleMultiplier.coerceIn(0.85f, 1.3f))
+        )
+    }
+    val typography = androidx.compose.runtime.remember(ScoldColors.TextPrimary, ScoldColors.TextSecondary, ScoldColors.TextMuted) {
+        buildTypography(ScoldColors.TextPrimary, ScoldColors.TextSecondary, ScoldColors.TextMuted)
+    }
 
     CompositionLocalProvider(LocalDensity provides customDensity) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = buildTypography(ScoldColors.TextPrimary, ScoldColors.TextSecondary, ScoldColors.TextMuted),
+            typography = typography,
             content = content
         )
     }
