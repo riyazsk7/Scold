@@ -57,6 +57,31 @@ data class SourceUnavailablePrompt(
     val subtitleLabel: String = ""
 )
 
+data class DirectPlayOverlayState(
+    val mediaId: String,
+    val title: String,
+    val subtitle: String = "",
+    val mediaUrl: String,
+    val providerName: String,
+    val posterUrl: String? = null,
+    val backgroundUrl: String? = null,
+    val type: String = "Movie",
+    val episodeData: String = "",
+    val season: Int? = null,
+    val episodeNum: Int? = null,
+    val episode: EpisodeItem? = null,
+    val details: MediaDetails? = null,
+    val resumePositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val lockedSourceKey: String? = null,
+    val preferredQuality: String = "Auto",
+    val statusText: String = "",
+    val streams: List<StreamSource> = emptyList(),
+    val subtitles: List<SubtitleItem> = emptyList(),
+    val isFetching: Boolean = true,
+    val manualSelectionMode: Boolean = false
+)
+
 data class ScoldUiState(
     val repos: List<RepoEntry> = emptyList(),
     val remotePlugins: List<RemotePlugin> = emptyList(),
@@ -104,6 +129,7 @@ data class ScoldUiState(
     val foundStreams: List<StreamSource> = emptyList(),
     val foundSubtitles: List<SubtitleItem> = emptyList(),
     val directPlayStatus: String? = null,
+    val directPlayOverlay: DirectPlayOverlayState? = null,
     val sourceUnavailablePrompt: SourceUnavailablePrompt? = null,
     val pendingExternalStream: Pair<StreamSource, String>? = null,
     val playerRequest: PlayerLaunchRequest? = null,
@@ -928,7 +954,188 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelDirectPlay() {
         directPlayJob?.cancel()
         directPlayJob = null
-        _uiState.update { it.copy(directPlayStatus = null) }
+        _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
+    }
+
+    fun enableDirectPlaySourceSelection() {
+        val current = _uiState.value.directPlayOverlay ?: return
+        if (current.manualSelectionMode) return
+        _uiState.update { st ->
+            val ov = st.directPlayOverlay ?: return@update st
+            st.copy(
+                directPlayOverlay = ov.copy(
+                    manualSelectionMode = true,
+                    statusText = if (ov.streams.isEmpty()) "Finding all available sources…"
+                    else "${ov.streams.size} source${if (ov.streams.size == 1) "" else "s"} ready — tap one to play"
+                )
+            )
+        }
+        // If the initial fast fetch already completed or only returned 0-1 links, trigger a full scan
+        val latest = _uiState.value.directPlayOverlay ?: return
+        if ((!latest.isFetching || latest.streams.size <= 1) && latest.episodeData.isNotBlank()) {
+            scanAllDirectPlaySources(latest)
+        }
+    }
+
+    fun refreshDirectPlaySources() {
+        val current = _uiState.value.directPlayOverlay ?: return
+        if (current.episodeData.isBlank()) return
+        _uiState.update { st ->
+            val ov = st.directPlayOverlay ?: return@update st
+            st.copy(directPlayOverlay = ov.copy(manualSelectionMode = true, isFetching = true, statusText = "Scanning all sources…"))
+        }
+        scanAllDirectPlaySources(current)
+    }
+
+    private fun scanAllDirectPlaySources(base: DirectPlayOverlayState) {
+        directPlayJob?.cancel()
+        directPlayJob = viewModelScope.launch {
+            val res = mediaRepo.loadLinks(
+                data = base.episodeData,
+                providerName = base.providerName,
+                fastMode = false,
+                preferredSourceKey = base.lockedSourceKey,
+                onStreamFound = { stream ->
+                    appendLiveDirectPlayStream(stream)
+                }
+            )
+            res.onSuccess { (streams, subs) ->
+                val sorted = sortByPreferredQuality(streams)
+                _uiState.update { st ->
+                    val ov = st.directPlayOverlay ?: return@update st
+                    if (ov.mediaId != base.mediaId || ov.episodeData != base.episodeData) return@update st
+                    val merged = (ov.streams + sorted)
+                        .distinctBy { it.url }
+                    val ordered = sortByPreferredQuality(merged)
+                    st.copy(
+                        directPlayOverlay = ov.copy(
+                            streams = ordered,
+                            subtitles = (ov.subtitles + subs).distinctBy { it.url },
+                            isFetching = false,
+                            statusText = if (ordered.isEmpty()) "No playable sources found"
+                            else "${ordered.size} source${if (ordered.size == 1) "" else "s"} ready — tap one to play"
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { st ->
+                    val ov = st.directPlayOverlay ?: return@update st
+                    st.copy(
+                        directPlayOverlay = ov.copy(
+                            isFetching = false,
+                            statusText = err.message ?: "Failed to scan sources"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun appendLiveDirectPlayStream(stream: StreamSource) {
+        _uiState.update { st ->
+            val ov = st.directPlayOverlay ?: return@update st
+            if (ov.streams.any { it.url == stream.url }) return@update st
+            val updated = sortByPreferredQuality(ov.streams + stream)
+            val label = if (ov.manualSelectionMode) {
+                "${updated.size} source${if (updated.size == 1) "" else "s"} found — tap one to play"
+            } else {
+                "Found ${stream.source.ifBlank { stream.name }} (${stream.qualityLabel})…"
+            }
+            st.copy(
+                directPlayOverlay = ov.copy(
+                    streams = updated,
+                    statusText = label
+                )
+            )
+        }
+        // Probe real Content-Length size asynchronously for direct video links without embedded size
+        if (stream.sizeLabel.isNullOrBlank() && !stream.isM3u8 && !stream.isDash) {
+            viewModelScope.launch {
+                val probed = mediaRepo.probeStreamSize(stream, app.httpClient) ?: return@launch
+                _uiState.update { st ->
+                    val ov = st.directPlayOverlay ?: return@update st
+                    val nextList = ov.streams.map { s ->
+                        if (s.url == stream.url) s.copy(sizeLabel = probed.first, sizeBytes = probed.second) else s
+                    }
+                    st.copy(directPlayOverlay = ov.copy(streams = nextList))
+                }
+            }
+        }
+    }
+
+    fun selectDirectPlayStream(stream: StreamSource) {
+        val ov = _uiState.value.directPlayOverlay ?: return
+        directPlayJob?.cancel()
+        directPlayJob = null
+        val key = canonicalSourceKey(stream)
+        if (_uiState.value.settings.rememberSelectedSource && key.isNotBlank()) {
+            val nextSources = _uiState.value.mediaSources + (ov.mediaId to key)
+            store.saveMediaSources(nextSources)
+            _uiState.update { it.copy(mediaSources = nextSources) }
+        }
+        val ordered = listOf(stream) + ov.streams.filterNot { it.url == stream.url }
+        _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
+
+        val details = ov.details
+        if (details != null) {
+            launchPlayerWithStream(
+                details = details,
+                selectedStream = stream,
+                allStreams = ordered,
+                subtitles = ov.subtitles,
+                episode = ov.episode,
+                resumePositionMs = ov.resumePositionMs,
+                lockedSourceKey = key
+            )
+            return
+        }
+
+        if (_uiState.value.settings.defaultPlayer == "External" && !stream.url.startsWith("file://")) {
+            val fullTitle = if (ov.subtitle.isNotBlank()) "${ov.title} • ${ov.subtitle}" else ov.title
+            _uiState.update { it.copy(pendingExternalStream = stream to fullTitle) }
+            return
+        }
+
+        val launchReq = PlayerLaunchRequest(
+            mediaId = ov.mediaId,
+            title = ov.title,
+            subtitle = ov.subtitle,
+            mediaUrl = ov.mediaUrl,
+            providerName = ov.providerName,
+            posterUrl = ov.posterUrl,
+            backgroundUrl = ov.backgroundUrl,
+            type = ov.type,
+            episodeData = ov.episodeData,
+            season = ov.season,
+            episode = ov.episodeNum,
+            startPositionMs = ov.resumePositionMs,
+            preloadedStreams = ordered,
+            preloadedSubtitles = ov.subtitles,
+            selectedSourceKey = key
+        )
+        _uiState.update { it.copy(playerRequest = launchReq) }
+
+        // Enrich series episode list & logo/rating in background when opened from Continue Watching
+        if (!ov.type.contains("Movie", ignoreCase = true)) {
+            viewModelScope.launch {
+                mediaRepo.loadDetails(ov.mediaUrl, ov.providerName).onSuccess { det ->
+                    val idx = det.episodes.indexOfFirst { it.data == ov.episodeData }
+                    val nx = if (idx in 0 until det.episodes.lastIndex) det.episodes[idx + 1] else null
+                    _uiState.update { st ->
+                        val active = st.playerRequest ?: return@update st
+                        if (active.mediaId != ov.mediaId) return@update st
+                        st.copy(
+                            playerRequest = active.copy(
+                                allEpisodes = det.episodes.ifEmpty { active.allEpisodes },
+                                nextEpisode = nx ?: active.nextEpisode,
+                                logoUrl = det.logoUrl ?: active.logoUrl,
+                                contentRating = det.contentRating ?: active.contentRating
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun canonicalSourceKey(stream: StreamSource): String {
@@ -1149,22 +1356,79 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         val label = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else details.title
 
         directPlayJob = viewModelScope.launch {
+            val initialStatus = if (stickyKey != null) {
+                "Connecting to $stickyKey…"
+            } else {
+                "Finding best source…"
+            }
             _uiState.update {
                 it.copy(
-                    directPlayStatus = if (stickyKey != null) {
-                        "Opening $label ($stickyKey)…"
-                    } else {
-                        "Finding best source for $label…"
-                    }
+                    directPlayStatus = null,
+                    directPlayOverlay = DirectPlayOverlayState(
+                        mediaId = mediaId,
+                        title = details.title,
+                        subtitle = if (episode != null) label else details.type,
+                        mediaUrl = details.url,
+                        providerName = details.providerName,
+                        posterUrl = details.posterUrl,
+                        backgroundUrl = details.backgroundUrl ?: details.posterUrl,
+                        type = details.type,
+                        episodeData = data,
+                        season = episode?.season,
+                        episodeNum = episode?.episode,
+                        episode = episode,
+                        details = details,
+                        resumePositionMs = resumeItem?.positionMs ?: 0L,
+                        durationMs = resumeItem?.durationMs ?: 0L,
+                        lockedSourceKey = stickyKey,
+                        preferredQuality = _uiState.value.settings.preferredQuality,
+                        statusText = initialStatus,
+                        isFetching = true
+                    )
                 )
             }
             val res = mediaRepo.loadLinks(
                 data = data,
                 providerName = details.providerName,
                 fastMode = _uiState.value.settings.fastStreamSelection,
-                preferredSourceKey = stickyKey
+                preferredSourceKey = stickyKey,
+                onStreamFound = { stream ->
+                    appendLiveDirectPlayStream(stream)
+                }
             )
-            _uiState.update { it.copy(directPlayStatus = null) }
+
+            // If user opened "Select Source" while fetching, keep overlay open for manual choice
+            val activeOv = _uiState.value.directPlayOverlay
+            if (activeOv?.manualSelectionMode == true) {
+                res.onSuccess { (streams, subs) ->
+                    val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
+                    _uiState.update { st ->
+                        val ov = st.directPlayOverlay ?: return@update st
+                        st.copy(
+                            directPlayOverlay = ov.copy(
+                                streams = merged,
+                                subtitles = (ov.subtitles + subs).distinctBy { it.url },
+                                isFetching = false,
+                                statusText = if (merged.isEmpty()) "No playable sources found"
+                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready — tap one to play"
+                            )
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update { st ->
+                        val ov = st.directPlayOverlay ?: return@update st
+                        st.copy(
+                            directPlayOverlay = ov.copy(
+                                isFetching = false,
+                                statusText = err.message ?: "Failed to load sources"
+                            )
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
 
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
@@ -1277,13 +1541,33 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         directPlayJob = viewModelScope.launch {
+            val initialStatus = if (stickyKey != null) {
+                "Resuming via $stickyKey…"
+            } else {
+                "Resuming playback…"
+            }
             _uiState.update {
                 it.copy(
-                    directPlayStatus = if (stickyKey != null) {
-                        "Resuming ${cw.title} ($stickyKey)…"
-                    } else {
-                        "Resuming ${cw.title}…"
-                    }
+                    directPlayStatus = null,
+                    directPlayOverlay = DirectPlayOverlayState(
+                        mediaId = cw.id,
+                        title = cw.title,
+                        subtitle = cw.episodeLabel?.takeIf { s -> s.isNotBlank() } ?: cw.type,
+                        mediaUrl = cw.url,
+                        providerName = cw.providerName,
+                        posterUrl = cw.posterUrl,
+                        backgroundUrl = cw.backgroundUrl ?: cw.posterUrl,
+                        type = cw.type,
+                        episodeData = cw.episodeData.orEmpty(),
+                        season = cw.season,
+                        episodeNum = cw.episode,
+                        resumePositionMs = cw.positionMs,
+                        durationMs = cw.durationMs,
+                        lockedSourceKey = stickyKey,
+                        preferredQuality = _uiState.value.settings.preferredQuality,
+                        statusText = initialStatus,
+                        isFetching = true
+                    )
                 )
             }
 
@@ -1297,10 +1581,23 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         it.season == cw.season && it.episode == cw.episode
                     }?.data
                     ?: loadedDetails?.episodes?.firstOrNull()?.data
+                if (loadedDetails != null || !targetData.isNullOrBlank()) {
+                    _uiState.update { st ->
+                        val ov = st.directPlayOverlay ?: return@update st
+                        st.copy(
+                            directPlayOverlay = ov.copy(
+                                details = loadedDetails ?: ov.details,
+                                episodeData = targetData ?: ov.episodeData,
+                                backgroundUrl = loadedDetails?.backgroundUrl ?: ov.backgroundUrl,
+                                posterUrl = loadedDetails?.posterUrl ?: ov.posterUrl
+                            )
+                        )
+                    }
+                }
             }
 
             if (targetData.isNullOrBlank()) {
-                _uiState.update { it.copy(directPlayStatus = null) }
+                _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
                 openDetailsByRef(cw.url, cw.providerName)
                 return@launch
             }
@@ -1309,9 +1606,44 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 data = targetData,
                 providerName = cw.providerName,
                 fastMode = _uiState.value.settings.fastStreamSelection,
-                preferredSourceKey = stickyKey
+                preferredSourceKey = stickyKey,
+                onStreamFound = { stream ->
+                    appendLiveDirectPlayStream(stream)
+                }
             )
-            _uiState.update { it.copy(directPlayStatus = null) }
+
+            // If user opened "Select Source" while fetching, keep overlay open for manual choice
+            val activeOv = _uiState.value.directPlayOverlay
+            if (activeOv?.manualSelectionMode == true) {
+                res.onSuccess { (streams, subs) ->
+                    val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
+                    _uiState.update { st ->
+                        val ov = st.directPlayOverlay ?: return@update st
+                        st.copy(
+                            directPlayOverlay = ov.copy(
+                                streams = merged,
+                                subtitles = (ov.subtitles + subs).distinctBy { it.url },
+                                isFetching = false,
+                                statusText = if (merged.isEmpty()) "No playable sources found"
+                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready — tap one to play"
+                            )
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update { st ->
+                        val ov = st.directPlayOverlay ?: return@update st
+                        st.copy(
+                            directPlayOverlay = ov.copy(
+                                isFetching = false,
+                                statusText = err.message ?: "Failed to load sources"
+                            )
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
 
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
@@ -1578,6 +1910,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     streamPickerVisible = false,
                     directPlayStatus = null,
+                    directPlayOverlay = null,
                     pendingExternalStream = selectedStream to fullTitle
                 )
             }
@@ -1588,6 +1921,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 streamPickerVisible = false,
                 directPlayStatus = null,
+                directPlayOverlay = null,
                 playerRequest = PlayerLaunchRequest(
                     mediaId = mediaId,
                     title = details.title,

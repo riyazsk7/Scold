@@ -164,7 +164,9 @@ data class StreamSource(
     val referer: String = "",
     val headers: Map<String, String> = emptyMap(),
     val isM3u8: Boolean = false,
-    val isDash: Boolean = false
+    val isDash: Boolean = false,
+    val sizeLabel: String? = null,
+    val sizeBytes: Long = 0L
 )
 
 data class SubtitleItem(

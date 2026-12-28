@@ -27,6 +27,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * Unified media facade executing CloudStream `MainAPI` calls safely in parallel
@@ -191,7 +195,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         data: String,
         providerName: String,
         fastMode: Boolean = false,
-        preferredSourceKey: String? = null
+        preferredSourceKey: String? = null,
+        onStreamFound: ((StreamSource) -> Unit)? = null
     ): Result<Pair<List<StreamSource>, List<SubtitleItem>>> = withContext(Dispatchers.IO) {
         runCatching {
             val api = pluginEngine.findProvider(providerName)
@@ -220,10 +225,17 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                             }
                         },
                         callback = { link ->
-                            synchronized(streams) {
-                                val cleanUrl = link.url.trim()
-                                if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
-                                    streams.add(link.toStreamSource())
+                            val cleanUrl = link.url.trim()
+                            if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                                val mapped = link.toStreamSource()
+                                val isNew = synchronized(streams) {
+                                    if (streams.none { it.url == mapped.url }) {
+                                        streams.add(mapped)
+                                        true
+                                    } else false
+                                }
+                                if (isNew) {
+                                    onStreamFound?.invoke(mapped)
                                 }
                             }
                         }
@@ -256,8 +268,14 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                                     val cleanUrl = link.url.trim()
                                     if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
                                         val mapped = link.toStreamSource()
-                                        synchronized(streams) {
-                                            streams.add(mapped)
+                                        val isNew = synchronized(streams) {
+                                            if (streams.none { it.url == mapped.url }) {
+                                                streams.add(mapped)
+                                                true
+                                            } else false
+                                        }
+                                        if (isNew) {
+                                            onStreamFound?.invoke(mapped)
                                         }
                                         if (!firstFoundSignal.isCompleted) {
                                             firstFoundSignal.complete(Unit)
@@ -404,6 +422,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             else -> "Auto"
         }
         val cleanUrl = this.url.trim()
+        val parsedSize = extractSizeLabel(this.name, this.source)
         return StreamSource(
             name = this.name.ifBlank { this.source },
             source = this.source,
@@ -413,8 +432,68 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             referer = this.referer.trim(),
             headers = mergedHeaders,
             isM3u8 = this.isM3u8 || cleanUrl.contains(".m3u8", ignoreCase = true),
-            isDash = this.isDash || cleanUrl.contains(".mpd", ignoreCase = true)
+            isDash = this.isDash || cleanUrl.contains(".mpd", ignoreCase = true),
+            sizeLabel = parsedSize
         )
+    }
+
+    suspend fun probeStreamSize(
+        stream: StreamSource,
+        baseClient: OkHttpClient
+    ): Pair<String, Long>? = withContext(Dispatchers.IO) {
+        if (!stream.sizeLabel.isNullOrBlank() || stream.isM3u8 || stream.isDash) return@withContext null
+        if (!stream.url.startsWith("http", ignoreCase = true)) return@withContext null
+        runCatching {
+            val client = baseClient.newBuilder()
+                .connectTimeout(2500L, TimeUnit.MILLISECONDS)
+                .readTimeout(2500L, TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .build()
+            val reqBuilder = Request.Builder()
+                .url(stream.url)
+                .head()
+            stream.headers.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) reqBuilder.header(k, v)
+            }
+            if (stream.referer.isNotBlank() && stream.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                reqBuilder.header("Referer", stream.referer)
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                if (len > 100_000L) {
+                    formatStreamSize(len) to len
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    private fun extractSizeLabel(vararg texts: String): String? {
+        val pattern = Regex("""(?i)\b(\d+(?:\.\d{1,2})?)\s*(TB|GB|GiB|MB|MiB)\b""")
+        for (raw in texts) {
+            val m = pattern.find(raw) ?: continue
+            val value = m.groupValues[1]
+            val unit = when (m.groupValues[2].lowercase(Locale.US)) {
+                "gib", "gb" -> "GB"
+                "mib", "mb" -> "MB"
+                "tb" -> "TB"
+                else -> m.groupValues[2].uppercase(Locale.US)
+            }
+            return "$value $unit"
+        }
+        return null
+    }
+
+    private fun formatStreamSize(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
+        return when {
+            gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb).replace(".00 ", " ")
+            mb >= 1.0 -> String.format(Locale.US, "%.0f MB", mb)
+            else -> String.format(Locale.US, "%.0f KB", kb)
+        }
     }
 
     private fun formatScore(score: Any?): String? {

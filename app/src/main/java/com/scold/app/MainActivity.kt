@@ -96,6 +96,7 @@ import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.screens.DetailsOverlay
+import com.scold.app.ui.screens.DirectPlayLoadingScreen
 import com.scold.app.ui.screens.DiscoverScreen
 import com.scold.app.ui.screens.ExtensionsScreen
 import com.scold.app.ui.screens.HomeScreen
@@ -244,11 +245,12 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
 
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
+    val showDirectPlay = state.directPlayOverlay != null
 
-    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer) {
+    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showDirectPlay) {
         subOverlay = SubOverlay.None
     }
-    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer) {
+    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer && !showDirectPlay) {
         currentTab = ScoldTab.Home
     }
 
@@ -498,7 +500,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
 
         // Exact Reference Floating Glass Pill (4 icon-only tabs) + Detached Circular Settings Gear
         AnimatedVisibility(
-            visible = !showDetails && !showPlayer && subOverlay == SubOverlay.None,
+            visible = !showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 340f)) { it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -545,55 +547,20 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             )
         }
 
-        // Direct Play fast-loading Liquid Glass pill overlay
-        val directStatus = state.directPlayStatus
-        if (directStatus != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x99030509))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {},
-                contentAlignment = Alignment.Center
-            ) {
-                LiquidGlassPanel(
-                    elevated = true,
-                    shape = RoundedCornerShape(28.dp),
-                    cornerRadiusForSheen = 28.dp,
-                    modifier = Modifier.padding(horizontal = 28.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            color = ScoldColors.CrimsonBright,
-                            strokeWidth = 2.6.dp,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = directStatus,
-                            color = ScoldColors.TextPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f, fill = false),
-                            maxLines = 2
-                        )
-                        Text(
-                            text = "Cancel",
-                            color = ScoldColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { viewModel.cancelDirectPlay() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+        // Full-Screen Cinematic Direct Play Loading & Live Source Selection
+        AnimatedVisibility(
+            visible = state.directPlayOverlay != null,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(240)),
+            exit = fadeOut(tween(160))
+        ) {
+            state.directPlayOverlay?.let { overlay ->
+                DirectPlayLoadingScreen(
+                    overlay = overlay,
+                    onCancel = viewModel::cancelDirectPlay,
+                    onOpenSourceSelection = viewModel::enableDirectPlaySourceSelection,
+                    onRefreshSources = viewModel::refreshDirectPlaySources,
+                    onSelectStream = viewModel::selectDirectPlayStream
+                )
             }
         }
 
@@ -694,7 +661,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = if (!showDetails && !showPlayer && subOverlay == SubOverlay.None) 88.dp else 18.dp)
+                .padding(bottom = if (!showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None) 88.dp else 18.dp)
         ) { data ->
             LiquidGlassPanel(
                 elevated = true,

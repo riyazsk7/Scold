@@ -11,6 +11,7 @@ A simple, modern Netflix-inspired Android streaming app compatible with **CloudS
 - **Discover Hub with TMDB (Discover-only)** — Integrated single-header layout with **TMDB**, **Movies**, **Series**, **Anime**, and **Live TV** tabs. Bring your own free TMDB v3 API key (stored locally on device) to browse Trending, Popular Movies/TV, Top Rated, Anime, Coming Soon, and genre filters, preview details in a modal sheet, and jump straight into **Search in My Sources**. Extension-backed tabs continue working without a TMDB key.
 - **Clean, Premium Search** — Source-scoped search with source count badge, focus-reactive floating search capsule with inline submit, provider filter chips, recent searches with individual remove buttons, a **From Your Catalog** preview strip, matching grid/list shimmer loaders, and toggleable **Poster Grid** / **Clean List** result views.
 - **Instant Editorial Detail Page** — Full-bleed blurred ambient backdrop, zero blocking loading screen (opens immediately from preview artwork/metadata), stale-request cancellation, scroll-aware glass top bar, asymmetrical split-poster hero, official logo support, glass quick-stats strip, segmented tabs (`Overview` / `Episodes` / `Related`), season pills, cast cards, and a filterable stream selector sheet.
+- **Full-Screen Cinematic Direct Play Loader & Live Source Picker** — Replaces the small loading popup with a full-screen launch screen featuring a blurred full-bleed background poster, rounded portrait poster hero, resume timestamp badge, live **Source / Quality / Size** telemetry (parsed from stream labels + async HTTP `HEAD` `Content-Length` probing), real-time discovered link streaming, and an expandable **Select Source** drawer that pauses auto-launch so you can pick any server, quality, format, or size.
 - **Fast Direct Play & Sticky Source Locking** — Opens movies, series, and Continue Watching items directly with fast stream selection, persistent per-title source locks across app restarts and episodes, and a glass source-unavailable prompt when a locked source disappears.
 - **All CloudStream Repositories** — Supports `repo.json`, direct `plugins.json` lists, GitHub repo/blob/raw links, shortcodes (`official`, `mega`, `phisher`, `csx`, `cnc`, `dogior`, `luna`), and `cloudstreamrepo://` / `scoldrepo://` deep links. Includes a progressive **All Repos** directory browser (`repos-db.json`), automatic `cdn.jsdelivr.net` mirror fallback, and DoH with automatic system DNS fallback.
 - **Email Login, Security & Backup** — Sign in / create accounts by email to sync Watch History, My List, Recent Searches, and Settings. Supports optional user-configured Firebase Auth + Firestore REST sync or instant local email profiles protected with **PBKDF2-HMAC-SHA256** (100,000 iterations, constant-time comparison, automatic migration from legacy SHA-256) plus JSON Backup Export/Import.
@@ -23,9 +24,9 @@ A simple, modern Netflix-inspired Android streaming app compatible with **CloudS
 
 Download **`Scold.apk`** (Android 7.0+ / API 24+, ~20 MB):
 
-- **[Direct Download — Scold.apk (v2.3.0, build 12)](https://github.com/riyazsk7/Scold/raw/main/releases/Scold.apk)**
-- **SHA-256 (Release):** `fe8c7b1176b23062eec7c7dd94cfd7dcd979cc41be7a82c8d7ac72c2ae67be07`
-- **SHA-256 (Debug):** `716f8ffe781249542fdaa7d5be571b6871ed480f3753ddc2ed45fc5528ef4a5b`
+- **[Direct Download — Scold.apk (v2.4.0, build 13)](https://github.com/riyazsk7/Scold/raw/main/releases/Scold.apk)**
+- **SHA-256 (Release):** `a100bdfd708d4e955223568385d22d65c19c4ed31c1d1df54045da98045a78d4`
+- **SHA-256 (Debug):** `6552192444368d63dfe13c8bff66d1d85923c9602abd25f8e034fe9775b78886`
 
 ## Building from Source
 
