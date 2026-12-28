@@ -125,6 +125,12 @@ class ScoldStore(context: Context) {
     fun saveCachedHomeSections(sections: List<com.scold.app.data.model.HomeSection>) =
         writeJsonFile(file("home_sections_cache.json"), sections.take(24))
 
+    fun loadMediaSources(): Map<String, String> =
+        readJsonFile(file("media_sources.json"), emptyMap())
+
+    fun saveMediaSources(sources: Map<String, String>) =
+        writeJsonFile(file("media_sources.json"), sources)
+
     fun exportBackupJson(payload: SyncPayload): String =
         com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(payload)
 

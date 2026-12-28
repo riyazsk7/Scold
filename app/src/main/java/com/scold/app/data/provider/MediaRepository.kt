@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -188,7 +189,9 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
 
     suspend fun loadLinks(
         data: String,
-        providerName: String
+        providerName: String,
+        fastMode: Boolean = false,
+        preferredSourceKey: String? = null
     ): Result<Pair<List<StreamSource>, List<SubtitleItem>>> = withContext(Dispatchers.IO) {
         runCatching {
             val api = pluginEngine.findProvider(providerName)
@@ -196,39 +199,118 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
 
             val streams = mutableListOf<StreamSource>()
             val subtitles = mutableListOf<SubtitleItem>()
+            val normalizedPref = preferredSourceKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
-            withTimeoutOrNull(30_000L) {
-                api.loadLinks(
-                    data = data,
-                    isCasting = false,
-                    subtitleCallback = { sub ->
-                        synchronized(subtitles) {
-                            if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
-                                subtitles.add(
-                                    SubtitleItem(
-                                        lang = sub.lang.ifBlank { "Subtitle" },
-                                        url = sub.url.trim(),
-                                        headers = sanitizeHeaders(sub.headers.orEmpty())
+            if (!fastMode) {
+                withTimeoutOrNull(25_000L) {
+                    api.loadLinks(
+                        data = data,
+                        isCasting = false,
+                        subtitleCallback = { sub ->
+                            synchronized(subtitles) {
+                                if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
+                                    subtitles.add(
+                                        SubtitleItem(
+                                            lang = sub.lang.ifBlank { "Subtitle" },
+                                            url = sub.url.trim(),
+                                            headers = sanitizeHeaders(sub.headers.orEmpty())
+                                        )
                                     )
-                                )
+                                }
+                            }
+                        },
+                        callback = { link ->
+                            synchronized(streams) {
+                                val cleanUrl = link.url.trim()
+                                if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                                    streams.add(link.toStreamSource())
+                                }
                             }
                         }
-                    },
-                    callback = { link ->
-                        synchronized(streams) {
-                            val cleanUrl = link.url.trim()
-                            if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
-                                streams.add(link.toStreamSource())
+                    )
+                }
+            } else {
+                val firstFoundSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val preferredFoundSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+                kotlinx.coroutines.coroutineScope {
+                    val job = this.launch(Dispatchers.IO) {
+                        runCatching {
+                            api.loadLinks(
+                                data = data,
+                                isCasting = false,
+                                subtitleCallback = { sub ->
+                                    synchronized(subtitles) {
+                                        if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
+                                            subtitles.add(
+                                                SubtitleItem(
+                                                    lang = sub.lang.ifBlank { "Subtitle" },
+                                                    url = sub.url.trim(),
+                                                    headers = sanitizeHeaders(sub.headers.orEmpty())
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                callback = { link ->
+                                    val cleanUrl = link.url.trim()
+                                    if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                                        val mapped = link.toStreamSource()
+                                        synchronized(streams) {
+                                            streams.add(mapped)
+                                        }
+                                        if (!firstFoundSignal.isCompleted) {
+                                            firstFoundSignal.complete(Unit)
+                                        }
+                                        if (normalizedPref != null && !preferredFoundSignal.isCompleted) {
+                                            val sLow = mapped.source.lowercase()
+                                            val nLow = mapped.name.lowercase()
+                                            if (sLow == normalizedPref || nLow == normalizedPref ||
+                                                sLow.contains(normalizedPref) || nLow.contains(normalizedPref)
+                                            ) {
+                                                preferredFoundSignal.complete(Unit)
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    job.invokeOnCompletion {
+                        if (!firstFoundSignal.isCompleted) firstFoundSignal.complete(Unit)
+                        if (!preferredFoundSignal.isCompleted) preferredFoundSignal.complete(Unit)
+                    }
+
+                    // Wait up to 14s for at least one stream (returns immediately if job completes)
+                    withTimeoutOrNull(14_000L) {
+                        firstFoundSignal.await()
+                    }
+                    val hasAny = synchronized(streams) { streams.isNotEmpty() }
+                    if (hasAny && !job.isCompleted) {
+                        if (normalizedPref != null) {
+                            // Wait briefly for the pinned/sticky source before declaring it unavailable
+                            withTimeoutOrNull(3_500L) {
+                                preferredFoundSignal.await()
+                            }
+                        } else {
+                            // Gather other fast servers for 1.6s so best quality wins instantly
+                            withTimeoutOrNull(1_600L) {
+                                job.join()
                             }
                         }
                     }
-                )
+                    if (!job.isCompleted) {
+                        job.cancel()
+                    }
+                }
             }
 
-            val dedupedStreams = streams
-                .distinctBy { it.url }
-                .sortedByDescending { it.quality }
-            val dedupedSubs = subtitles.distinctBy { it.url }
+            val dedupedStreams = synchronized(streams) {
+                streams.distinctBy { it.url }.sortedByDescending { it.quality }
+            }
+            val dedupedSubs = synchronized(subtitles) {
+                subtitles.distinctBy { it.url }
+            }
 
             dedupedStreams to dedupedSubs
         }

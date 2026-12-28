@@ -187,7 +187,8 @@ data class ContinueWatchingItem(
     val episode: Int? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val lastSourceKey: String? = null
 ) {
     val progress: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -316,6 +317,14 @@ data class ScoldSettings(
     val defaultAspectMode: String = "Fit", // Fit, Zoom, Fill
     val doubleTapToSeek: Boolean = true,
     val fullscreenOrientation: String = "Auto Sensor", // Auto Sensor, Landscape, Reverse
+    val directPlayMovies: Boolean = true,
+    val directPlaySeries: Boolean = true,
+    val directPlayContinueWatching: Boolean = true,
+    val rememberSelectedSource: Boolean = true,
+    val stickySourceAcrossEpisodes: Boolean = true,
+    val sourceUnavailableBehavior: String = "Popup", // Popup, Auto-Switch
+    val fastStreamSelection: Boolean = true,
+    val preferredSourceKey: String = "",
     // 3. Streaming & Network
     val wifiQuality: String = "Auto", // Auto, 4K, 1080p, 720p, 480p
     val mobileDataQuality: String = "720p", // Auto, 1080p, 720p, 480p
@@ -361,7 +370,7 @@ data class ScoldSettings(
     // 9. Performance
     val highRefreshRate120Hz: Boolean = true,
     val backgroundActivityEnabled: Boolean = true,
-    val performanceMode: String = "Balanced", // Battery, Balanced, High 120fps
+    val performanceMode: String = "Balanced", // Battery, Balanced, Performance
     // 10. Repositories & Sync
     val repoDirectoryUrl: String = DEFAULT_REPO_DIRECTORY_URL,
     val autoLoadPluginsOnStart: Boolean = true,
@@ -398,5 +407,6 @@ data class PlayerLaunchRequest(
     val preloadedSubtitles: List<SubtitleItem> = emptyList(),
     val nextEpisode: EpisodeItem? = null,
     val allEpisodes: List<EpisodeItem> = emptyList(),
-    val isOfflineLocal: Boolean = false
+    val isOfflineLocal: Boolean = false,
+    val selectedSourceKey: String? = null
 )

@@ -230,9 +230,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                         currentTab = ScoldTab.Repos
                     },
                     onRemoveContinueWatching = viewModel::removeContinueWatching,
-                    onResumeContinueWatching = { url, provider ->
-                        viewModel.openDetailsByRef(url, provider)
-                    }
+                    onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -247,7 +245,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 ScoldTab.Library -> MyListScreen(
                     state = state,
                     onItemClick = viewModel::openDetails,
-                    onResume = { url, provider -> viewModel.openDetailsByRef(url, provider) },
+                    onResume = viewModel::resumeContinueWatchingDirect,
                     onRemoveHistory = viewModel::removeContinueWatching,
                     onPauseDownload = viewModel::pauseDownload,
                     onResumeDownload = viewModel::resumeDownload,
@@ -279,6 +277,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = viewModel::importBackupJson,
                     onShowMessage = viewModel::showMessage,
+                    onResetPreferredSource = viewModel::resetPreferredSource,
                     onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
                     onClearAllDownloads = viewModel::clearAllDownloads,
                     onClearSearchHistory = viewModel::clearRecentSearches,
@@ -332,7 +331,149 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 onSaveProgress = viewModel::savePlaybackProgress,
                 onPlayNextEpisode = viewModel::playNextEpisode,
                 onSelectEpisode = viewModel::playEpisodeFromPlayer,
+                onSourceSelected = viewModel::onPlayerSourceSelected,
                 onClose = viewModel::closePlayer
+            )
+        }
+
+        // Direct Play fast-loading frosted glass overlay
+        val directStatus = state.directPlayStatus
+        if (directStatus != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x88040508))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {},
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    color = Color(0xF00E121B),
+                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
+                    shadowElevation = 18.dp,
+                    modifier = Modifier.padding(horizontal = 28.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = ScoldColors.CrimsonBright,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = directStatus,
+                            color = Color.White,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 2
+                        )
+                        Text(
+                            text = "Cancel",
+                            color = ScoldColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { viewModel.cancelDirectPlay() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Glass Popup when chosen / sticky source is unavailable
+        state.sourceUnavailablePrompt?.let { prompt ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = viewModel::dismissSourceUnavailable,
+                containerColor = Color(0xF4111520),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(ScoldColors.Warning.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("!", color = ScoldColors.Warning, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                        }
+                        Text(
+                            text = "Source not available",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    }
+                },
+                text = {
+                    androidx.compose.foundation.layout.Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = prompt.message,
+                            color = ScoldColors.TextSecondary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp
+                        )
+                        if (prompt.availableStreams.isNotEmpty()) {
+                            Text(
+                                text = "${prompt.availableStreams.size} other source${if (prompt.availableStreams.size == 1) "" else "s"} available.",
+                                color = ScoldColors.CrimsonBright,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (prompt.availableStreams.isNotEmpty()) {
+                        androidx.compose.material3.Button(
+                            onClick = viewModel::acceptBestAvailableFromPrompt,
+                            shape = CircleShape,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF07080B)
+                            )
+                        ) {
+                            Text("Play Best", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    } else {
+                        androidx.compose.material3.Button(
+                            onClick = viewModel::dismissSourceUnavailable,
+                            shape = CircleShape,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF07080B)
+                            )
+                        ) {
+                            Text("OK", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (prompt.availableStreams.isNotEmpty() && !prompt.isEpisodeChange) {
+                            androidx.compose.material3.TextButton(onClick = viewModel::openSourcePickerFromPrompt) {
+                                Text("Switch Source", color = ScoldColors.CrimsonBright, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                        }
+                        androidx.compose.material3.TextButton(onClick = viewModel::dismissSourceUnavailable) {
+                            Text("Cancel", color = ScoldColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
             )
         }
 

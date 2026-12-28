@@ -67,7 +67,7 @@ import com.scold.app.ui.theme.ScoldColors
 fun MyListScreen(
     state: ScoldUiState,
     onItemClick: (MediaItem) -> Unit,
-    onResume: (String, String) -> Unit,
+    onResume: (com.scold.app.data.model.ContinueWatchingItem) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onPauseDownload: (String) -> Unit,
     onResumeDownload: (String) -> Unit,
@@ -171,7 +171,7 @@ fun MyListScreen(
                         items(state.continueWatching, key = { it.id }, contentType = { "cw_grid" }) { cw ->
                             ContinueWatchingCard(
                                 item = cw,
-                                onResumeClick = { onResume(cw.url, cw.providerName) },
+                                onResumeClick = { onResume(cw) },
                                 onRemoveClick = { onRemoveHistory(cw.id) },
                                 modifier = Modifier.fillMaxWidth()
                             )

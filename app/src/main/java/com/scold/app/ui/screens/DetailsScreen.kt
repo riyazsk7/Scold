@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,7 +98,7 @@ fun DetailsOverlay(
     state: ScoldUiState,
     onDismiss: () -> Unit,
     onToggleMyList: (MediaItem) -> Unit,
-    onPlayClicked: (MediaDetails, String, EpisodeItem?, Boolean) -> Unit,
+    onPlayClicked: (MediaDetails, String, EpisodeItem?, Boolean, Boolean) -> Unit,
     onStreamSelected: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onStreamDownload: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onDismissStreamPicker: () -> Unit,
@@ -498,7 +499,7 @@ fun DetailsOverlay(
                                 Button(
                                     onClick = {
                                         if (!primaryData.isNullOrBlank()) {
-                                            onPlayClicked(details, primaryData, primaryEp, false)
+                                            onPlayClicked(details, primaryData, primaryEp, false, false)
                                         }
                                     },
                                     enabled = !isStillLoading && !primaryData.isNullOrBlank(),
@@ -542,6 +543,20 @@ fun DetailsOverlay(
                                 }
 
                                 GlassCircleButton(
+                                    icon = androidx.compose.material.icons.Icons.Rounded.Tune,
+                                    contentDescription = "Choose Source",
+                                    onClick = {
+                                        if (!primaryData.isNullOrBlank()) {
+                                            onPlayClicked(details, primaryData, primaryEp, false, true)
+                                        }
+                                    },
+                                    size = 50.dp,
+                                    iconSize = 20.dp,
+                                    tint = if (!primaryData.isNullOrBlank()) Color.White else ScoldColors.TextMuted,
+                                    containerColor = ScoldColors.SurfaceElevated
+                                )
+
+                                GlassCircleButton(
                                     icon = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                     contentDescription = if (inMyList) "Saved" else "Add to List",
                                     onClick = { onToggleMyList(mediaItem) },
@@ -556,7 +571,7 @@ fun DetailsOverlay(
                                     contentDescription = "Download",
                                     onClick = {
                                         if (!primaryData.isNullOrBlank()) {
-                                            onPlayClicked(details, primaryData, primaryEp, true)
+                                            onPlayClicked(details, primaryData, primaryEp, true, false)
                                         }
                                     },
                                     size = 50.dp,
@@ -857,8 +872,8 @@ fun DetailsOverlay(
                                     episode = ep,
                                     fallbackPoster = details.backgroundUrl ?: details.posterUrl,
                                     progress = epProgress,
-                                    onPlay = { onPlayClicked(details, ep.data, ep, false) },
-                                    onDownload = { onPlayClicked(details, ep.data, ep, true) }
+                                    onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
+                                    onDownload = { onPlayClicked(details, ep.data, ep, true, false) }
                                 )
                             }
                         }

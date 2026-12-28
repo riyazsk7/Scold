@@ -106,7 +106,7 @@ fun HomeScreen(
     onAddRepoShortcut: (String, Boolean) -> Unit,
     onAddOfficialRepo: () -> Unit,
     onRemoveContinueWatching: (String) -> Unit,
-    onResumeContinueWatching: (String, String) -> Unit
+    onResumeContinueWatching: (com.scold.app.data.model.ContinueWatchingItem) -> Unit
 ) {
     val visibleCats = remember(state.settings.visibleCategories) {
         val base = state.settings.visibleCategories.filter { it in listOf("Movies", "Series", "Anime", "Live") }
@@ -321,7 +321,7 @@ fun HomeScreen(
                             ) { item ->
                                 ContinueWatchingCard(
                                     item = item,
-                                    onResumeClick = { onResumeContinueWatching(item.url, item.providerName) },
+                                    onResumeClick = { onResumeContinueWatching(item) },
                                     onRemoveClick = { onRemoveContinueWatching(item.id) }
                                 )
                             }

@@ -34,6 +34,29 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class SourceUnavailablePrompt(
+    val title: String,
+    val missingSource: String,
+    val message: String,
+    val isEpisodeChange: Boolean = false,
+    val availableStreams: List<StreamSource> = emptyList(),
+    val availableSubtitles: List<SubtitleItem> = emptyList(),
+    val details: MediaDetails? = null,
+    val episode: EpisodeItem? = null,
+    val playerRequest: PlayerLaunchRequest? = null,
+    val resumePositionMs: Long = 0L,
+    val mediaId: String = "",
+    val mediaUrl: String = "",
+    val providerName: String = "",
+    val posterUrl: String? = null,
+    val backgroundUrl: String? = null,
+    val type: String = "Movie",
+    val episodeData: String = "",
+    val season: Int? = null,
+    val episodeNum: Int? = null,
+    val subtitleLabel: String = ""
+)
+
 data class ScoldUiState(
     val repos: List<RepoEntry> = emptyList(),
     val remotePlugins: List<RemotePlugin> = emptyList(),
@@ -58,6 +81,7 @@ data class ScoldUiState(
     val recentSearches: List<String> = emptyList(),
     val myList: List<MediaItem> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val mediaSources: Map<String, String> = emptyMap(),
     val downloads: List<DownloadItem> = emptyList(),
     val downloadStorageBytes: Long = 0L,
     val cacheSizeBytes: Long = 0L,
@@ -79,6 +103,8 @@ data class ScoldUiState(
     val pendingEpisodeItem: EpisodeItem? = null,
     val foundStreams: List<StreamSource> = emptyList(),
     val foundSubtitles: List<SubtitleItem> = emptyList(),
+    val directPlayStatus: String? = null,
+    val sourceUnavailablePrompt: SourceUnavailablePrompt? = null,
     val playerRequest: PlayerLaunchRequest? = null,
     val settings: ScoldSettings = ScoldSettings(),
     val statusMessage: String? = null
@@ -98,6 +124,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var autoSyncJob: Job? = null
+    private var directPlayJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -868,6 +895,119 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelDirectPlay() {
+        directPlayJob?.cancel()
+        directPlayJob = null
+        _uiState.update { it.copy(directPlayStatus = null) }
+    }
+
+    private fun canonicalSourceKey(stream: StreamSource): String {
+        val raw = stream.source.trim().ifBlank { stream.name.trim() }
+        return raw
+            .replace(Regex("\\b(2160p|1440p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd|hdr|web-?dl|bluray|hevc|x264|x265)\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[\\[\\]()]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .ifBlank { stream.source.ifBlank { stream.name } }
+    }
+
+    private fun normalizeToken(raw: String): String =
+        raw.lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+    private fun findMatchingStream(sortedStreams: List<StreamSource>, savedKey: String): StreamSource? {
+        val target = savedKey.trim()
+        if (target.isEmpty() || sortedStreams.isEmpty()) return null
+        val targetLower = target.lowercase()
+        val targetNorm = normalizeToken(target)
+
+        // 1) Exact match on source or name (respecting quality sort order)
+        sortedStreams.firstOrNull {
+            it.source.equals(target, ignoreCase = true) || it.name.equals(target, ignoreCase = true)
+        }?.let { return it }
+
+        // 2) Exact canonical server key match (ignores resolution suffixes across episodes)
+        sortedStreams.firstOrNull {
+            canonicalSourceKey(it).equals(target, ignoreCase = true)
+        }?.let { return it }
+
+        // 3) Substring/normalized token match
+        if (targetNorm.length >= 3) {
+            sortedStreams.firstOrNull {
+                val sLow = it.source.lowercase()
+                val nLow = it.name.lowercase()
+                val sNorm = normalizeToken(canonicalSourceKey(it))
+                sLow.contains(targetLower) || nLow.contains(targetLower) ||
+                    (sNorm.length >= 3 && (sNorm.contains(targetNorm) || targetNorm.contains(sNorm)))
+            }?.let { return it }
+        }
+        return null
+    }
+
+    private fun resolveStickySourceKey(
+        mediaId: String,
+        explicitKey: String? = null,
+        cwItem: ContinueWatchingItem? = null,
+        isEpisodeChange: Boolean = false
+    ): String? {
+        val st = _uiState.value
+        val s = st.settings
+        if (isEpisodeChange && !s.stickySourceAcrossEpisodes) {
+            return if (s.rememberSelectedSource) s.preferredSourceKey.trim().ifBlank { null } else null
+        }
+        if (isEpisodeChange && !explicitKey.isNullOrBlank()) return explicitKey.trim()
+        if (!s.rememberSelectedSource) {
+            return if (isEpisodeChange) explicitKey?.trim()?.ifBlank { null } else null
+        }
+        return st.mediaSources[mediaId]?.takeIf { it.isNotBlank() }
+            ?: cwItem?.lastSourceKey?.takeIf { it.isNotBlank() }
+            ?: explicitKey?.takeIf { it.isNotBlank() }
+            ?: s.preferredSourceKey.trim().takeIf { it.isNotBlank() }
+    }
+
+    fun rememberSourceChoice(mediaId: String, stream: StreamSource) {
+        val key = canonicalSourceKey(stream)
+        if (key.isBlank()) return
+        val updatedMap = _uiState.value.mediaSources + (mediaId to key)
+        val saveGlobal = _uiState.value.settings.rememberSelectedSource
+        val updatedSettings = if (saveGlobal) {
+            _uiState.value.settings.copy(preferredSourceKey = key)
+        } else _uiState.value.settings
+
+        _uiState.update { st ->
+            st.copy(
+                mediaSources = updatedMap,
+                settings = updatedSettings,
+                playerRequest = st.playerRequest?.let { req ->
+                    if (req.mediaId == mediaId) req.copy(selectedSourceKey = key) else req
+                }
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveMediaSources(updatedMap)
+            if (saveGlobal) store.saveSettings(updatedSettings)
+        }
+    }
+
+    fun onPlayerSourceSelected(request: PlayerLaunchRequest, stream: StreamSource) {
+        rememberSourceChoice(request.mediaId, stream)
+        showStatus("Locked source: ${canonicalSourceKey(stream)}")
+    }
+
+    fun resetPreferredSource() {
+        val updatedSettings = _uiState.value.settings.copy(preferredSourceKey = "")
+        _uiState.update {
+            it.copy(
+                settings = updatedSettings,
+                mediaSources = emptyMap(),
+                statusMessage = "Preferred source reset to Auto (Best)"
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveSettings(updatedSettings)
+            store.saveMediaSources(emptyMap())
+        }
+    }
+
     private fun sortByPreferredQuality(streams: List<StreamSource>): List<StreamSource> {
         val st = _uiState.value.settings
         val onWifi = app.isOnWifi()
@@ -884,11 +1024,20 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             "1080p" -> 1080
             "720p" -> 720
             "480p" -> 480
-            else -> return streams.sortedByDescending { it.quality }
+            else -> {
+                // Fast best: prefer highest quality, then HLS/direct for fastest startup
+                return streams.sortedWith(
+                    compareByDescending<StreamSource> { it.quality }
+                        .thenByDescending { it.isM3u8 }
+                        .thenBy { it.isDash }
+                )
+            }
         }
         return streams.sortedWith(
             compareBy<StreamSource> { kotlin.math.abs((if (it.quality > 0) it.quality else targetQ) - targetQ) }
                 .thenByDescending { it.quality }
+                .thenByDescending { it.isM3u8 }
+                .thenBy { it.isDash }
         )
     }
 
@@ -896,8 +1045,20 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         details: MediaDetails,
         data: String,
         episode: EpisodeItem? = null,
-        downloadMode: Boolean = false
+        downloadMode: Boolean = false,
+        forcePicker: Boolean = false
     ) {
+        val isSeries = episode != null || details.episodes.isNotEmpty()
+        val shouldDirectPlay = !downloadMode && !forcePicker && (
+            (!isSeries && _uiState.value.settings.directPlayMovies) ||
+                (isSeries && _uiState.value.settings.directPlaySeries)
+            )
+
+        if (shouldDirectPlay) {
+            directPlayMedia(details, data, episode)
+            return
+        }
+
         viewModelScope.launch {
             val label = if (episode != null) {
                 "S${episode.season} E${episode.episode} • ${episode.name}"
@@ -916,7 +1077,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     foundSubtitles = emptyList()
                 )
             }
-            val res = mediaRepo.loadLinks(data, details.providerName)
+            val res = mediaRepo.loadLinks(data, details.providerName, fastMode = false)
             res.onSuccess { (streams, subtitles) ->
                 val sorted = sortByPreferredQuality(streams)
                 _uiState.update {
@@ -938,8 +1099,388 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun directPlayMedia(
+        details: MediaDetails,
+        data: String,
+        episode: EpisodeItem? = null
+    ) {
+        directPlayJob?.cancel()
+        val mediaId = "${details.providerName}::${details.url}"
+        val resumeItem = if (_uiState.value.settings.resumePlayback) {
+            _uiState.value.continueWatching.firstOrNull {
+                it.id == mediaId && (episode == null || it.episodeData == episode.data)
+            }
+        } else null
+        val stickyKey = resolveStickySourceKey(
+            mediaId = mediaId,
+            cwItem = resumeItem,
+            isEpisodeChange = episode != null && _uiState.value.mediaSources.containsKey(mediaId)
+        )
+        val label = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else details.title
+
+        directPlayJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    directPlayStatus = if (stickyKey != null) {
+                        "Opening $label ($stickyKey)…"
+                    } else {
+                        "Finding best source for $label…"
+                    }
+                )
+            }
+            val res = mediaRepo.loadLinks(
+                data = data,
+                providerName = details.providerName,
+                fastMode = _uiState.value.settings.fastStreamSelection,
+                preferredSourceKey = stickyKey
+            )
+            _uiState.update { it.copy(directPlayStatus = null) }
+
+            res.onSuccess { (streams, subs) ->
+                val sorted = sortByPreferredQuality(streams)
+                if (sorted.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                title = details.title,
+                                missingSource = stickyKey ?: "Any playable source",
+                                message = "No playable streams were found for $label from ${details.providerName}.",
+                                availableStreams = emptyList(),
+                                details = details,
+                                episode = episode,
+                                mediaId = mediaId,
+                                mediaUrl = details.url,
+                                providerName = details.providerName,
+                                posterUrl = details.posterUrl,
+                                backgroundUrl = details.backgroundUrl,
+                                type = details.type,
+                                episodeData = data,
+                                season = episode?.season,
+                                episodeNum = episode?.episode,
+                                subtitleLabel = if (episode != null) label else ""
+                            )
+                        )
+                    }
+                    return@onSuccess
+                }
+
+                if (stickyKey != null) {
+                    val match = findMatchingStream(sorted, stickyKey)
+                    if (match != null) {
+                        launchPlayerWithStream(
+                            details = details,
+                            selectedStream = match,
+                            allStreams = sorted,
+                            subtitles = subs,
+                            episode = episode,
+                            resumePositionMs = resumeItem?.positionMs ?: 0L,
+                            lockedSourceKey = canonicalSourceKey(match)
+                        )
+                    } else if (_uiState.value.settings.sourceUnavailableBehavior == "Popup") {
+                        _uiState.update {
+                            it.copy(
+                                foundStreams = sorted,
+                                foundSubtitles = subs,
+                                sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                    title = details.title,
+                                    missingSource = stickyKey,
+                                    message = "\"$stickyKey\" is not available for $label right now. Would you like to switch source or play the best available?",
+                                    availableStreams = sorted,
+                                    availableSubtitles = subs,
+                                    details = details,
+                                    episode = episode,
+                                    resumePositionMs = resumeItem?.positionMs ?: 0L,
+                                    mediaId = mediaId,
+                                    mediaUrl = details.url,
+                                    providerName = details.providerName,
+                                    posterUrl = details.posterUrl,
+                                    backgroundUrl = details.backgroundUrl,
+                                    type = details.type,
+                                    episodeData = data,
+                                    season = episode?.season,
+                                    episodeNum = episode?.episode,
+                                    subtitleLabel = if (episode != null) label else ""
+                                )
+                            )
+                        }
+                    } else {
+                        val best = sorted.first()
+                        showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(best)}")
+                        launchPlayerWithStream(
+                            details = details,
+                            selectedStream = best,
+                            allStreams = sorted,
+                            subtitles = subs,
+                            episode = episode,
+                            resumePositionMs = resumeItem?.positionMs ?: 0L,
+                            lockedSourceKey = canonicalSourceKey(best)
+                        )
+                    }
+                } else {
+                    val best = sorted.first()
+                    launchPlayerWithStream(
+                        details = details,
+                        selectedStream = best,
+                        allStreams = sorted,
+                        subtitles = subs,
+                        episode = episode,
+                        resumePositionMs = resumeItem?.positionMs ?: 0L,
+                        lockedSourceKey = if (_uiState.value.settings.rememberSelectedSource) canonicalSourceKey(best) else null
+                    )
+                }
+            }.onFailure { err ->
+                showStatus("Failed to load streams: ${err.message}")
+            }
+        }
+    }
+
+    fun resumeContinueWatchingDirect(cw: ContinueWatchingItem) {
+        if (!_uiState.value.settings.directPlayContinueWatching) {
+            openDetailsByRef(cw.url, cw.providerName)
+            return
+        }
+        directPlayJob?.cancel()
+        val stickyKey = resolveStickySourceKey(
+            mediaId = cw.id,
+            cwItem = cw,
+            isEpisodeChange = false
+        )
+
+        directPlayJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    directPlayStatus = if (stickyKey != null) {
+                        "Resuming ${cw.title} ($stickyKey)…"
+                    } else {
+                        "Resuming ${cw.title}…"
+                    }
+                )
+            }
+
+            var targetData = cw.episodeData?.takeIf { it.isNotBlank() }
+            var loadedDetails: MediaDetails? = null
+            if (targetData == null) {
+                val detRes = mediaRepo.loadDetails(cw.url, cw.providerName)
+                loadedDetails = detRes.getOrNull()
+                targetData = loadedDetails?.movieDataUrl
+                    ?: loadedDetails?.episodes?.firstOrNull {
+                        it.season == cw.season && it.episode == cw.episode
+                    }?.data
+                    ?: loadedDetails?.episodes?.firstOrNull()?.data
+            }
+
+            if (targetData.isNullOrBlank()) {
+                _uiState.update { it.copy(directPlayStatus = null) }
+                openDetailsByRef(cw.url, cw.providerName)
+                return@launch
+            }
+
+            val res = mediaRepo.loadLinks(
+                data = targetData,
+                providerName = cw.providerName,
+                fastMode = _uiState.value.settings.fastStreamSelection,
+                preferredSourceKey = stickyKey
+            )
+            _uiState.update { it.copy(directPlayStatus = null) }
+
+            res.onSuccess { (streams, subs) ->
+                val sorted = sortByPreferredQuality(streams)
+                if (sorted.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                title = cw.title,
+                                missingSource = stickyKey ?: "Any playable source",
+                                message = "No playable streams were found to resume ${cw.title}.",
+                                availableStreams = emptyList(),
+                                details = loadedDetails,
+                                resumePositionMs = cw.positionMs,
+                                mediaId = cw.id,
+                                mediaUrl = cw.url,
+                                providerName = cw.providerName,
+                                posterUrl = cw.posterUrl,
+                                backgroundUrl = cw.backgroundUrl,
+                                type = cw.type,
+                                episodeData = targetData,
+                                season = cw.season,
+                                episodeNum = cw.episode,
+                                subtitleLabel = cw.episodeLabel.orEmpty()
+                            )
+                        )
+                    }
+                    return@onSuccess
+                }
+
+                val match = if (stickyKey != null) findMatchingStream(sorted, stickyKey) else null
+                if (stickyKey != null && match == null && _uiState.value.settings.sourceUnavailableBehavior == "Popup") {
+                    _uiState.update {
+                        it.copy(
+                            foundStreams = sorted,
+                            foundSubtitles = subs,
+                            sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                title = cw.title,
+                                missingSource = stickyKey,
+                                message = "\"$stickyKey\" is not available for ${cw.title} right now. Switch source or play the best available?",
+                                availableStreams = sorted,
+                                availableSubtitles = subs,
+                                details = loadedDetails,
+                                resumePositionMs = cw.positionMs,
+                                mediaId = cw.id,
+                                mediaUrl = cw.url,
+                                providerName = cw.providerName,
+                                posterUrl = cw.posterUrl,
+                                backgroundUrl = cw.backgroundUrl,
+                                type = cw.type,
+                                episodeData = targetData,
+                                season = cw.season,
+                                episodeNum = cw.episode,
+                                subtitleLabel = cw.episodeLabel.orEmpty()
+                            )
+                        )
+                    }
+                    return@onSuccess
+                }
+
+                val chosen = match ?: sorted.first()
+                if (stickyKey != null && match == null) {
+                    showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(chosen)}")
+                }
+                val reordered = listOf(chosen) + sorted.filterNot { it.url == chosen.url }
+                val epList = loadedDetails?.episodes.orEmpty()
+                val epIdx = epList.indexOfFirst { it.data == targetData }
+                val nextEp = if (epIdx in 0 until epList.lastIndex) epList[epIdx + 1] else null
+
+                val launchReq = PlayerLaunchRequest(
+                    mediaId = cw.id,
+                    title = cw.title,
+                    subtitle = cw.episodeLabel.orEmpty(),
+                    mediaUrl = cw.url,
+                    providerName = cw.providerName,
+                    posterUrl = cw.posterUrl,
+                    backgroundUrl = cw.backgroundUrl,
+                    type = cw.type,
+                    episodeData = targetData,
+                    season = cw.season,
+                    episode = cw.episode,
+                    startPositionMs = cw.positionMs,
+                    preloadedStreams = reordered,
+                    preloadedSubtitles = subs,
+                    nextEpisode = nextEp,
+                    allEpisodes = epList,
+                    selectedSourceKey = canonicalSourceKey(chosen)
+                )
+                _uiState.update { it.copy(playerRequest = launchReq) }
+
+                // Enrich episode list in background for series so Up Next / Episodes button works seamlessly
+                if (epList.isEmpty() && !cw.type.contains("Movie", ignoreCase = true)) {
+                    viewModelScope.launch {
+                        mediaRepo.loadDetails(cw.url, cw.providerName).onSuccess { det ->
+                            if (det.episodes.isNotEmpty()) {
+                                val idx = det.episodes.indexOfFirst { it.data == targetData }
+                                val nx = if (idx in 0 until det.episodes.lastIndex) det.episodes[idx + 1] else null
+                                _uiState.update { st ->
+                                    val cur = st.playerRequest
+                                    if (cur != null && cur.mediaId == cw.id && cur.episodeData == targetData) {
+                                        st.copy(playerRequest = cur.copy(allEpisodes = det.episodes, nextEpisode = nx))
+                                    } else st
+                                }
+                            }
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Could not resume: ${err.message}")
+            }
+        }
+    }
+
     fun dismissStreamPicker() {
         _uiState.update { it.copy(streamPickerVisible = false) }
+    }
+
+    fun dismissSourceUnavailable() {
+        _uiState.update { it.copy(sourceUnavailablePrompt = null) }
+    }
+
+    fun acceptBestAvailableFromPrompt() {
+        val prompt = _uiState.value.sourceUnavailablePrompt ?: return
+        val best = prompt.availableStreams.firstOrNull() ?: run {
+            dismissSourceUnavailable()
+            return
+        }
+        val key = canonicalSourceKey(best)
+        _uiState.update { it.copy(sourceUnavailablePrompt = null) }
+
+        if (prompt.isEpisodeChange && prompt.playerRequest != null) {
+            val reordered = listOf(best) + prompt.availableStreams.filterNot { it.url == best.url }
+            _uiState.update {
+                it.copy(
+                    playerRequest = prompt.playerRequest.copy(
+                        preloadedStreams = reordered,
+                        preloadedSubtitles = prompt.availableSubtitles,
+                        selectedSourceKey = key
+                    )
+                )
+            }
+            rememberSourceChoice(prompt.playerRequest.mediaId, best)
+        } else if (prompt.details != null) {
+            rememberSourceChoice(prompt.mediaId.ifBlank { "${prompt.details.providerName}::${prompt.details.url}" }, best)
+            launchPlayerWithStream(
+                details = prompt.details,
+                selectedStream = best,
+                allStreams = prompt.availableStreams,
+                subtitles = prompt.availableSubtitles,
+                episode = prompt.episode,
+                resumePositionMs = prompt.resumePositionMs,
+                lockedSourceKey = key
+            )
+        } else {
+            val reordered = listOf(best) + prompt.availableStreams.filterNot { it.url == best.url }
+            rememberSourceChoice(prompt.mediaId, best)
+            _uiState.update {
+                it.copy(
+                    playerRequest = PlayerLaunchRequest(
+                        mediaId = prompt.mediaId,
+                        title = prompt.title,
+                        subtitle = prompt.subtitleLabel,
+                        mediaUrl = prompt.mediaUrl,
+                        providerName = prompt.providerName,
+                        posterUrl = prompt.posterUrl,
+                        backgroundUrl = prompt.backgroundUrl,
+                        type = prompt.type,
+                        episodeData = prompt.episodeData,
+                        season = prompt.season,
+                        episode = prompt.episodeNum,
+                        startPositionMs = prompt.resumePositionMs,
+                        preloadedStreams = reordered,
+                        preloadedSubtitles = prompt.availableSubtitles,
+                        selectedSourceKey = key
+                    )
+                )
+            }
+        }
+    }
+
+    fun openSourcePickerFromPrompt() {
+        val prompt = _uiState.value.sourceUnavailablePrompt ?: return
+        _uiState.update {
+            it.copy(
+                sourceUnavailablePrompt = null,
+                streamPickerVisible = prompt.details != null,
+                streamPickerDownloadMode = false,
+                isLoadingStreams = false,
+                pendingStreamTitle = prompt.subtitleLabel.ifBlank { prompt.title },
+                pendingEpisodeData = prompt.episodeData,
+                pendingEpisodeItem = prompt.episode,
+                foundStreams = prompt.availableStreams,
+                foundSubtitles = prompt.availableSubtitles,
+                streamError = if (prompt.availableStreams.isEmpty()) prompt.message else null
+            )
+        }
+        // If triggered from Continue Watching without Details open, fall back to opening Details + picker
+        if (prompt.details == null && prompt.mediaUrl.isNotBlank()) {
+            openDetailsByRef(prompt.mediaUrl, prompt.providerName)
+        }
     }
 
     fun startPlayback(
@@ -947,15 +1488,37 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         selectedStream: StreamSource,
         episode: EpisodeItem? = null
     ) {
-        val allStreams = listOf(selectedStream) +
-            _uiState.value.foundStreams.filterNot { it.url == selectedStream.url }
-        val subtitleLabel = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else ""
         val mediaId = "${details.providerName}::${details.url}"
+        rememberSourceChoice(mediaId, selectedStream)
         val resumeItem = if (_uiState.value.settings.resumePlayback) {
             _uiState.value.continueWatching.firstOrNull {
                 it.id == mediaId && (episode == null || it.episodeData == episode.data)
             }
         } else null
+        launchPlayerWithStream(
+            details = details,
+            selectedStream = selectedStream,
+            allStreams = _uiState.value.foundStreams,
+            subtitles = _uiState.value.foundSubtitles,
+            episode = episode,
+            resumePositionMs = resumeItem?.positionMs ?: 0L,
+            lockedSourceKey = canonicalSourceKey(selectedStream)
+        )
+    }
+
+    private fun launchPlayerWithStream(
+        details: MediaDetails,
+        selectedStream: StreamSource,
+        allStreams: List<StreamSource>,
+        subtitles: List<SubtitleItem>,
+        episode: EpisodeItem? = null,
+        resumePositionMs: Long = 0L,
+        lockedSourceKey: String? = null
+    ) {
+        val orderedStreams = listOf(selectedStream) +
+            allStreams.filterNot { it.url == selectedStream.url }
+        val subtitleLabel = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else ""
+        val mediaId = "${details.providerName}::${details.url}"
         val nextEp = if (episode != null) {
             val idx = details.episodes.indexOfFirst { it.data == episode.data }
             if (idx in 0 until details.episodes.lastIndex) details.episodes[idx + 1] else null
@@ -964,6 +1527,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 streamPickerVisible = false,
+                directPlayStatus = null,
                 playerRequest = PlayerLaunchRequest(
                     mediaId = mediaId,
                     title = details.title,
@@ -976,11 +1540,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     episodeData = episode?.data ?: details.movieDataUrl.orEmpty(),
                     season = episode?.season,
                     episode = episode?.episode,
-                    startPositionMs = resumeItem?.positionMs ?: 0L,
-                    preloadedStreams = allStreams,
-                    preloadedSubtitles = _uiState.value.foundSubtitles,
+                    startPositionMs = resumePositionMs,
+                    preloadedStreams = orderedStreams,
+                    preloadedSubtitles = subtitles,
                     nextEpisode = nextEp,
-                    allEpisodes = details.episodes
+                    allEpisodes = details.episodes,
+                    selectedSourceKey = lockedSourceKey ?: canonicalSourceKey(selectedStream)
                 )
             )
         }
@@ -992,31 +1557,83 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playEpisodeFromPlayer(currentRequest: PlayerLaunchRequest, target: EpisodeItem) {
-        viewModelScope.launch {
-            showStatus("Loading S${target.season} E${target.episode}…")
-            val res = mediaRepo.loadLinks(target.data, currentRequest.providerName)
+        directPlayJob?.cancel()
+        val stickyKey = resolveStickySourceKey(
+            mediaId = currentRequest.mediaId,
+            explicitKey = currentRequest.selectedSourceKey,
+            isEpisodeChange = true
+        )
+        directPlayJob = viewModelScope.launch {
+            showStatus(
+                if (stickyKey != null) "Loading S${target.season} E${target.episode} ($stickyKey)…"
+                else "Loading S${target.season} E${target.episode}…"
+            )
+            val res = mediaRepo.loadLinks(
+                data = target.data,
+                providerName = currentRequest.providerName,
+                fastMode = _uiState.value.settings.fastStreamSelection,
+                preferredSourceKey = stickyKey
+            )
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
-                if (sorted.isNotEmpty()) {
-                    val eps = currentRequest.allEpisodes
-                    val idx = eps.indexOfFirst { it.data == target.data }
-                    val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
+                val eps = currentRequest.allEpisodes
+                val idx = eps.indexOfFirst { it.data == target.data }
+                val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
+                val nextReqBase = currentRequest.copy(
+                    subtitle = "S${target.season} E${target.episode} • ${target.name}",
+                    episodeData = target.data,
+                    season = target.season,
+                    episode = target.episode,
+                    startPositionMs = 0L,
+                    nextEpisode = afterNext
+                )
+                if (sorted.isEmpty()) {
                     _uiState.update {
                         it.copy(
-                            playerRequest = currentRequest.copy(
-                                subtitle = "S${target.season} E${target.episode} • ${target.name}",
-                                episodeData = target.data,
-                                season = target.season,
-                                episode = target.episode,
-                                startPositionMs = 0L,
-                                preloadedStreams = sorted,
-                                preloadedSubtitles = subs,
-                                nextEpisode = afterNext
+                            sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                title = currentRequest.title,
+                                missingSource = stickyKey ?: "Any playable source",
+                                message = "No streams found for S${target.season} E${target.episode}.",
+                                isEpisodeChange = true,
+                                availableStreams = emptyList(),
+                                playerRequest = nextReqBase
                             )
                         )
                     }
-                } else {
-                    showStatus("No streams found for S${target.season} E${target.episode}")
+                    return@onSuccess
+                }
+
+                val match = if (stickyKey != null) findMatchingStream(sorted, stickyKey) else null
+                if (stickyKey != null && match == null && _uiState.value.settings.sourceUnavailableBehavior == "Popup") {
+                    _uiState.update {
+                        it.copy(
+                            sourceUnavailablePrompt = SourceUnavailablePrompt(
+                                title = "${currentRequest.title} • S${target.season} E${target.episode}",
+                                missingSource = stickyKey,
+                                message = "Your chosen source \"$stickyKey\" is not available for S${target.season} E${target.episode}. Switch source or play best available?",
+                                isEpisodeChange = true,
+                                availableStreams = sorted,
+                                availableSubtitles = subs,
+                                playerRequest = nextReqBase
+                            )
+                        )
+                    }
+                    return@onSuccess
+                }
+
+                val chosen = match ?: sorted.first()
+                if (stickyKey != null && match == null) {
+                    showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(chosen)}")
+                }
+                val reordered = listOf(chosen) + sorted.filterNot { it.url == chosen.url }
+                _uiState.update {
+                    it.copy(
+                        playerRequest = nextReqBase.copy(
+                            preloadedStreams = reordered,
+                            preloadedSubtitles = subs,
+                            selectedSourceKey = canonicalSourceKey(chosen)
+                        )
+                    )
                 }
             }.onFailure { err ->
                 showStatus("Failed to load episode: ${err.message}")
@@ -1077,7 +1694,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             episode = request.episode,
             positionMs = positionMs,
             durationMs = durationMs,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            lastSourceKey = request.selectedSourceKey
         )
         val updated = (listOf(cwItem) + _uiState.value.continueWatching.filterNot { it.id == cwItem.id })
             .take(80)

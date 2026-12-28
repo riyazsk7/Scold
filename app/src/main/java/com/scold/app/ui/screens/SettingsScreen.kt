@@ -215,6 +215,7 @@ fun SettingsScreen(
     onExportBackupJson: () -> String,
     onImportBackupJson: (String) -> Unit,
     onShowMessage: (String) -> Unit,
+    onResetPreferredSource: () -> Unit,
     onReloadAllPlugins: () -> Unit,
     onClearAllDownloads: () -> Unit,
     onClearSearchHistory: () -> Unit,
@@ -505,7 +506,7 @@ fun SettingsScreen(
                             filteredSections.forEachIndexed { idx, item ->
                                 val liveTag = when (item) {
                                     SettingsSection.Appearance -> "${state.settings.themeMode} • ${state.settings.accentTheme}"
-                                    SettingsSection.Player -> state.settings.defaultPlayer
+                                    SettingsSection.Player -> if (state.settings.directPlayMovies) "Direct Play" else state.settings.defaultPlayer
                                     SettingsSection.Streaming -> state.settings.bufferingProfile
                                     SettingsSection.Downloads -> state.settings.downloadQuality
                                     SettingsSection.Home -> state.settings.homeContentSort
@@ -610,7 +611,12 @@ fun SettingsScreen(
                             AppearanceSectionContent(state.settings, onUpdateSettings)
                         }
                         SettingsSection.Player -> item {
-                            VideoPlayerSectionContent(state.settings, onUpdateSettings)
+                            VideoPlayerSectionContent(
+                                s = state.settings,
+                                savedMediaSourceCount = state.mediaSources.size,
+                                onUpdate = onUpdateSettings,
+                                onResetPreferredSource = onResetPreferredSource
+                            )
                         }
                         SettingsSection.Streaming -> item {
                             StreamingSectionContent(state.settings, onUpdateSettings)
@@ -867,9 +873,133 @@ private fun AppearanceSectionContent(
 @Composable
 private fun VideoPlayerSectionContent(
     s: ScoldSettings,
-    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+    savedMediaSourceCount: Int,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onResetPreferredSource: () -> Unit
 ) {
+    var showPinDialog by remember { mutableStateOf(false) }
+
+    if (showPinDialog) {
+        var draft by remember(s.preferredSourceKey) { mutableStateOf(s.preferredSourceKey) }
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            containerColor = ScoldColors.SurfaceElevated,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Preferred Source", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter a server/source name (e.g. HubCloud, VidSrc, GDFlix) to always prefer it first. Leave blank for Auto (Best).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Auto (Best available)", fontSize = 13.sp, color = ScoldColors.TextMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ScoldColors.Crimson,
+                            unfocusedBorderColor = ScoldColors.Border,
+                            focusedTextColor = ScoldColors.TextPrimary,
+                            unfocusedTextColor = ScoldColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdate { it.copy(preferredSourceKey = draft.trim()) }
+                        showPinDialog = false
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("Cancel", color = ScoldColors.TextSecondary) }
+            }
+        )
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Direct Play & Source Lock") {
+            ToggleRow(
+                "Direct play movies",
+                "Play movies immediately using the best or locked source",
+                s.directPlayMovies
+            ) { v -> onUpdate { it.copy(directPlayMovies = v) } }
+            ToggleRow(
+                "Direct play series episodes",
+                "Launch episodes straight into the player without picker",
+                s.directPlaySeries
+            ) { v -> onUpdate { it.copy(directPlaySeries = v) } }
+            ToggleRow(
+                "Direct play from Continue Watching",
+                "Resume immediately when tapping Continue Watching cards",
+                s.directPlayContinueWatching
+            ) { v -> onUpdate { it.copy(directPlayContinueWatching = v) } }
+            ToggleRow(
+                "Fast stream extraction",
+                "Pick the first best/locked source quickly instead of waiting for slow servers",
+                s.fastStreamSelection
+            ) { v -> onUpdate { it.copy(fastStreamSelection = v) } }
+            ToggleRow(
+                "Remember chosen source",
+                "Keep using your chosen source until you change it",
+                s.rememberSelectedSource
+            ) { v -> onUpdate { it.copy(rememberSelectedSource = v) } }
+            ToggleRow(
+                "Keep same source across episodes",
+                "Use the previous episode's source when switching episodes",
+                s.stickySourceAcrossEpisodes
+            ) { v -> onUpdate { it.copy(stickySourceAcrossEpisodes = v) } }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector(
+                "When chosen source is unavailable",
+                listOf("Popup", "Auto-Switch"),
+                s.sourceUnavailableBehavior
+            ) { mode -> onUpdate { it.copy(sourceUnavailableBehavior = mode) } }
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ScoldColors.SurfaceElevated,
+                border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Locked / Preferred Source", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
+                        Text(
+                            text = if (s.preferredSourceKey.isNotBlank()) {
+                                "${s.preferredSourceKey} • $savedMediaSourceCount title${if (savedMediaSourceCount == 1) "" else "s"} saved"
+                            } else {
+                                "Auto (Best available) • $savedMediaSourceCount title${if (savedMediaSourceCount == 1) "" else "s"} saved"
+                            },
+                            fontSize = 11.sp,
+                            color = ScoldColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = { showPinDialog = true }) {
+                        Text("Set", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScoldColors.CrimsonBright)
+                    }
+                    if (s.preferredSourceKey.isNotBlank() || savedMediaSourceCount > 0) {
+                        TextButton(onClick = onResetPreferredSource) {
+                            Text("Reset", fontSize = 12.sp, color = ScoldColors.TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
         SettingsCard("Engine & Quality") {
             DropdownSettingRow("Default Video Player", listOf("Built-in", "External"), s.defaultPlayer) { v ->
                 onUpdate { it.copy(defaultPlayer = v) }
@@ -885,7 +1015,7 @@ private fun VideoPlayerSectionContent(
             ToggleRow("Hardware acceleration", "Use GPU/MediaCodec decoding with fallback", s.hardwareAcceleration) { v ->
                 onUpdate { it.copy(hardwareAcceleration = v) }
             }
-            ToggleRow("Auto-try next server on error", "Skip broken servers automatically", s.autoTryNextServer) { v ->
+            ToggleRow("Auto-try next server on error", "Used when unavailable behavior is Auto-Switch", s.autoTryNextServer) { v ->
                 onUpdate { it.copy(autoTryNextServer = v) }
             }
         }

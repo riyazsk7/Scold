@@ -175,6 +175,7 @@ fun PlayerOverlay(
     onSaveProgress: (PlayerLaunchRequest, Long, Long) -> Unit,
     onPlayNextEpisode: (PlayerLaunchRequest) -> Unit,
     onSelectEpisode: (PlayerLaunchRequest, EpisodeItem) -> Unit,
+    onSourceSelected: (PlayerLaunchRequest, StreamSource) -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -409,8 +410,11 @@ fun PlayerOverlay(
                     forceAutoMime = true
                     return
                 }
-                // 3) Auto-try next server if enabled and available
-                if (settings.autoTryNextServer &&
+                // 3) Auto-try next server only when Auto-Switch is enabled (or no locked source is active)
+                val shouldShowPopup = settings.sourceUnavailableBehavior == "Popup" &&
+                    (!request.selectedSourceKey.isNullOrBlank() || !settings.autoTryNextServer)
+                if (!shouldShowPopup &&
+                    settings.autoTryNextServer &&
                     request.preloadedStreams.size > 1 &&
                     triedServersCount < request.preloadedStreams.size
                 ) {
@@ -422,7 +426,11 @@ fun PlayerOverlay(
 
                 isBuffering = false
                 recoveryNote = null
-                playerError = formatPlaybackError(error, activeStream)
+                playerError = if (!request.selectedSourceKey.isNullOrBlank() && settings.sourceUnavailableBehavior == "Popup") {
+                    "Source \"${request.selectedSourceKey}\" is not available right now. (${formatPlaybackError(error, activeStream)})"
+                } else {
+                    formatPlaybackError(error, activeStream)
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -1180,6 +1188,7 @@ fun PlayerOverlay(
                                             triedServersCount = 1
                                             activeStreamIndex = idx
                                             activeSheet = PlayerSheetType.None
+                                            onSourceSelected(request, stream)
                                         }
                                     )
                                 }
