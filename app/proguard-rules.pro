@@ -1,0 +1,7 @@
+-keep class com.lagradost.** { *; }
+-keep interface com.lagradost.** { *; }
+-keep class com.scold.app.** { *; }
+-dontwarn com.lagradost.**
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.schabi.newpipe.**
+-dontwarn com.fasterxml.jackson.**
