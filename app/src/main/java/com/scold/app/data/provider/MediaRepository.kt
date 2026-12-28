@@ -106,8 +106,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                                 .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
                         }
                         else -> {
-                            // Query up to 6 feeds per provider per page for wide catalog coverage
-                            pages.take(6).map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                            // Query up to 12 feeds per provider per page for wide catalog coverage
+                            pages.take(12).map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
                         }
                     }
 
@@ -166,6 +166,95 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         )
     }
 
+    /**
+     * Paginates a specific HomeSection infinitely (pages 1..N).
+     * Uses the section's exact provider + feed when available, and falls back to all active feeds
+     * matching [HomeSection.curatedType] so "View more" keeps scrolling with no dead end.
+     */
+    suspend fun loadHomeSectionPage(
+        section: HomeSection,
+        page: Int,
+        activeHomeProvider: String = "All"
+    ): CatalogPageResult = withContext(Dispatchers.IO) {
+        val safePage = page.coerceAtLeast(1)
+        val curated = section.curatedType.lowercase()
+
+        // If it's a real single-provider feed, query that exact feed first
+        if (curated.isEmpty() && section.providerName.isNotBlank() && !section.providerName.equals("Curated", ignoreCase = true)) {
+            val api = pluginEngine.findProvider(section.providerName)
+            if (api != null) {
+                val matched = api.mainPage.firstOrNull {
+                    (section.feedData.isNotBlank() && it.data == section.feedData) ||
+                        (section.feedName.isNotBlank() && it.name.equals(section.feedName, ignoreCase = true))
+                }
+                val req = if (matched != null) {
+                    MainPageRequest(matched.name, matched.data, matched.horizontalImages)
+                } else {
+                    MainPageRequest(
+                        name = section.feedName.ifBlank { section.title },
+                        data = section.feedData,
+                        horizontalImages = section.isHorizontal
+                    )
+                }
+                val resp = withTimeoutOrNull(12_000L) {
+                    try {
+                        api.getMainPage(safePage, req)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (resp != null) {
+                    val items = resp.items.flatMap { hl ->
+                        hl.list.filter { it.name.isNotBlank() && it.url.isNotBlank() }
+                            .map { it.toMediaItem(api.name, hl.isHorizontalImages) }
+                    }.distinctBy { it.id }
+                    if (items.isNotEmpty()) {
+                        return@withContext CatalogPageResult(
+                            items = items,
+                            hasNext = resp.hasNext || items.size >= 8
+                        )
+                    }
+                }
+            }
+        }
+
+        // Curated / multi-provider unlimited fallback across activeHomeProvider (or all providers)
+        val providerScope = if (activeHomeProvider != "All") activeHomeProvider else null
+        val pageRes = loadCatalogPage(page = safePage, providerFilter = providerScope, feedFilter = "All")
+        val filtered = when {
+            curated == "4k" -> pageRes.items.filter { item ->
+                val q = "${item.quality.orEmpty()} ${item.title}".lowercase()
+                q.contains("4k") || q.contains("2160") || q.contains("uhd") || q.contains("fourk")
+            }
+            curated == "movies" -> pageRes.items.filter {
+                it.type.contains("movie", true) || it.type.contains("film", true)
+            }
+            curated == "series" -> pageRes.items.filter {
+                it.type.contains("tv", true) || it.type.contains("series", true) || it.type.contains("drama", true)
+            }
+            curated == "anime" -> pageRes.items.filter {
+                it.type.contains("anime", true) || it.type.contains("ova", true) || it.type.contains("cartoon", true)
+            }
+            curated == "live" -> pageRes.items.filter { it.type.contains("live", true) }
+            curated == "top_rated" -> pageRes.items.filter { (it.rating?.toDoubleOrNull() ?: 0.0) >= 5.5 }
+                .sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }
+            curated.startsWith("tag:") -> {
+                val tag = curated.removePrefix("tag:").trim()
+                pageRes.items.filter { item ->
+                    item.tags.any { it.equals(tag, ignoreCase = true) } ||
+                        item.title.contains(tag, ignoreCase = true)
+                }
+            }
+            else -> pageRes.items
+        }
+        // Keep infinite scroll flowing smoothly: if strict filter returns empty on a later page,
+        // return raw next-page items instead of hitting a dead end on curated sections.
+        val out = if (filtered.isNotEmpty()) filtered else pageRes.items
+        CatalogPageResult(items = out, hasNext = pageRes.hasNext)
+    }
+
     private data class ProviderHomeResult(
         val sections: List<HomeSection>,
         val error: ProviderError? = null
@@ -199,9 +288,9 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         val sections = mutableListOf<HomeSection>()
         var lastErrorMsg: String? = null
 
-        // Fetch up to 4 main page feeds per provider in parallel for fast, rich home carousels
+        // Fetch up to 12 main page feeds per provider in parallel for rich multi-section Home
         val feedResults = coroutineScope {
-            pages.take(4).map { pageData ->
+            pages.take(12).map { pageData ->
                 async(Dispatchers.IO) {
                     var errMsg: String? = null
                     val response = withTimeoutOrNull(12_000L) {
@@ -222,12 +311,12 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                         if (errMsg == null) errMsg = "Timed out after 12s"
                         null
                     }
-                    response to errMsg
+                    Triple(pageData, response, errMsg)
                 }
             }.awaitAll()
         }
 
-        feedResults.forEach { (response, errMsg) ->
+        feedResults.forEach { (pageData, response, errMsg) ->
             if (errMsg != null && lastErrorMsg == null) {
                 lastErrorMsg = errMsg
             }
@@ -239,10 +328,12 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 if (mapped.isNotEmpty()) {
                     sections.add(
                         HomeSection(
-                            title = homeList.name.ifBlank { "Trending" },
+                            title = homeList.name.ifBlank { pageData.name.ifBlank { "Trending" } },
                             providerName = api.name,
                             items = mapped,
-                            isHorizontal = homeList.isHorizontalImages
+                            isHorizontal = homeList.isHorizontalImages,
+                            feedName = pageData.name,
+                            feedData = pageData.data
                         )
                     )
                 }

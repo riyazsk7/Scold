@@ -164,8 +164,19 @@ class ScoldStore(context: Context) {
     fun saveProfileSnapshot(email: String, payload: SyncPayload) =
         writeJsonFile(profileFile(email), payload)
 
+    @Suppress("USELESS_ELVIS")
     fun loadCachedHomeSections(): List<com.scold.app.data.model.HomeSection> =
-        readJsonFile(file("home_sections_cache.json"), emptyList())
+        readJsonFile<List<com.scold.app.data.model.HomeSection>>(file("home_sections_cache.json"), emptyList())
+            .map { sec ->
+                sec.copy(
+                    title = sec.title ?: "",
+                    providerName = sec.providerName ?: "",
+                    items = sec.items ?: emptyList(),
+                    feedName = sec.feedName ?: "",
+                    feedData = sec.feedData ?: "",
+                    curatedType = sec.curatedType ?: ""
+                )
+            }
 
     fun saveCachedHomeSections(sections: List<com.scold.app.data.model.HomeSection>) =
         writeJsonFile(file("home_sections_cache.json"), sections.take(24))

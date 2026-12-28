@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -72,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.data.model.ContinueWatchingItem
+import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.ProviderError
 import com.scold.app.ui.components.GlassCircleButton
@@ -126,6 +129,7 @@ fun HomeScreen(
     onNavigateToLibrary: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     onNavigateToDiscover: () -> Unit = {},
+    onSectionViewMore: (HomeSection) -> Unit = {},
     onAddRepoShortcut: (String, Boolean) -> Unit,
     onAddOfficialRepo: () -> Unit,
     onRemoveContinueWatching: (String) -> Unit,
@@ -329,19 +333,19 @@ fun HomeScreen(
                 }
             }
 
-            // 3. "Home" & Provider Portrait Poster Rails with Top-Left Quality Pills (4K / HD)
-            items(
+            // 3. Many Curated & Provider Portrait Poster Rails with Top-Left Quality Pills (4K / HD)
+            itemsIndexed(
                 items = state.homeSections,
-                key = { "ref_sec_${it.providerName}_${it.title}_${it.items.size}" },
-                contentType = { "ref_poster_row" }
-            ) { section ->
+                key = { idx, sec -> "ref_sec_${idx}_${sec.providerName}_${sec.title}" },
+                contentType = { _, _ -> "ref_poster_row" }
+            ) { _, section ->
                 val displayTitle = section.title.ifBlank { "Home" }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     ReferenceSectionHeader(
                         title = displayTitle,
                         textColor = primaryTextColor,
                         secondaryColor = secondaryTextColor,
-                        onViewMore = onNavigateToSearch
+                        onViewMore = { onSectionViewMore(section) }
                     )
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
@@ -363,14 +367,14 @@ fun HomeScreen(
             }
         }
 
-        // Floating Translucent Top Header (Left Source Pill + Right Profile/Thumb Double-Pill)
+        // Floating Translucent Top Header (Left Source Switcher Pill — corner profile icon removed)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.Start
         ) {
             val surfaceStyle = ScoldColors.surfaceStyle
             val showTopSheen = surfaceStyle == "Liquid Glass"
@@ -379,18 +383,13 @@ fun HomeScreen(
                 "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xDC24201B), Color(0xD41B1815)))
                 else -> Brush.verticalGradient(listOf(Color(0x6E2A2218), Color(0x5A16120D)))
             }
-            val rightPillFill = when (surfaceStyle) {
-                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF1A1816), Color(0xFF1A1816)))
-                "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xDC221F1C), Color(0xD4191715)))
-                else -> Brush.verticalGradient(listOf(Color(0x6E24201C), Color(0x58141210)))
-            }
             val topPillBorder = when (surfaceStyle) {
                 "Solid" -> Brush.verticalGradient(listOf(Color(0xFF2D2B28), Color(0xFF2D2B28)))
                 "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.10f)))
                 else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
             }
 
-            // Left floating Source Switcher Pill (exact match to "HD 4K HDHUB v")
+            // Left floating Source Switcher Pill
             Box(
                 modifier = Modifier
                     .height(42.dp)
@@ -429,75 +428,6 @@ fun HomeScreen(
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(16.dp)
                     )
-                }
-            }
-
-            // Right floating Double-Pill: Profile icon | Rounded Thumbnail (opens Repos)
-            Box(
-                modifier = Modifier
-                    .height(42.dp)
-                    .clip(CircleShape)
-                    .background(rightPillFill, CircleShape)
-                    .border(0.85.dp, topPillBorder, CircleShape)
-                    .let { if (showTopSheen) it.liquidInnerSheen(cornerRadius = 21.dp, topAlpha = 0.15f) else it }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 10.dp, end = 6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onNavigateToProfile),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonOutline,
-                            contentDescription = "Profile",
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(18.dp)
-                            .background(Color.White.copy(alpha = 0.22f))
-                    )
-                    Spacer(Modifier.width(7.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(0.7.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
-                            .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onNavigateToRepos),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!avatarThumbUrl.isNullOrBlank()) {
-                            ScoldImage(
-                                url = avatarThumbUrl,
-                                contentDescription = "Sources",
-                                sizePx = 120,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(ScoldColors.AccentBrush),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Extension,
-                                    contentDescription = "Sources",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -645,8 +575,8 @@ private fun ReferenceHeroCarousel(
     val bottomScrim = remember(canvasBg) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.35f to Color(0x44050507),
-            0.72f to Color(0xCC050507),
+            0.35f to canvasBg.copy(alpha = 0.28f),
+            0.72f to canvasBg.copy(alpha = 0.80f),
             1.0f to canvasBg
         )
     }
@@ -655,6 +585,7 @@ private fun ReferenceHeroCarousel(
         modifier = Modifier
             .fillMaxWidth()
             .height(455.dp)
+            .clipToBounds()
     ) {
         HorizontalPager(
             state = pagerState,

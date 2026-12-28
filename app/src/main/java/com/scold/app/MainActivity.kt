@@ -47,10 +47,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -97,11 +99,13 @@ import com.scold.app.ui.screens.DetailsOverlay
 import com.scold.app.ui.screens.DirectPlayLoadingScreen
 import com.scold.app.ui.screens.ExtensionsScreen
 import com.scold.app.ui.screens.HomeScreen
+import com.scold.app.ui.screens.HomeSectionPageScreen
 import com.scold.app.ui.screens.MyListScreen
 import com.scold.app.ui.screens.PlayerOverlay
 import com.scold.app.ui.screens.ProfileHubScreen
 import com.scold.app.ui.screens.SearchScreen
 import com.scold.app.ui.screens.SettingsScreen
+import com.scold.app.ui.screens.SourcesHubScreen
 import com.scold.app.ui.screens.openExternalPlayer
 import com.scold.app.ui.state.ScoldViewModel
 import com.scold.app.ui.theme.ScoldColors
@@ -114,6 +118,7 @@ enum class ScoldTab(
     val selectedIcon: ImageVector
 ) {
     Home("Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
+    Sources("Sources", Icons.Outlined.Extension, Icons.Rounded.Extension),
     Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
     Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
 }
@@ -242,11 +247,12 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
     val showDirectPlay = state.directPlayOverlay != null
+    val showSectionPage = state.activeHomeSectionPage != null
 
-    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showDirectPlay) {
+    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showDirectPlay && !showSectionPage) {
         subOverlay = SubOverlay.None
     }
-    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer && !showDirectPlay) {
+    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer && !showDirectPlay && !showSectionPage) {
         currentTab = ScoldTab.Home
     }
 
@@ -301,6 +307,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onNavigateToLibrary = { currentTab = ScoldTab.Library },
                     onNavigateToProfile = { subOverlay = SubOverlay.Profile },
                     onNavigateToDiscover = { currentTab = ScoldTab.Search },
+                    onSectionViewMore = viewModel::openHomeSectionPage,
                     onAddRepoShortcut = { url, verified ->
                         viewModel.addRepository(url, verifiedHint = verified)
                         subOverlay = SubOverlay.Repos
@@ -311,6 +318,22 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     },
                     onRemoveContinueWatching = viewModel::removeContinueWatching,
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
+                )
+
+                ScoldTab.Sources -> SourcesHubScreen(
+                    state = state,
+                    onSelectHomeProvider = { provider ->
+                        viewModel.selectHomeProvider(provider)
+                        currentTab = ScoldTab.Home
+                    },
+                    onTogglePlugin = viewModel::togglePlugin,
+                    onUninstallPlugin = viewModel::uninstallPlugin,
+                    onOpenRepos = { subOverlay = SubOverlay.Repos },
+                    onOpenProfile = { subOverlay = SubOverlay.Profile },
+                    onRefreshAll = {
+                        viewModel.refreshAllRepositories(silent = false)
+                        viewModel.refreshHome()
+                    }
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -338,6 +361,26 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onDeleteDownload = viewModel::deleteDownload,
                     onPlayOffline = viewModel::playOfflineDownload,
                     onClearAllDownloads = viewModel::clearAllDownloads
+                )
+            }
+        }
+
+        // Slide-in In-Home "View more" Unlimited Section Page
+        AnimatedVisibility(
+            visible = showSectionPage && !showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None,
+            enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
+        ) {
+            state.activeHomeSectionPage?.let { pageState ->
+                HomeSectionPageScreen(
+                    pageState = pageState,
+                    gridColumns = state.settings.posterGridColumns,
+                    showProviderBadges = state.settings.showProviderBadges,
+                    showRatingBadges = state.settings.showRatingBadges,
+                    onBack = viewModel::closeHomeSectionPage,
+                    onRefresh = viewModel::refreshHomeSectionPage,
+                    onLoadMore = viewModel::loadNextHomeSectionPage,
+                    onItemClick = viewModel::openDetails
                 )
             }
         }
@@ -481,9 +524,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             }
         }
 
-        // Exact Reference Floating Glass Pill (4 icon-only tabs) + Detached Circular Settings Gear
+        // Exact Reference Floating Glass Pill (4 icon-only tabs: Home, Sources, Search, Library) + Detached Circular Settings Gear
         AnimatedVisibility(
-            visible = !showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None,
+            visible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 340f)) { it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -644,7 +687,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = if (!showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None) 88.dp else 18.dp)
+                .padding(bottom = if (!showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None) 88.dp else 18.dp)
         ) { data ->
             LiquidGlassPanel(
                 elevated = true,
@@ -861,17 +904,42 @@ private fun ReferenceLiquidDock(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                contentDescription = tab.label,
-                                tint = tint,
-                                modifier = Modifier
-                                    .size(23.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
+                            if (tab == ScoldTab.Sources) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            if (selected) Color.White.copy(alpha = 0.90f)
+                                            else Color.White.copy(alpha = 0.16f)
+                                        )
+                                        .border(1.dp, Color.Black, RoundedCornerShape(9.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) Color(0xFF0A0C10) else tint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = tint,
+                                    modifier = Modifier
+                                        .size(23.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                            }
                         }
                     }
                 }

@@ -109,7 +109,10 @@ data class HomeSection(
     val title: String,
     val providerName: String,
     val items: List<MediaItem>,
-    val isHorizontal: Boolean = false
+    val isHorizontal: Boolean = false,
+    val feedName: String = "",
+    val feedData: String = "",
+    val curatedType: String = ""
 )
 
 data class ProviderError(

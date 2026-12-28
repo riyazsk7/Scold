@@ -142,7 +142,17 @@ data class ScoldUiState(
     val catalogPage: Int = 0,
     val hasMoreCatalog: Boolean = true,
     val isLoadingCatalog: Boolean = false,
-    val isLoadingMoreCatalog: Boolean = false
+    val isLoadingMoreCatalog: Boolean = false,
+    // In-Home "View more" unlimited section page state
+    val activeHomeSectionPage: HomeSectionPageState? = null
+)
+
+data class HomeSectionPageState(
+    val section: HomeSection,
+    val items: List<MediaItem>,
+    val page: Int = 1,
+    val hasMore: Boolean = true,
+    val isLoadingMore: Boolean = false
 )
 
 class ScoldViewModel(application: Application) : AndroidViewModel(application) {
@@ -159,6 +169,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var catalogJob: Job? = null
+    private var homeSectionJob: Job? = null
     private var autoSyncJob: Job? = null
     private var directPlayJob: Job? = null
     private var homeJob: Job? = null
@@ -795,12 +806,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val hero = heroCandidates.firstOrNull()
                 ?: result.sections.firstOrNull()?.items?.firstOrNull()
 
-            if (result.sections.isNotEmpty() && providerFilter == "All") {
-                launch(Dispatchers.IO) { store.saveCachedHomeSections(result.sections) }
+            // Build rich multi-section Home immediately from page 1
+            val initialRich = buildRichHomeSections(result.sections, emptyList())
+
+            if (initialRich.isNotEmpty() && providerFilter == "All") {
+                launch(Dispatchers.IO) { store.saveCachedHomeSections(initialRich) }
             }
 
             _uiState.update { state ->
-                val useSections = result.sections.ifEmpty {
+                val useSections = initialRich.ifEmpty {
                     if (providerFilter == "All") state.homeSections else emptyList()
                 }
                 val useHeroes = if (result.sections.isNotEmpty()) {
@@ -814,6 +828,220 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     heroItems = useHeroes,
                     heroItem = useHeroes.firstOrNull() ?: hero,
                     isLoadingHome = false
+                )
+            }
+
+            // If providers returned few sections, silently fetch page 2 & page 3 so Home feels rich and full
+            val distinctCount = result.sections.flatMap { it.items }.distinctBy { it.id }.size
+            if (result.sections.isNotEmpty() && (result.sections.size < 6 || distinctCount < 45)) {
+                val p2 = runCatching { mediaRepo.loadCatalogPage(2, providerFilter, "All").items }.getOrDefault(emptyList())
+                val p3 = if (p2.size < 30) {
+                    runCatching { mediaRepo.loadCatalogPage(3, providerFilter, "All").items }.getOrDefault(emptyList())
+                } else emptyList()
+                val extra = (p2 + p3).distinctBy { it.id }
+                if (extra.isNotEmpty()) {
+                    val boosted = buildRichHomeSections(result.sections, extra)
+                    if (boosted.isNotEmpty()) {
+                        if (providerFilter == "All") {
+                            launch(Dispatchers.IO) { store.saveCachedHomeSections(boosted) }
+                        }
+                        _uiState.update { st ->
+                            if (st.selectedHomeProvider != providerFilter) return@update st
+                            st.copy(homeSections = boosted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildRichHomeSections(
+        rawSections: List<HomeSection>,
+        extraItems: List<MediaItem>
+    ): List<HomeSection> {
+        if (rawSections.isEmpty() && extraItems.isEmpty()) return emptyList()
+        val out = mutableListOf<HomeSection>()
+        val usedTitles = mutableSetOf<String>()
+
+        // 1. Keep every real extension section first (preserving exact feedName/feedData for View More)
+        rawSections.forEach { sec ->
+            if (sec.items.isNotEmpty()) {
+                out.add(sec)
+                usedTitles.add(sec.title.trim().lowercase())
+            }
+        }
+
+        val allItems = (rawSections.flatMap { it.items } + extraItems).distinctBy { it.id }
+        if (allItems.isEmpty()) return out
+
+        fun addCurated(title: String, curatedType: String, items: List<MediaItem>, minCount: Int = 3) {
+            val cleanTitle = title.trim()
+            if (usedTitles.contains(cleanTitle.lowercase())) return
+            val distinct = items.distinctBy { it.id }
+            if (distinct.size < minCount) return
+            out.add(
+                HomeSection(
+                    title = cleanTitle,
+                    providerName = "Curated",
+                    items = distinct.take(24),
+                    curatedType = curatedType
+                )
+            )
+            usedTitles.add(cleanTitle.lowercase())
+        }
+
+        // 2. Curated category & quality rails from real loaded items
+        val fourKItems = allItems.filter {
+            val q = "${it.quality.orEmpty()} ${it.title}".lowercase()
+            q.contains("4k") || q.contains("2160") || q.contains("uhd") || q.contains("fourk")
+        }
+        addCurated("4K & Ultra HD", "4k", fourKItems)
+
+        val trendingPick = allItems.drop(3).take(20).ifEmpty { allItems.take(20) }
+        addCurated("Trending Now", "trending", trendingPick, minCount = 4)
+
+        val movieItems = allItems.filter {
+            it.type.contains("movie", true) || it.type.contains("film", true)
+        }.sortedByDescending { it.year ?: 0 }
+        addCurated("Latest Movies", "movies", movieItems)
+
+        val seriesItems = allItems.filter {
+            it.type.contains("tv", true) || it.type.contains("series", true) || it.type.contains("drama", true)
+        }
+        addCurated("TV Series & Shows", "series", seriesItems)
+
+        val animeItems = allItems.filter {
+            it.type.contains("anime", true) || it.type.contains("ova", true) || it.type.contains("cartoon", true)
+        }
+        addCurated("Anime & Animation", "anime", animeItems)
+
+        val topRated = allItems
+            .filter { (it.rating?.toDoubleOrNull() ?: 0.0) >= 5.5 }
+            .sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }
+        addCurated("Top Rated", "top_rated", topRated)
+
+        val liveItems = allItems.filter { it.type.contains("live", true) }
+        addCurated("Live TV & Channels", "live", liveItems)
+
+        // 3. Dynamic extra slices from page 2/3 so Home always has plenty of rows to explore
+        if (extraItems.isNotEmpty()) {
+            val existingIds = rawSections.flatMap { it.items }.map { it.id }.toSet()
+            val fresh = extraItems.filterNot { it.id in existingIds }
+            addCurated("Recently Added", "recent", fresh, minCount = 4)
+            if (fresh.size > 16) {
+                addCurated("More to Watch", "more", fresh.drop(14), minCount = 4)
+            }
+            if (fresh.size > 32) {
+                addCurated("Popular Picks", "popular", fresh.drop(28), minCount = 4)
+            }
+        }
+
+        // 4. Dynamic top Genre / Tag rails (up to 4) strictly from real item metadata
+        val tagCounts = mutableMapOf<String, MutableList<MediaItem>>()
+        allItems.forEach { item ->
+            item.tags.forEach { raw ->
+                val t = raw.trim()
+                if (t.length in 3..18 && !t.equals("movie", true) && !t.equals("tv", true) && !t.equals("hd", true)) {
+                    tagCounts.getOrPut(t) { mutableListOf() }.add(item)
+                }
+            }
+        }
+        tagCounts.entries
+            .filter { it.value.distinctBy { m -> m.id }.size >= 4 }
+            .sortedByDescending { it.value.size }
+            .take(4)
+            .forEach { (tag, items) ->
+                addCurated(tag, "tag:$tag", items, minCount = 4)
+            }
+
+        return out
+    }
+
+    // --- In-Home "View more" Unlimited Section Page ---
+
+    fun openHomeSectionPage(section: HomeSection) {
+        homeSectionJob?.cancel()
+        val seed = section.items.distinctBy { it.id }
+        _uiState.update {
+            it.copy(
+                activeHomeSectionPage = HomeSectionPageState(
+                    section = section,
+                    items = seed,
+                    page = 1,
+                    hasMore = true,
+                    isLoadingMore = false
+                )
+            )
+        }
+        // Pre-fetch page 2 immediately in background so the first scroll feels instantaneous
+        loadNextHomeSectionPage()
+    }
+
+    fun closeHomeSectionPage() {
+        homeSectionJob?.cancel()
+        homeSectionJob = null
+        _uiState.update { it.copy(activeHomeSectionPage = null) }
+    }
+
+    fun refreshHomeSectionPage() {
+        val active = _uiState.value.activeHomeSectionPage ?: return
+        homeSectionJob?.cancel()
+        homeSectionJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    activeHomeSectionPage = active.copy(
+                        items = emptyList(),
+                        page = 0,
+                        hasMore = true,
+                        isLoadingMore = true
+                    )
+                )
+            }
+            val p1 = mediaRepo.loadHomeSectionPage(active.section, 1, _uiState.value.selectedHomeProvider)
+            _uiState.update { st ->
+                val cur = st.activeHomeSectionPage ?: return@update st
+                val merged = p1.items.ifEmpty { active.section.items }.distinctBy { it.id }
+                st.copy(
+                    activeHomeSectionPage = cur.copy(
+                        items = merged,
+                        page = 1,
+                        hasMore = p1.hasNext,
+                        isLoadingMore = false
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadNextHomeSectionPage() {
+        val active = _uiState.value.activeHomeSectionPage ?: return
+        if (active.isLoadingMore || !active.hasMore) return
+        val nextPage = (active.page + 1).coerceAtLeast(2)
+        val targetSection = active.section
+        val providerScope = _uiState.value.selectedHomeProvider
+
+        homeSectionJob = viewModelScope.launch {
+            _uiState.update { st ->
+                val cur = st.activeHomeSectionPage ?: return@update st
+                st.copy(activeHomeSectionPage = cur.copy(isLoadingMore = true))
+            }
+            val result = mediaRepo.loadHomeSectionPage(targetSection, nextPage, providerScope)
+            _uiState.update { st ->
+                val cur = st.activeHomeSectionPage ?: return@update st
+                if (cur.section.title != targetSection.title || cur.section.providerName != targetSection.providerName) {
+                    return@update st
+                }
+                val before = cur.items.size
+                val merged = (cur.items + result.items).distinctBy { it.id }
+                val addedNew = merged.size > before
+                // Never stall on a single duplicate page — allow advancing up to the next provider page if hasNext is true
+                st.copy(
+                    activeHomeSectionPage = cur.copy(
+                        items = merged,
+                        page = nextPage,
+                        hasMore = result.hasNext && (addedNew || nextPage <= 3),
+                        isLoadingMore = false
+                    )
                 )
             }
         }
