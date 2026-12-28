@@ -47,12 +47,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -105,7 +103,6 @@ import com.scold.app.ui.screens.PlayerOverlay
 import com.scold.app.ui.screens.ProfileHubScreen
 import com.scold.app.ui.screens.SearchScreen
 import com.scold.app.ui.screens.SettingsScreen
-import com.scold.app.ui.screens.SourcesHubScreen
 import com.scold.app.ui.screens.openExternalPlayer
 import com.scold.app.ui.state.ScoldViewModel
 import com.scold.app.ui.theme.ScoldColors
@@ -118,7 +115,6 @@ enum class ScoldTab(
     val selectedIcon: ImageVector
 ) {
     Home("Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
-    Sources("Sources", Icons.Outlined.Extension, Icons.Rounded.Extension),
     Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
     Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
 }
@@ -142,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     if (s.accentTheme != value.accentTheme ||
                         s.themeMode != value.themeMode ||
                         s.uiSurfaceStyle != value.uiSurfaceStyle ||
+                        s.gradientsEnabled != value.gradientsEnabled ||
                         s.dynamicColors != value.dynamicColors ||
                         s.backgroundStyle != value.backgroundStyle ||
                         s.fontScale != value.fontScale ||
@@ -159,6 +156,7 @@ class MainActivity : ComponentActivity() {
                 accentName = themeConfig.accentTheme,
                 themeMode = themeConfig.themeMode,
                 uiSurfaceStyle = themeConfig.uiSurfaceStyle,
+                gradientsEnabled = themeConfig.gradientsEnabled,
                 dynamicColors = themeConfig.dynamicColors,
                 backgroundStyle = themeConfig.backgroundStyle,
                 fontScaleMultiplier = themeConfig.fontScale,
@@ -318,22 +316,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     },
                     onRemoveContinueWatching = viewModel::removeContinueWatching,
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
-                )
-
-                ScoldTab.Sources -> SourcesHubScreen(
-                    state = state,
-                    onSelectHomeProvider = { provider ->
-                        viewModel.selectHomeProvider(provider)
-                        currentTab = ScoldTab.Home
-                    },
-                    onTogglePlugin = viewModel::togglePlugin,
-                    onUninstallPlugin = viewModel::uninstallPlugin,
-                    onOpenRepos = { subOverlay = SubOverlay.Repos },
-                    onOpenProfile = { subOverlay = SubOverlay.Profile },
-                    onRefreshAll = {
-                        viewModel.refreshAllRepositories(silent = false)
-                        viewModel.refreshHome()
-                    }
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -594,11 +576,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         state.sourceUnavailablePrompt?.let { prompt ->
             AlertDialog(
                 onDismissRequest = viewModel::dismissSourceUnavailable,
-                containerColor = if (ScoldColors.surfaceStyle == "Solid") {
-                    if (ScoldColors.isLightMode) Color.White else Color(0xFF14171E)
-                } else {
-                    if (ScoldColors.isLightMode) Color(0xF5F8FAFD) else Color(0xF0101624)
-                },
+                containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated
+                else ScoldColors.SurfaceElevated.copy(alpha = 0.96f),
                 shape = RoundedCornerShape(28.dp),
                 title = {
                     Row(
@@ -741,48 +720,41 @@ private fun ReferenceLiquidDock(
 ) {
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
+    val gradOn = ScoldColors.gradientsEnabled
     val haptics = LocalHapticFeedback.current
     val tabs = ScoldTab.entries
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
 
     val dockFill = when (surfaceStyle) {
-        "Solid" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color.White, Color.White))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xFF151820), Color(0xFF151820)))
+        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+        "Frosted Glass" -> {
+            val top = ScoldColors.SurfaceElevated.copy(alpha = 0.94f)
+            val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.90f) else top
+            Brush.verticalGradient(listOf(top, bot))
         }
-        "Frosted Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xF0FAFBFD), Color(0xE8EEF2F9)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xE620232C), Color(0xDF191C24)))
-        }
-        else -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xD4F1F5FC)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xA6201F1E), Color(0x99121213)))
+        else -> {
+            val top = ScoldColors.GlassFillElevated.copy(alpha = if (isLight) 0.90f else 0.78f)
+            val bot = if (gradOn) ScoldColors.Background.copy(alpha = if (isLight) 0.80f else 0.68f) else top
+            Brush.verticalGradient(listOf(top, bot))
         }
     }
     val dockBorder = when (surfaceStyle) {
-        "Solid" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0x200E121B), Color(0x200E121B)))
+        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        "Frosted Glass" -> if (gradOn) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.9f else 0.18f), ScoldColors.Border))
         } else {
-            Brush.verticalGradient(listOf(Color(0xFF2B303C), Color(0xFF2B303C)))
+            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
         }
-        "Frosted Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color(0x240E121B)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))
-        }
-        else -> if (isLight) {
-            Brush.verticalGradient(listOf(Color.White, Color(0x280E121B)))
-        } else {
+        else -> if (gradOn) {
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = 0.12f),
-                    Color.White.copy(alpha = 0.22f)
+                    Color.White.copy(alpha = if (isLight) 0.95f else 0.34f),
+                    Color.White.copy(alpha = 0.10f),
+                    ScoldColors.AccentEnd.copy(alpha = 0.24f)
                 )
             )
+        } else {
+            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
         }
     }
     val dockElevation = when (surfaceStyle) {
@@ -790,7 +762,7 @@ private fun ReferenceLiquidDock(
         "Frosted Glass" -> 12.dp
         else -> 20.dp
     }
-    val showSheen = surfaceStyle == "Liquid Glass"
+    val showSheen = surfaceStyle == "Liquid Glass" && gradOn
 
     val pillModifier = Modifier
         .height(60.dp)
@@ -904,42 +876,17 @@ private fun ReferenceLiquidDock(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (tab == ScoldTab.Sources) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(
-                                            if (selected) Color.White.copy(alpha = 0.90f)
-                                            else Color.White.copy(alpha = 0.16f)
-                                        )
-                                        .border(1.dp, Color.Black, RoundedCornerShape(9.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = if (selected) Color(0xFF0A0C10) else tint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = tint,
-                                    modifier = Modifier
-                                        .size(23.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                            }
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier
+                                    .size(23.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
                         }
                     }
                 }
@@ -977,7 +924,7 @@ private fun LiquidSplashOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF050507)),
+            .background(ScoldColors.Background),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -995,12 +942,12 @@ private fun LiquidSplashOverlay() {
                     .background(ScoldColors.AccentBrush)
                     .border(
                         1.4.dp,
-                        Brush.linearGradient(
+                        if (ScoldColors.gradientsEnabled) Brush.linearGradient(
                             listOf(Color.White.copy(alpha = 0.8f), Color.White.copy(alpha = 0.16f))
-                        ),
+                        ) else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border)),
                         RoundedCornerShape(26.dp)
                     )
-                    .liquidInnerSheen(cornerRadius = 26.dp, topAlpha = 0.34f),
+                    .let { if (ScoldColors.gradientsEnabled) it.liquidInnerSheen(cornerRadius = 26.dp, topAlpha = 0.34f) else it },
                 contentAlignment = Alignment.Center
             ) {
                 Text(

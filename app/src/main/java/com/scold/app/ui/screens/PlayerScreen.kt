@@ -203,26 +203,30 @@ private class RoutingDataSource(
 
 private val PlayerGlassBg: Color
     get() = when (ScoldColors.surfaceStyle) {
-        "Solid" -> Color(0xFF15161A)
-        "Frosted Glass" -> Color(0xDE1A1B20)
-        else -> Color(0x9C121316)
+        "Solid" -> ScoldColors.SurfaceElevated
+        "Frosted Glass" -> ScoldColors.SurfaceElevated.copy(alpha = 0.90f)
+        else -> ScoldColors.GlassFill.copy(alpha = 0.72f)
     }
 private val PlayerGlassBorder: Color
     get() = when (ScoldColors.surfaceStyle) {
-        "Solid" -> Color(0xFF2D3038)
-        "Frosted Glass" -> Color(0x2AFFFFFF)
-        else -> Color(0x42FFFFFF)
+        "Solid" -> ScoldColors.Border
+        "Frosted Glass" -> ScoldColors.Border.copy(alpha = 0.85f)
+        else -> Color.White.copy(alpha = if (ScoldColors.gradientsEnabled) 0.30f else 0.18f)
     }
 private val PanelSurface: Color
     get() = when (ScoldColors.surfaceStyle) {
-        "Solid" -> Color(0xFF141519)
-        "Frosted Glass" -> Color(0xF5191A1F)
-        else -> Color(0xF0151618)
+        "Solid" -> ScoldColors.Background
+        "Frosted Glass" -> ScoldColors.Surface.copy(alpha = 0.96f)
+        else -> ScoldColors.Background.copy(alpha = 0.92f)
     }
-private val PanelSelectedRow = Color(0xFF3E3F42)
-private val PanelDivider = Color(0xFF2B2D31)
-private val PanelActiveCream = Color(0xFFF3EFE6)
-private val PanelActiveInk = Color(0xFF0C0D10)
+private val PanelSelectedRow: Color
+    get() = ScoldColors.SurfaceBright
+private val PanelDivider: Color
+    get() = ScoldColors.Border
+private val PanelActiveCream: Color
+    get() = if (ScoldColors.gradientsEnabled) Color(0xFFF3EFE6) else ScoldColors.Crimson
+private val PanelActiveInk: Color
+    get() = if (ScoldColors.gradientsEnabled) Color(0xFF0C0D10) else Color.White
 private val LiveGreen = Color(0xFF22C55E)
 
 @OptIn(UnstableApi::class)

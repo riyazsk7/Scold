@@ -178,11 +178,13 @@ fun DirectPlayLoadingScreen(
 
     val artworkUrl = overlay.backgroundUrl?.takeIf { it.isNotBlank() } ?: overlay.posterUrl
     val isSolid = ScoldColors.surfaceStyle == "Solid"
+    val gradOn = ScoldColors.gradientsEnabled
+    val canvasBg = ScoldColors.Background
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF05060A))
+            .background(canvasBg)
     ) {
         // Full-bleed cinematic background poster / backdrop
         if (!artworkUrl.isNullOrBlank()) {
@@ -204,22 +206,26 @@ fun DirectPlayLoadingScreen(
             )
         }
 
-        // Rich multi-stop cinematic scrim for high legibility
+        // Rich multi-stop cinematic scrim anchored to active Background Style
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0xCC06080E),
-                        0.32f to Color(0x8A070910),
-                        0.68f to Color(0xD805070C),
-                        1.0f to Color(0xFA040509)
-                    )
+                    if (gradOn) {
+                        Brush.verticalGradient(
+                            0.0f to canvasBg.copy(alpha = 0.80f),
+                            0.32f to canvasBg.copy(alpha = 0.54f),
+                            0.68f to canvasBg.copy(alpha = 0.86f),
+                            1.0f to canvasBg.copy(alpha = 0.98f)
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(canvasBg.copy(alpha = 0.82f), canvasBg.copy(alpha = 0.82f)))
+                    }
                 )
         )
 
-        // Subtle accent halo behind the poster hero when not Solid
-        if (!isSolid) {
+        // Subtle accent halo behind the poster hero when gradients are enabled and not Solid
+        if (gradOn && !isSolid) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

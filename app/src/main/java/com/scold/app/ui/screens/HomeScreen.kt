@@ -212,9 +212,9 @@ fun HomeScreen(
             .ifBlank { "SRC" }
     }
 
-    val bgColor = if (ScoldColors.isLightMode) ScoldColors.Background else CinemaBlack
-    val primaryTextColor = if (ScoldColors.isLightMode) ScoldColors.TextPrimary else Color.White
-    val secondaryTextColor = if (ScoldColors.isLightMode) ScoldColors.TextSecondary else Color(0xFF9EA4AE)
+    val bgColor = ScoldColors.Background
+    val primaryTextColor = ScoldColors.TextPrimary
+    val secondaryTextColor = ScoldColors.TextSecondary
 
     Box(
         modifier = Modifier
@@ -377,16 +377,33 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.Start
         ) {
             val surfaceStyle = ScoldColors.surfaceStyle
-            val showTopSheen = surfaceStyle == "Liquid Glass"
+            val gradOn = ScoldColors.gradientsEnabled
+            val showTopSheen = surfaceStyle == "Liquid Glass" && gradOn
             val leftPillFill = when (surfaceStyle) {
-                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF1A1816), Color(0xFF1A1816)))
-                "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xDC24201B), Color(0xD41B1815)))
-                else -> Brush.verticalGradient(listOf(Color(0x6E2A2218), Color(0x5A16120D)))
+                "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                "Frosted Glass" -> {
+                    val top = ScoldColors.SurfaceElevated.copy(alpha = 0.90f)
+                    val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.84f) else top
+                    Brush.verticalGradient(listOf(top, bot))
+                }
+                else -> {
+                    val top = ScoldColors.GlassFillElevated.copy(alpha = 0.72f)
+                    val bot = if (gradOn) ScoldColors.Background.copy(alpha = 0.56f) else top
+                    Brush.verticalGradient(listOf(top, bot))
+                }
             }
             val topPillBorder = when (surfaceStyle) {
-                "Solid" -> Brush.verticalGradient(listOf(Color(0xFF2D2B28), Color(0xFF2D2B28)))
-                "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.10f)))
-                else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
+                "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                "Frosted Glass" -> if (gradOn) {
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), ScoldColors.Border))
+                } else {
+                    Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                }
+                else -> if (gradOn) {
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
+                } else {
+                    Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                }
             }
 
             // Left floating Source Switcher Pill
@@ -537,6 +554,42 @@ fun HomeScreen(
                                     }
                                 )
                             }
+                        }
+
+                        HorizontalDivider(color = ScoldColors.Border)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ScoldColors.CrimsonSoft)
+                                .liquidClickable(pressedScale = 0.97f, haptic = true) {
+                                    providerMenuExpanded = false
+                                    onNavigateToRepos()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Extension,
+                                contentDescription = null,
+                                tint = ScoldColors.CrimsonBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Manage Sources & Repositories",
+                                color = ScoldColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = ScoldColors.CrimsonBright,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -1024,9 +1077,11 @@ private fun HomeOnboardingHero(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF121620), CinemaBlack)
-                )
+                if (ScoldColors.gradientsEnabled) {
+                    Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
+                } else {
+                    Brush.verticalGradient(listOf(ScoldColors.Background, ScoldColors.Background))
+                }
             )
             .statusBarsPadding()
             .padding(horizontal = 24.dp)

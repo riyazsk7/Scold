@@ -169,72 +169,103 @@ fun rememberGlassSpec(
 ): LiquidGlassSpec {
     val isLight = ScoldColors.isLightMode
     val style = ScoldColors.surfaceStyle
-    return remember(isLight, style, elevated, accentTinted, accentColor) {
+    val gradOn = ScoldColors.gradientsEnabled
+    val baseSurface = if (elevated) ScoldColors.SurfaceElevated else ScoldColors.Surface
+    val baseGlass = if (elevated) ScoldColors.GlassFillElevated else ScoldColors.GlassFill
+    val borderColor = ScoldColors.Border
+    val accentEnd = ScoldColors.AccentEnd
+
+    return remember(isLight, style, gradOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd) {
         val fill = when (style) {
             "Solid" -> when {
-                accentTinted -> Brush.verticalGradient(
-                    listOf(
-                        accentColor.copy(alpha = if (isLight) 0.14f else 0.22f),
-                        accentColor.copy(alpha = if (isLight) 0.14f else 0.22f)
-                    )
-                )
-                elevated && isLight -> Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF)))
-                elevated -> Brush.verticalGradient(listOf(Color(0xFF1A1D24), Color(0xFF1A1D24)))
-                isLight -> Brush.verticalGradient(listOf(Color(0xFFF6F8FC), Color(0xFFF6F8FC)))
-                else -> Brush.verticalGradient(listOf(Color(0xFF121419), Color(0xFF121419)))
+                accentTinted -> {
+                    val c = accentColor.copy(alpha = if (isLight) 0.14f else 0.22f)
+                    Brush.verticalGradient(listOf(c, c))
+                }
+                else -> Brush.verticalGradient(listOf(baseSurface, baseSurface))
             }
             "Frosted Glass" -> when {
-                accentTinted -> Brush.verticalGradient(
-                    listOf(
-                        accentColor.copy(alpha = if (isLight) 0.18f else 0.24f),
-                        accentColor.copy(alpha = if (isLight) 0.16f else 0.20f)
+                accentTinted -> if (gradOn) {
+                    Brush.verticalGradient(
+                        listOf(
+                            accentColor.copy(alpha = if (isLight) 0.18f else 0.24f),
+                            accentEnd.copy(alpha = if (isLight) 0.10f else 0.16f)
+                        )
                     )
-                )
-                elevated && isLight -> Brush.verticalGradient(listOf(Color(0xEEFAFBFD), Color(0xE6EEF2F8)))
-                elevated -> Brush.verticalGradient(listOf(Color(0xEA222630), Color(0xE61C2029)))
-                isLight -> Brush.verticalGradient(listOf(Color(0xE0F5F7FC), Color(0xDAEBF0F8)))
-                else -> Brush.verticalGradient(listOf(Color(0xDD1A1E28), Color(0xD6161922)))
+                } else {
+                    val c = accentColor.copy(alpha = if (isLight) 0.16f else 0.20f)
+                    Brush.verticalGradient(listOf(c, c))
+                }
+                else -> {
+                    val top = baseSurface.copy(alpha = if (elevated) 0.94f else 0.88f)
+                    val bot = if (gradOn) baseGlass.copy(alpha = if (elevated) 0.90f else 0.84f) else top
+                    Brush.verticalGradient(listOf(top, bot))
+                }
             }
             else -> when { // Liquid Glass
-                accentTinted -> Brush.linearGradient(
-                    listOf(
-                        accentColor.copy(alpha = if (isLight) 0.18f else 0.26f),
-                        accentColor.copy(alpha = if (isLight) 0.08f else 0.10f)
+                accentTinted -> if (gradOn) {
+                    Brush.linearGradient(
+                        listOf(
+                            accentColor.copy(alpha = if (isLight) 0.18f else 0.26f),
+                            accentEnd.copy(alpha = if (isLight) 0.08f else 0.12f)
+                        )
                     )
-                )
-                elevated && isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), Color(0xD4F0F4FC)))
-                elevated -> Brush.verticalGradient(listOf(Color(0xCC1B2232), Color(0xBA0F1420)))
-                isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xC2F3F6FC)))
-                else -> Brush.verticalGradient(listOf(Color(0xAD171E2E), Color(0x960D121D)))
+                } else {
+                    val c = accentColor.copy(alpha = if (isLight) 0.16f else 0.22f)
+                    Brush.verticalGradient(listOf(c, c))
+                }
+                else -> {
+                    val top = baseGlass.copy(alpha = if (elevated) 0.82f else 0.72f)
+                    val bot = if (gradOn) ScoldColors.Background.copy(alpha = if (elevated) 0.72f else 0.62f) else top
+                    Brush.verticalGradient(listOf(top, bot))
+                }
             }
         }
         val border = when (style) {
             "Solid" -> when {
-                accentTinted -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.7f), accentColor.copy(alpha = 0.7f)))
-                isLight -> Brush.verticalGradient(listOf(Color(0x1A0E121B), Color(0x1A0E121B)))
-                else -> Brush.verticalGradient(listOf(Color(0xFF282C36), Color(0xFF282C36)))
+                accentTinted -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.75f), accentColor.copy(alpha = 0.75f)))
+                else -> Brush.verticalGradient(listOf(borderColor, borderColor))
             }
             "Frosted Glass" -> when {
-                accentTinted -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor.copy(alpha = 0.45f)))
-                isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color(0x260E121B)))
-                else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))
+                accentTinted -> if (gradOn) {
+                    Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentEnd.copy(alpha = 0.40f)))
+                } else {
+                    Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.55f), accentColor.copy(alpha = 0.55f)))
+                }
+                else -> if (gradOn) {
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.85f else 0.18f), borderColor))
+                } else {
+                    Brush.verticalGradient(listOf(borderColor, borderColor))
+                }
             }
             else -> when { // Liquid Glass
-                accentTinted -> Brush.linearGradient(
-                    listOf(
-                        accentColor.copy(alpha = 0.74f),
-                        Color.White.copy(alpha = 0.28f),
-                        accentColor.copy(alpha = 0.38f)
+                accentTinted -> if (gradOn) {
+                    Brush.linearGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.74f),
+                            Color.White.copy(alpha = 0.28f),
+                            accentEnd.copy(alpha = 0.42f)
+                        )
                     )
-                )
-                isLight -> Brush.verticalGradient(listOf(Color.White, Color(0x280E121B)))
-                else -> Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (elevated) 0.32f else 0.24f),
-                        Color.White.copy(alpha = 0.06f),
-                        ScoldColors.AccentEnd.copy(alpha = if (elevated) 0.22f else 0.12f)
+                } else {
+                    Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.65f)))
+                }
+                isLight -> if (gradOn) {
+                    Brush.verticalGradient(listOf(Color.White, borderColor))
+                } else {
+                    Brush.verticalGradient(listOf(borderColor, borderColor))
+                }
+                else -> if (gradOn) {
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (elevated) 0.34f else 0.24f),
+                            Color.White.copy(alpha = 0.06f),
+                            accentEnd.copy(alpha = if (elevated) 0.24f else 0.14f)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(listOf(borderColor, borderColor))
+                }
             }
         }
         LiquidGlassSpec(
@@ -250,7 +281,8 @@ fun rememberGlassSpec(
 }
 
 /**
- * Multi-layer adaptive container transforming smoothly between Liquid Glass, Frosted Glass, and Solid.
+ * Multi-layer adaptive container transforming smoothly between Liquid Glass, Frosted Glass, and Solid,
+ * and following Background Style, Theme Mode, Accent, and Gradients On/Off.
  */
 @Composable
 fun LiquidGlassPanel(
@@ -268,7 +300,7 @@ fun LiquidGlassPanel(
         accentTinted = accentTinted,
         accentColor = accentColor
     )
-    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass"
+    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled
     val base = modifier
         .clip(shape)
         .background(spec.fillBrush, shape)
@@ -284,7 +316,8 @@ fun LiquidGlassPanel(
 }
 
 /**
- * Pill-shaped adaptive surface transforming smoothly between Liquid Glass, Frosted Glass, and Solid.
+ * Pill-shaped adaptive surface transforming smoothly between Liquid Glass, Frosted Glass, and Solid,
+ * following Background Style and Gradients On/Off.
  */
 @Composable
 fun LiquidGlassPill(
@@ -296,43 +329,65 @@ fun LiquidGlassPill(
 ) {
     val isLight = ScoldColors.isLightMode
     val style = ScoldColors.surfaceStyle
+    val gradOn = ScoldColors.gradientsEnabled
+    val surf = ScoldColors.SurfaceElevated
+    val glass = ScoldColors.GlassFillElevated
+    val borderCol = ScoldColors.Border
+    val accentEnd = ScoldColors.AccentEnd
+
     val fill = when (style) {
         "Solid" -> when {
             selected -> Brush.verticalGradient(listOf(accentColor, accentColor))
-            isLight -> Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF)))
-            else -> Brush.verticalGradient(listOf(Color(0xFF1A1D24), Color(0xFF1A1D24)))
+            else -> Brush.verticalGradient(listOf(surf, surf))
         }
         "Frosted Glass" -> when {
-            selected -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentColor.copy(alpha = 0.24f)))
-            isLight -> Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xDCEEF2F9)))
-            else -> Brush.verticalGradient(listOf(Color(0xD6222631), Color(0xCC1B1F29)))
+            selected -> if (gradOn) {
+                Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentEnd.copy(alpha = 0.20f)))
+            } else {
+                val c = accentColor.copy(alpha = 0.24f)
+                Brush.verticalGradient(listOf(c, c))
+            }
+            else -> if (gradOn) {
+                Brush.verticalGradient(listOf(surf.copy(alpha = 0.90f), ScoldColors.Surface.copy(alpha = 0.84f)))
+            } else {
+                val c = surf.copy(alpha = 0.88f)
+                Brush.verticalGradient(listOf(c, c))
+            }
         }
         else -> when {
-            selected -> Brush.linearGradient(
-                listOf(
-                    accentColor.copy(alpha = if (isLight) 0.22f else 0.30f),
-                    ScoldColors.AccentEnd.copy(alpha = if (isLight) 0.14f else 0.22f)
+            selected -> if (gradOn) {
+                Brush.linearGradient(
+                    listOf(
+                        accentColor.copy(alpha = if (isLight) 0.22f else 0.30f),
+                        accentEnd.copy(alpha = if (isLight) 0.14f else 0.22f)
+                    )
                 )
-            )
-            isLight -> Brush.verticalGradient(listOf(Color(0xD9FFFFFF), Color(0xC2F1F5FC)))
-            else -> Brush.verticalGradient(listOf(Color(0x991C2434), Color(0x80121824)))
+            } else {
+                val c = accentColor.copy(alpha = if (isLight) 0.20f else 0.28f)
+                Brush.verticalGradient(listOf(c, c))
+            }
+            else -> if (gradOn) {
+                Brush.verticalGradient(listOf(glass.copy(alpha = 0.78f), ScoldColors.GlassFill.copy(alpha = 0.62f)))
+            } else {
+                val c = glass.copy(alpha = 0.72f)
+                Brush.verticalGradient(listOf(c, c))
+            }
         }
     }
     val border = when (style) {
-        "Solid" -> when {
-            selected -> Brush.verticalGradient(listOf(accentColor, accentColor))
-            isLight -> Brush.verticalGradient(listOf(Color(0x1F0E121B), Color(0x1F0E121B)))
-            else -> Brush.verticalGradient(listOf(Color(0xFF2D323E), Color(0xFF2D323E)))
-        }
-        "Frosted Glass" -> when {
-            selected -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.45f)))
-            isLight -> Brush.verticalGradient(listOf(Color.White, Color(0x220E121B)))
-            else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))
-        }
-        else -> when {
-            selected -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.48f), accentColor.copy(alpha = 0.72f)))
-            isLight -> Brush.verticalGradient(listOf(Color.White, Color(0x220E121B)))
-            else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f)))
+        "Solid" -> if (selected) Brush.verticalGradient(listOf(accentColor, accentColor))
+        else Brush.verticalGradient(listOf(borderCol, borderCol))
+        "Frosted Glass" -> if (selected) {
+            if (gradOn) Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentEnd.copy(alpha = 0.45f)))
+            else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor.copy(alpha = 0.6f)))
+        } else Brush.verticalGradient(listOf(borderCol, borderCol))
+        else -> if (selected) {
+            if (gradOn) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.48f), accentColor.copy(alpha = 0.72f)))
+            else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.7f), accentColor.copy(alpha = 0.7f)))
+        } else if (gradOn) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.9f else 0.24f), borderCol))
+        } else {
+            Brush.verticalGradient(listOf(borderCol, borderCol))
         }
     }
     val base = modifier
@@ -346,8 +401,8 @@ fun LiquidGlassPill(
 }
 
 /**
- * Dynamic ambient backdrop adapting to Liquid Glass (drifting orbs), Frosted Glass (calm soft tint),
- * and Solid (clean flat canvas).
+ * Dynamic ambient backdrop adapting to Background Style, Theme Mode, Surface Style,
+ * and Gradients On/Off. Always honors ScoldColors.Background.
  */
 @Composable
 fun LiquidAtmosphereBackdrop(
@@ -356,11 +411,14 @@ fun LiquidAtmosphereBackdrop(
 ) {
     val isLight = ScoldColors.isLightMode
     val style = ScoldColors.surfaceStyle
-    if (style == "Solid" || (!subtleOrbs && !isLight)) {
+    val bg = ScoldColors.Background
+    val showOrbs = ScoldColors.gradientsEnabled && style != "Solid" && (subtleOrbs || isLight)
+
+    if (!showOrbs) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(if (!subtleOrbs && !isLight) Color(0xFF050507) else ScoldColors.Background)
+                .background(bg)
         )
         return
     }
@@ -379,10 +437,9 @@ fun LiquidAtmosphereBackdrop(
         anim
     } else 0.35f
 
-    val bg = ScoldColors.Background
     val orbScale = if (style == "Frosted Glass") 0.50f else 1.0f
-    val orbA = ScoldColors.Crimson.copy(alpha = (if (isLight) 0.14f else 0.16f) * orbScale)
-    val orbB = ScoldColors.AccentEnd.copy(alpha = (if (isLight) 0.11f else 0.14f) * orbScale)
+    val orbA = ScoldColors.Crimson.copy(alpha = (if (isLight) 0.14f else 0.18f) * orbScale)
+    val orbB = ScoldColors.AccentEnd.copy(alpha = (if (isLight) 0.11f else 0.15f) * orbScale)
 
     Canvas(
         modifier = modifier

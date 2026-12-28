@@ -301,6 +301,7 @@ data class ScoldSettings(
     // 1. Appearance
     val themeMode: String = "Dark", // Dark, Light, System
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Frosted Glass, Solid
+    val gradientsEnabled: Boolean = true,
     val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val dynamicColors: Boolean = false,
     val backgroundStyle: String = "Obsidian", // Obsidian, AMOLED, Midnight, Graphite

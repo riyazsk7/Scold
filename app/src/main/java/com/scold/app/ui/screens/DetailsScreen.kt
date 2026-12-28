@@ -113,7 +113,7 @@ fun DetailsOverlay(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 300 }
     }
     val topBarBg by animateColorAsState(
-        targetValue = if (scrolledPastHero) Color(0xE60A0C12) else Color.Transparent,
+        targetValue = if (scrolledPastHero) ScoldColors.Background.copy(alpha = 0.92f) else Color.Transparent,
         label = "details_topbar_bg"
     )
 
@@ -250,13 +250,22 @@ fun DetailsOverlay(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0x5205070C),
-                                        Color(0xDB05070C),
-                                        ScoldColors.Background
+                                if (ScoldColors.gradientsEnabled) {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            ScoldColors.Background.copy(alpha = 0.36f),
+                                            ScoldColors.Background.copy(alpha = 0.86f),
+                                            ScoldColors.Background
+                                        )
                                     )
-                                )
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            ScoldColors.Background.copy(alpha = 0.82f),
+                                            ScoldColors.Background.copy(alpha = 0.82f)
+                                        )
+                                    )
+                                }
                             )
                     )
                 }
@@ -282,14 +291,23 @@ fun DetailsOverlay(
                                     .fillMaxWidth()
                                     .height(310.dp)
                                     .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color(0xB307080B),
-                                                Color(0x3307080B),
-                                                Color(0xEE07080B),
-                                                ScoldColors.Background
+                                        if (ScoldColors.gradientsEnabled) {
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    ScoldColors.Background.copy(alpha = 0.65f),
+                                                    ScoldColors.Background.copy(alpha = 0.22f),
+                                                    ScoldColors.Background.copy(alpha = 0.90f),
+                                                    ScoldColors.Background
+                                                )
                                             )
-                                        )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    ScoldColors.Background.copy(alpha = 0.58f),
+                                                    ScoldColors.Background.copy(alpha = 0.58f)
+                                                )
+                                            )
+                                        }
                                     )
                             )
 

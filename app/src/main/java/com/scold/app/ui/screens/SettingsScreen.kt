@@ -501,7 +501,7 @@ fun SettingsScreen(
                         Column {
                             filteredSections.forEachIndexed { idx, item ->
                                 val liveTag = when (item) {
-                                    SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.themeMode}"
+                                    SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.backgroundStyle}"
                                     SettingsSection.Player -> if (state.settings.directPlayMovies) "Direct Play" else state.settings.defaultPlayer
                                     SettingsSection.Streaming -> state.settings.bufferingProfile
                                     SettingsSection.Downloads -> state.settings.downloadQuality
@@ -888,6 +888,12 @@ private fun AppearanceSectionContent(
             ChipSelector("Background Style", ScoldColors.backgroundOptions, s.backgroundStyle) { b ->
                 onUpdate { it.copy(backgroundStyle = b) }
             }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                "Gradients & Glow",
+                "Enable ambient orbs, glossy sheens, and gradient accents across all screens",
+                s.gradientsEnabled
+            ) { v -> onUpdate { it.copy(gradientsEnabled = v) } }
             Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "Dynamic colors (Material You)",

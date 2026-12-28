@@ -53,6 +53,9 @@ object ScoldColors {
     var surfaceStyle by mutableStateOf("Liquid Glass")
         private set
 
+    var gradientsEnabled by mutableStateOf(true)
+        private set
+
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
 
     val GlassSurface = Color(0xBD101521)
@@ -74,6 +77,7 @@ object ScoldColors {
     private var lastBgStyle: String = ""
     private var lastDynamicPrimary: Color? = null
     private var lastSurfaceStyle: String = ""
+    private var lastGradientsEnabled: Boolean? = null
 
     var AccentBrush: Brush by mutableStateOf(Brush.linearGradient(listOf(Crimson, AccentEnd)))
         private set
@@ -118,30 +122,62 @@ object ScoldColors {
         useLight: Boolean,
         backgroundStyle: String,
         dynamicPrimary: Color? = null,
-        uiSurfaceStyle: String = "Liquid Glass"
+        uiSurfaceStyle: String = "Liquid Glass",
+        gradientsOn: Boolean = true
     ) {
         if (lastAccent == accentName &&
             lastUseLight == useLight &&
             lastBgStyle == backgroundStyle &&
             lastDynamicPrimary == dynamicPrimary &&
-            lastSurfaceStyle == uiSurfaceStyle
+            lastSurfaceStyle == uiSurfaceStyle &&
+            lastGradientsEnabled == gradientsOn
         ) return
         lastAccent = accentName
         lastUseLight = useLight
         lastBgStyle = backgroundStyle
         lastDynamicPrimary = dynamicPrimary
         lastSurfaceStyle = uiSurfaceStyle
+        lastGradientsEnabled = gradientsOn
         surfaceStyle = uiSurfaceStyle
+        gradientsEnabled = gradientsOn
 
         isLightMode = useLight
         if (useLight) {
-            Background = Color(0xFFEEF2F9)
-            Surface = Color(0xD9FFFFFF)
-            SurfaceElevated = Color(0xEBF5F8FE)
-            SurfaceBright = Color(0xFFE4EAF5)
-            Border = Color(0x1F0E121B)
-            GlassFill = Color(0xC2FFFFFF)
-            GlassFillElevated = Color(0xE0FFFFFF)
+            when (backgroundStyle) {
+                "AMOLED" -> {
+                    Background = Color(0xFFFFFFFF)
+                    Surface = Color(0xFFF7F8FA)
+                    SurfaceElevated = Color(0xFFFFFFFF)
+                    SurfaceBright = Color(0xFFECEFF4)
+                    GlassFill = Color(0xE8FFFFFF)
+                    GlassFillElevated = Color(0xF5FFFFFF)
+                }
+                "Midnight" -> {
+                    Background = Color(0xFFE2EBF8)
+                    Surface = Color(0xFFD9E5F5)
+                    SurfaceElevated = Color(0xFFEDF3FC)
+                    SurfaceBright = Color(0xFFD0DEF2)
+                    GlassFill = Color(0xD4EDF3FC)
+                    GlassFillElevated = Color(0xEBF4F8FE)
+                }
+                "Graphite" -> {
+                    Background = Color(0xFFE6E8EC)
+                    Surface = Color(0xFFF0F2F5)
+                    SurfaceElevated = Color(0xFFF8F9FB)
+                    SurfaceBright = Color(0xFFDCDFE5)
+                    GlassFill = Color(0xDCF2F4F7)
+                    GlassFillElevated = Color(0xEFFAFAFC)
+                }
+                else -> {
+                    Background = Color(0xFFEEF2F9)
+                    Surface = Color(0xFFF6F8FC)
+                    SurfaceElevated = Color(0xFFFFFFFF)
+                    SurfaceBright = Color(0xFFE4EAF5)
+                    GlassFill = Color(0xD6FFFFFF)
+                    GlassFillElevated = Color(0xEBFFFFFF)
+                }
+            }
+            Border = Color(0x220E121B)
             TextPrimary = Color(0xFF0A0E17)
             TextSecondary = Color(0xFF4A556A)
             TextMuted = Color(0xFF727E94)
@@ -149,39 +185,39 @@ object ScoldColors {
             when (backgroundStyle) {
                 "AMOLED" -> {
                     Background = Color(0xFF000000)
-                    Surface = Color(0xCC090B10)
-                    SurfaceElevated = Color(0xD9121620)
-                    SurfaceBright = Color(0xE61C2230)
+                    Surface = Color(0xFF07080B)
+                    SurfaceElevated = Color(0xFF101218)
+                    SurfaceBright = Color(0xFF1A1E28)
                     Border = Color(0x26FFFFFF)
-                    GlassFill = Color(0x9E0F131D)
-                    GlassFillElevated = Color(0xC7161C2A)
+                    GlassFill = Color(0xC20A0C11)
+                    GlassFillElevated = Color(0xDB12151E)
                 }
                 "Midnight" -> {
-                    Background = Color(0xFF040812)
-                    Surface = Color(0xCC0A1324)
-                    SurfaceElevated = Color(0xD9111E38)
-                    SurfaceBright = Color(0xE61A2B4C)
-                    Border = Color(0x2B9AC2FF)
-                    GlassFill = Color(0xA6101C34)
-                    GlassFillElevated = Color(0xCC162644)
+                    Background = Color(0xFF071226)
+                    Surface = Color(0xFF0D1D3B)
+                    SurfaceElevated = Color(0xFF14284E)
+                    SurfaceBright = Color(0xFF1E3766)
+                    Border = Color(0x309AC2FF)
+                    GlassFill = Color(0xBD0F2040)
+                    GlassFillElevated = Color(0xDA162B54)
                 }
                 "Graphite" -> {
-                    Background = Color(0xFF0E1015)
-                    Surface = Color(0xCC171A22)
-                    SurfaceElevated = Color(0xD9202530)
-                    SurfaceBright = Color(0xE62A303E)
-                    Border = Color(0x29FFFFFF)
-                    GlassFill = Color(0xAD1E222D)
-                    GlassFillElevated = Color(0xD1252B38)
+                    Background = Color(0xFF181A20)
+                    Surface = Color(0xFF22252E)
+                    SurfaceElevated = Color(0xFF2C303B)
+                    SurfaceBright = Color(0xFF373C4A)
+                    Border = Color(0x2EFFFFFF)
+                    GlassFill = Color(0xC4242832)
+                    GlassFillElevated = Color(0xDE2E3340)
                 }
-                else -> {
-                    Background = Color(0xFF05070C)
-                    Surface = Color(0xCC0D111B)
-                    SurfaceElevated = Color(0xD9151B28)
-                    SurfaceBright = Color(0xE620283B)
+                else -> { // Obsidian
+                    Background = Color(0xFF07090F)
+                    Surface = Color(0xFF10141E)
+                    SurfaceElevated = Color(0xFF171D2B)
+                    SurfaceBright = Color(0xFF222A3D)
                     Border = Color(0x28FFFFFF)
-                    GlassFill = Color(0xA6141B29)
-                    GlassFillElevated = Color(0xCC1B2334)
+                    GlassFill = Color(0xB8131824)
+                    GlassFillElevated = Color(0xD41B2232)
                 }
             }
             TextPrimary = Color(0xFFF6F8FC)
@@ -195,13 +231,17 @@ object ScoldColors {
             CrimsonSoft = dynamicPrimary.copy(alpha = 0.24f)
             AccentEnd = dynamicPrimary
             AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
-            GlassEdgeBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
-                    Color.White.copy(alpha = if (useLight) 0.16f else 0.08f),
-                    dynamicPrimary.copy(alpha = 0.22f)
+            GlassEdgeBrush = if (gradientsOn) {
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
+                        Color.White.copy(alpha = if (useLight) 0.16f else 0.08f),
+                        dynamicPrimary.copy(alpha = 0.22f)
+                    )
                 )
-            )
+            } else {
+                Brush.verticalGradient(listOf(Border, Border))
+            }
             return
         }
 
@@ -249,14 +289,22 @@ object ScoldColors {
                 AccentEnd = Color(0xFF7C6EFF)
             }
         }
-        AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
-        GlassEdgeBrush = Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
-                Color.White.copy(alpha = if (useLight) 0.14f else 0.08f),
-                AccentEnd.copy(alpha = if (useLight) 0.18f else 0.18f)
+        AccentBrush = if (gradientsOn) {
+            Brush.linearGradient(listOf(Crimson, AccentEnd))
+        } else {
+            Brush.verticalGradient(listOf(Crimson, Crimson))
+        }
+        GlassEdgeBrush = if (gradientsOn) {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
+                    Color.White.copy(alpha = if (useLight) 0.14f else 0.08f),
+                    AccentEnd.copy(alpha = 0.18f)
+                )
             )
-        )
+        } else {
+            Brush.verticalGradient(listOf(Border, Border))
+        }
     }
 }
 
@@ -321,6 +369,7 @@ fun ScoldTheme(
     fontScaleMultiplier: Float = 1.0f,
     uiDensity: String = "Comfortable",
     uiSurfaceStyle: String = "Liquid Glass",
+    gradientsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -340,7 +389,8 @@ fun ScoldTheme(
         useLight = !useDark,
         backgroundStyle = backgroundStyle,
         dynamicPrimary = dynamicScheme?.primary,
-        uiSurfaceStyle = uiSurfaceStyle
+        uiSurfaceStyle = uiSurfaceStyle,
+        gradientsOn = gradientsEnabled
     )
 
     val scheme = dynamicScheme?.copy(
