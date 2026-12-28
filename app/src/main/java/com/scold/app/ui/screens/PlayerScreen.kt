@@ -286,6 +286,8 @@ fun PlayerOverlay(
 
     DisposableEffect(Unit) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val originalBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         activity?.requestedOrientation = when (settings.fullscreenOrientation) {
             "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             "Reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
@@ -304,7 +306,12 @@ fun PlayerOverlay(
             onSaveProgress(request, pos, dur)
             exoPlayer.release()
             activity?.requestedOrientation = originalOrientation
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.window?.let { win ->
+                val lp = win.attributes
+                lp.screenBrightness = originalBrightness
+                win.attributes = lp
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -1539,17 +1546,40 @@ private fun formatPlaybackError(error: PlaybackException, stream: StreamSource?)
     return if (host.isNotBlank() && !codeLabel.contains(host)) "$codeLabel\nHost: $host" else codeLabel
 }
 
-private fun openExternalPlayer(context: Context, stream: StreamSource, title: String) {
-    runCatching {
+internal fun openExternalPlayer(context: Context, stream: StreamSource, title: String): Boolean {
+    return runCatching {
+        val headersList = mutableListOf<String>()
+        val seenKeys = mutableSetOf<String>()
+        stream.headers.forEach { (k, v) ->
+            val key = k.trim()
+            val value = v.replace("\r", "").replace("\n", "").trim()
+            if (key.isNotEmpty() && value.isNotEmpty()) {
+                headersList.add(key)
+                headersList.add(value)
+                seenKeys.add(key.lowercase())
+            }
+        }
+        if (stream.referer.isNotBlank() && "referer" !in seenKeys) {
+            headersList.add("Referer")
+            headersList.add(stream.referer.trim())
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(stream.url), "video/*")
             putExtra("title", title)
-            if (stream.referer.isNotBlank()) {
-                putExtra("headers", arrayOf("Referer", stream.referer))
+            if (headersList.isNotEmpty()) {
+                putExtra("headers", headersList.toTypedArray())
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(Intent.createChooser(intent, "Open stream in player"))
+        true
+    }.getOrElse {
+        android.widget.Toast.makeText(
+            context,
+            "No external video player found on this device",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        false
     }
 }
 

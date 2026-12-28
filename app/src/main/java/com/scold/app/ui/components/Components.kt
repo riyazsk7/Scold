@@ -78,7 +78,10 @@ import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
 
 @Composable
-fun ScoldBrandMark(modifier: Modifier = Modifier) {
+fun ScoldBrandMark(
+    modifier: Modifier = Modifier,
+    textColor: Color = ScoldColors.TextPrimary
+) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +109,7 @@ fun ScoldBrandMark(modifier: Modifier = Modifier) {
                 letterSpacing = 0.6.sp,
                 fontSize = 20.sp
             ),
-            color = Color.White
+            color = textColor
         )
     }
 }

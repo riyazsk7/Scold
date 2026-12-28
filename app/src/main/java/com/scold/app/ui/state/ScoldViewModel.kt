@@ -105,6 +105,7 @@ data class ScoldUiState(
     val foundSubtitles: List<SubtitleItem> = emptyList(),
     val directPlayStatus: String? = null,
     val sourceUnavailablePrompt: SourceUnavailablePrompt? = null,
+    val pendingExternalStream: Pair<StreamSource, String>? = null,
     val playerRequest: PlayerLaunchRequest? = null,
     val settings: ScoldSettings = ScoldSettings(),
     val statusMessage: String? = null
@@ -125,6 +126,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var autoSyncJob: Job? = null
     private var directPlayJob: Job? = null
+    private var homeJob: Job? = null
+    private var detailsJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -141,6 +144,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
             val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
+            val savedMediaSources = withContext(Dispatchers.IO) { store.loadMediaSources() }
             val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
             val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
             val cachedHome = withContext(Dispatchers.IO) { store.loadCachedHomeSections() }
@@ -160,6 +164,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     heroItem = initialHeroes.firstOrNull(),
                     myList = savedList,
                     continueWatching = savedCw,
+                    mediaSources = savedMediaSources,
                     recentSearches = savedSearches,
                     activeAccount = savedAccount,
                     availableStorageBytes = availBytes,
@@ -747,7 +752,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshHome(providerFilter: String = _uiState.value.selectedHomeProvider) {
-        viewModelScope.launch {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingHome = true, homeErrors = emptyList()) }
             val result = mediaRepo.loadHomeSections(providerFilter)
             val heroCandidates = buildHeroCandidates(result.sections)
@@ -832,7 +838,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     // --- Details & Streams ---
 
     fun openDetails(item: MediaItem) {
-        viewModelScope.launch {
+        detailsJob?.cancel()
+        detailsJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     selectedPreviewItem = item,
@@ -885,14 +892,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissDetails() {
+        detailsJob?.cancel()
+        detailsJob = null
         _uiState.update {
             it.copy(
                 selectedPreviewItem = null,
                 selectedDetails = null,
+                isLoadingDetails = false,
                 detailsError = null,
                 streamPickerVisible = false
             )
         }
+    }
+
+    fun clearPendingExternalStream() {
+        _uiState.update { it.copy(pendingExternalStream = null) }
     }
 
     fun cancelDirectPlay() {
@@ -1345,6 +1359,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 if (stickyKey != null && match == null) {
                     showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(chosen)}")
                 }
+                if (_uiState.value.settings.defaultPlayer == "External" &&
+                    !chosen.url.startsWith("file://")
+                ) {
+                    val fullTitle = if (!cw.episodeLabel.isNullOrBlank()) "${cw.title} • ${cw.episodeLabel}" else cw.title
+                    _uiState.update { it.copy(pendingExternalStream = chosen to fullTitle) }
+                    return@onSuccess
+                }
                 val reordered = listOf(chosen) + sorted.filterNot { it.url == chosen.url }
                 val epList = loadedDetails?.episodes.orEmpty()
                 val epIdx = epList.indexOfFirst { it.data == targetData }
@@ -1523,6 +1544,20 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val idx = details.episodes.indexOfFirst { it.data == episode.data }
             if (idx in 0 until details.episodes.lastIndex) details.episodes[idx + 1] else null
         } else null
+
+        if (_uiState.value.settings.defaultPlayer == "External" &&
+            !selectedStream.url.startsWith("file://")
+        ) {
+            val fullTitle = if (subtitleLabel.isNotBlank()) "${details.title} • $subtitleLabel" else details.title
+            _uiState.update {
+                it.copy(
+                    streamPickerVisible = false,
+                    directPlayStatus = null,
+                    pendingExternalStream = selectedStream to fullTitle
+                )
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
@@ -1766,7 +1801,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 coil.Coil.imageLoader(app).memoryCache?.clear()
                 coil.Coil.imageLoader(app).diskCache?.clear()
             }
-            runCatching { app.cacheDir.deleteRecursively() }
+            runCatching {
+                app.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            }
             refreshStorageStats()
             showStatus("Image & network cache cleared")
         }

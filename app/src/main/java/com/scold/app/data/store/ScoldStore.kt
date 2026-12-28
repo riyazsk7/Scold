@@ -104,7 +104,11 @@ class ScoldStore(context: Context) {
     fun loadActiveAccount(): UserAccount? = readJsonFile<UserAccount?>(file("active_account.json"), null)
     fun saveActiveAccount(account: UserAccount?) {
         val target = file("active_account.json")
-        if (account == null) target.delete() else writeJsonFile(target, account)
+        if (account == null) {
+            synchronized(ioLock) { target.delete() }
+        } else {
+            writeJsonFile(target, account)
+        }
     }
 
     fun loadLocalAccounts(): List<LocalAccountRecord> =

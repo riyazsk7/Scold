@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +77,41 @@ fun MyListScreen(
     onClearAllDownloads: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showClearDownloadsDialog by remember { mutableStateOf(false) }
+
+    if (showClearDownloadsDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showClearDownloadsDialog = false },
+            containerColor = ScoldColors.SurfaceElevated,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("Clear all downloads?", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "This will permanently delete all ${state.downloads.size} downloaded item${if (state.downloads.size == 1) "" else "s"} (${formatBytes(state.downloadStorageBytes)}) from your device.",
+                    color = ScoldColors.TextSecondary,
+                    fontSize = 13.5.sp
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        showClearDownloadsDialog = false
+                        onClearAllDownloads()
+                    },
+                    shape = CircleShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = ScoldColors.Danger,
+                        contentColor = Color.White
+                    )
+                ) { Text("Clear All", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDownloadsDialog = false }) {
+                    Text("Cancel", color = ScoldColors.TextSecondary)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -92,7 +128,7 @@ fun MyListScreen(
         Surface(
             shape = CircleShape,
             color = ScoldColors.Surface,
-            border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+            border = BorderStroke(0.7.dp, ScoldColors.Border),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -111,7 +147,7 @@ fun MyListScreen(
                     val selected = idx == selectedTab
                     Surface(
                         shape = CircleShape,
-                        color = if (selected) Color.White else Color.Transparent,
+                        color = if (selected) ScoldColors.TextPrimary else Color.Transparent,
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
@@ -121,7 +157,7 @@ fun MyListScreen(
                             text = label,
                             fontSize = 11.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
+                            color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -198,8 +234,8 @@ fun MyListScreen(
                                     "Storage used: ${formatBytes(state.downloadStorageBytes)}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
-                                TextButton(onClick = onClearAllDownloads) {
-                                    Text("Clear All", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
+                                TextButton(onClick = { showClearDownloadsDialog = true }) {
+                                    Text("Clear All", color = ScoldColors.Danger, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -332,7 +368,7 @@ private fun DownloadRowCard(
                     }
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                         IconButton(onClick = onPause) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = Color.White)
+                            Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = ScoldColors.TextPrimary)
                         }
                     }
                     DownloadStatus.PAUSED, DownloadStatus.FAILED -> {

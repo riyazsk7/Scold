@@ -39,9 +39,11 @@ private class InMemoryCookieJar : CookieJar {
         val key = url.host.lowercase()
         val list = store.getOrPut(key) { mutableListOf() }
         synchronized(list) {
+            val now = System.currentTimeMillis()
+            list.removeAll { it.expiresAt <= now }
             cookies.forEach { incoming ->
                 list.removeAll { it.name == incoming.name && it.path == incoming.path }
-                if (incoming.expiresAt > System.currentTimeMillis()) {
+                if (incoming.expiresAt > now) {
                     list.add(incoming)
                 }
             }
@@ -104,6 +106,9 @@ class ScoldApp : Application(), ImageLoaderFactory {
     lateinit var playerHttpClient: OkHttpClient
         private set
 
+    @Volatile
+    private var activeUserAgent: String = ScoldSettings.DEFAULT_USER_AGENT
+
     lateinit var store: ScoldStore
         private set
     lateinit var repositoryManager: RepositoryManager
@@ -126,6 +131,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         com.lagradost.cloudstream3.CloudStreamApp.setAppContext(this)
         store = ScoldStore(this)
         val initialSettings = store.loadSettings()
+        activeUserAgent = initialSettings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(initialSettings)
         playerHttpClient = buildPlayerHttpClient(initialSettings)
         applyClientToCloudStream(httpClient)
@@ -140,7 +146,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         downloadManager = DownloadManager(
             context = this,
             store = store,
-            clientProvider = { playerHttpClient }
+            clientProvider = { playerHttpClient },
+            userAgentProvider = { activeUserAgent }
         )
         authSyncManager = AuthSyncManager(
             store = store,
@@ -202,6 +209,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
     }.getOrDefault(0L)
 
     fun rebuildHttpClient(settings: ScoldSettings) {
+        activeUserAgent = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(settings)
         playerHttpClient = buildPlayerHttpClient(settings)
         applyClientToCloudStream(httpClient)

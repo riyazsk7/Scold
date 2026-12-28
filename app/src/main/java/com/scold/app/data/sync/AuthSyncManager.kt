@@ -129,9 +129,16 @@ class AuthSyncManager(
             } else {
                 val record = store.loadLocalAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
                     ?: error("No account found for $email. Tap Create Account to get started.")
-                val computed = hashPassword(record.saltHex, password)
-                if (computed != record.passwordHashHex) {
+                if (!verifyPassword(record.saltHex, password, record.passwordHashHex)) {
                     error("Incorrect password")
+                }
+                // Upgrade legacy single-pass SHA-256 hashes seamlessly on sign-in
+                if (!record.passwordHashHex.startsWith(PBKDF2_PREFIX)) {
+                    val upgraded = record.copy(passwordHashHex = hashPassword(record.saltHex, password))
+                    val all = store.loadLocalAccounts().map {
+                        if (it.email.equals(record.email, ignoreCase = true)) upgraded else it
+                    }
+                    store.saveLocalAccounts(all)
                 }
                 val account = UserAccount(
                     email = record.email,
@@ -289,11 +296,50 @@ class AuthSyncManager(
     }
 
     private fun hashPassword(saltHex: String, password: String): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        md.update(saltHex.toByteArray())
-        md.update(password.toByteArray())
-        return md.digest().toHex()
+        val saltBytes = saltHex.hexToBytes()
+        val spec = javax.crypto.spec.PBEKeySpec(
+            password.toCharArray(),
+            saltBytes,
+            PBKDF2_ITERATIONS,
+            PBKDF2_KEY_BITS
+        )
+        val derived = javax.crypto.SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec)
+            .encoded
+        return "$PBKDF2_PREFIX${derived.toHex()}"
+    }
+
+    private fun verifyPassword(saltHex: String, password: String, storedHash: String): Boolean {
+        val expectedHex = if (storedHash.startsWith(PBKDF2_PREFIX)) {
+            hashPassword(saltHex, password)
+        } else {
+            val md = MessageDigest.getInstance("SHA-256")
+            md.update(saltHex.toByteArray())
+            md.update(password.toByteArray())
+            md.digest().toHex()
+        }
+        return MessageDigest.isEqual(
+            expectedHex.toByteArray(Charsets.UTF_8),
+            storedHash.toByteArray(Charsets.UTF_8)
+        )
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytes(): ByteArray {
+        val clean = trim()
+        if (clean.length % 2 != 0) return clean.toByteArray(Charsets.UTF_8)
+        return runCatching {
+            ByteArray(clean.length / 2) { i ->
+                clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrElse { clean.toByteArray(Charsets.UTF_8) }
+    }
+
+    companion object {
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val PBKDF2_KEY_BITS = 256
+        private const val PBKDF2_PREFIX = "pbkdf2_100k$"
+    }
 }

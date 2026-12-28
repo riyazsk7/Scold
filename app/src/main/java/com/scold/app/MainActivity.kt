@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.ui.screens.DetailsOverlay
 import com.scold.app.ui.screens.ExtensionsScreen
@@ -71,6 +73,7 @@ import com.scold.app.ui.screens.MyListScreen
 import com.scold.app.ui.screens.PlayerOverlay
 import com.scold.app.ui.screens.SearchScreen
 import com.scold.app.ui.screens.SettingsScreen
+import com.scold.app.ui.screens.openExternalPlayer
 import com.scold.app.ui.state.ScoldViewModel
 import com.scold.app.ui.theme.ScoldColors
 import com.scold.app.ui.theme.ScoldTheme
@@ -91,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: ScoldViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
         enableEdgeToEdge()
@@ -123,6 +127,12 @@ class MainActivity : ComponentActivity() {
                 fontScaleMultiplier = themeConfig.fontScale,
                 uiDensity = themeConfig.uiDensity
             ) {
+                val isLight = ScoldColors.isLightMode
+                LaunchedEffect(isLight) {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = isLight
+                    controller.isAppearanceLightNavigationBars = isLight
+                }
                 ScoldRootApp(viewModel = viewModel)
             }
         }
@@ -182,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ScoldRootApp(viewModel: ScoldViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state by viewModel.uiState.collectAsState()
     var currentTab by remember { mutableStateOf(ScoldTab.Home) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -198,6 +209,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         val msg = state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.clearStatusMessage()
+    }
+
+    LaunchedEffect(state.pendingExternalStream) {
+        val pending = state.pendingExternalStream ?: return@LaunchedEffect
+        val (stream, title) = pending
+        viewModel.clearPendingExternalStream()
+        openExternalPlayer(context, stream, title)
     }
 
     Box(
@@ -525,10 +543,17 @@ private fun NuvioFloatingDock(
     currentTab: ScoldTab,
     onSelectTab: (ScoldTab) -> Unit
 ) {
+    val isLight = ScoldColors.isLightMode
+    val dockContainer = if (isLight) Color(0xF0FFFFFF) else Color(0xE80D1017)
+    val dockBorder = if (isLight) androidx.compose.ui.graphics.SolidColor(ScoldColors.Border) else ScoldColors.GlassEdgeBrush
+    val activeBgColor = if (isLight) ScoldColors.TextPrimary.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.14f)
+    val activeContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
+    val inactiveContentColor = if (isLight) ScoldColors.TextSecondary else ScoldColors.TextSecondary.copy(alpha = 0.78f)
+
     Surface(
         shape = CircleShape,
-        color = Color(0xE80D1017),
-        border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush),
+        color = dockContainer,
+        border = BorderStroke(0.8.dp, dockBorder),
         shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -542,12 +567,12 @@ private fun NuvioFloatingDock(
             ScoldTab.entries.forEach { tab ->
                 val selected = tab == currentTab
                 val pillBg by animateColorAsState(
-                    targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                    targetValue = if (selected) activeBgColor else Color.Transparent,
                     animationSpec = androidx.compose.animation.core.tween(140),
                     label = "dock_bg"
                 )
                 val iconTint by animateColorAsState(
-                    targetValue = if (selected) Color.White else ScoldColors.TextSecondary.copy(alpha = 0.78f),
+                    targetValue = if (selected) activeContentColor else inactiveContentColor,
                     animationSpec = androidx.compose.animation.core.tween(140),
                     label = "dock_tint"
                 )
@@ -580,7 +605,7 @@ private fun NuvioFloatingDock(
                             text = tab.label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = activeContentColor,
                             maxLines = 1
                         )
                     }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +39,8 @@ import java.util.concurrent.ConcurrentHashMap
 class DownloadManager(
     private val context: Context,
     private val store: ScoldStore,
-    private val clientProvider: () -> OkHttpClient
+    private val clientProvider: () -> OkHttpClient,
+    private val userAgentProvider: () -> String = { com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloadsRoot = File(context.filesDir, "scold_downloads").apply { mkdirs() }
@@ -215,7 +218,8 @@ class DownloadManager(
             }
         }
         if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-            headers["User-Agent"] = com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT
+            headers["User-Agent"] = userAgentProvider()
+                .ifBlank { com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT }
         }
         if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
             headers["Accept"] = "*/*"
@@ -257,7 +261,7 @@ class DownloadManager(
         return lastResponse ?: error("Failed to connect to download server")
     }
 
-    private fun downloadDirect(item: DownloadItem) {
+    private suspend fun downloadDirect(item: DownloadItem) {
         val target = File(downloadsRoot, "${item.id}.mp4")
         val existingBytes = if (target.exists()) target.length() else 0L
         val client = clientProvider()
@@ -290,6 +294,7 @@ class DownloadManager(
                     if (resumed) raf.seek(startOffset) else raf.setLength(0L)
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val read = input.read(buf)
                         if (read <= 0) break
                         raf.write(buf, 0, read)
@@ -324,7 +329,7 @@ class DownloadManager(
         }
     }
 
-    private fun downloadHls(item: DownloadItem) {
+    private suspend fun downloadHls(item: DownloadItem) {
         val dir = File(downloadsRoot, "hls_${item.id}").apply { mkdirs() }
         val client = clientProvider()
 
@@ -357,7 +362,7 @@ class DownloadManager(
             }
             if (bestUri != null) {
                 playlistUrl = resolveUrl(playlistUrl, bestUri)
-                playlistText = client.newCall(buildRequest(playlistUrl, item)).execute().use { resp ->
+                playlistText = executeWithHeaderFallback(client, playlistUrl, item).use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code} fetching HLS variant")
                     resp.body.string()
                 }
@@ -404,13 +409,14 @@ class DownloadManager(
         }
 
         for ((index, segUrl) in segmentEntries) {
+            coroutineContext.ensureActive()
             val segFile = File(dir, String.format("seg_%05d.ts", index))
             if (segFile.exists() && segFile.length() > 0L) {
                 totalBytes += segFile.length()
                 doneCount++
                 continue
             }
-            client.newCall(buildRequest(segUrl, item)).execute().use { resp ->
+            executeWithHeaderFallback(client, segUrl, item).use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $index")
                 FileOutputStream(segFile).use { out ->
                     resp.body.byteStream().copyTo(out)

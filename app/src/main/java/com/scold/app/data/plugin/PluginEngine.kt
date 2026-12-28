@@ -98,12 +98,17 @@ class PluginEngine(
                 }
             }
 
+            val manifest = readManifest(tmpFile)
+            val hasDex = hasZipEntry(tmpFile, "classes.dex")
+            if (manifest == null || manifest.optString("pluginClassName").isBlank() || !hasDex) {
+                tmpFile.delete()
+                error("Downloaded file for ${remote.name} is not a valid .cs3 extension archive")
+            }
+
             if (!tmpFile.renameTo(targetFile)) {
                 tmpFile.copyTo(targetFile, overwrite = true)
                 tmpFile.delete()
             }
-
-            val manifest = readManifest(targetFile)
             InstalledPlugin(
                 uniqueId = remote.uniqueId,
                 name = remote.name,
@@ -262,14 +267,19 @@ class PluginEngine(
     fun deletePluginFile(installed: InstalledPlugin) {
         unloadPlugin(installed.uniqueId)
         runCatching { File(installed.localPath).delete() }
-        val safeKey = safeFileName("${installed.internalName}_v${installed.version}")
+        val safePrefix = safeFileName("${installed.internalName}_v${installed.version}")
         runCatching {
-            val dex = File(dexCacheDir, "$safeKey.dex")
-            if (dex.exists()) {
-                dex.setWritable(true)
-                dex.delete()
+            dexCacheDir.listFiles()?.forEach { f ->
+                if (f.name == "$safePrefix.dex" || f.name.startsWith("${safePrefix}_")) {
+                    f.setWritable(true)
+                    f.delete()
+                }
             }
-            File(dexOptDir, safeKey).deleteRecursively()
+            dexOptDir.listFiles()?.forEach { f ->
+                if (f.name == safePrefix || f.name.startsWith("${safePrefix}_")) {
+                    f.deleteRecursively()
+                }
+            }
         }
     }
 
@@ -279,6 +289,15 @@ class PluginEngine(
 
     fun findProvider(name: String): MainAPI? = synchronized(APIHolder.allProviders) {
         APIHolder.allProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
+    private fun hasZipEntry(cs3File: File, entryName: String): Boolean {
+        return runCatching {
+            ZipFile(cs3File).use { zip ->
+                val entry = zip.getEntry(entryName)
+                entry != null && !entry.isDirectory && entry.size != 0L
+            }
+        }.getOrDefault(false)
     }
 
     private fun readManifest(cs3File: File): JSONObject? {

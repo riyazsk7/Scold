@@ -432,7 +432,9 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                ScoldBrandMark()
+                ScoldBrandMark(
+                    textColor = if (heroSlides.isNotEmpty() && !headerSolid) Color.White else ScoldColors.TextPrimary
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

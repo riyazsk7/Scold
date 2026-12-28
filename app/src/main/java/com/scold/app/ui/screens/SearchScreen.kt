@@ -97,8 +97,8 @@ fun SearchScreen(
                 unfocusedContainerColor = ScoldColors.Surface,
                 focusedBorderColor = ScoldColors.GlassBorderStrong,
                 unfocusedBorderColor = ScoldColors.GlassBorder,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+                focusedTextColor = ScoldColors.TextPrimary,
+                unfocusedTextColor = ScoldColors.TextPrimary,
                 cursorColor = ScoldColors.Crimson
             ),
             modifier = Modifier.fillMaxWidth()
@@ -121,16 +121,16 @@ fun SearchScreen(
                         },
                         shape = CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color(0xFF07080B),
+                            selectedContainerColor = ScoldColors.TextPrimary,
+                            selectedLabelColor = ScoldColors.Background,
                             containerColor = ScoldColors.SurfaceElevated,
                             labelColor = ScoldColors.TextSecondary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = ScoldColors.GlassBorder,
-                            selectedBorderColor = Color.White
+                            borderColor = ScoldColors.Border,
+                            selectedBorderColor = ScoldColors.TextPrimary
                         )
                     )
                 }
@@ -217,10 +217,13 @@ fun SearchScreen(
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = ScoldColors.Surface,
-                                border = androidx.compose.foundation.BorderStroke(0.6.dp, ScoldColors.GlassBorder),
+                                border = androidx.compose.foundation.BorderStroke(0.6.dp, ScoldColors.Border),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onQueryChange(term) }
+                                    .clickable {
+                                        onQueryChange(term)
+                                        onSubmitSearch()
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -233,7 +236,7 @@ fun SearchScreen(
                                         tint = ScoldColors.TextMuted,
                                         modifier = Modifier.size(18.dp)
                                     )
-                                    Text(term, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                    Text(term, style = MaterialTheme.typography.bodyMedium, color = ScoldColors.TextPrimary)
                                 }
                             }
                         }
