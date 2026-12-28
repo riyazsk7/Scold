@@ -76,20 +76,24 @@ import com.scold.app.ui.components.ContinueWatchingCard
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.HeroCarousel
 import com.scold.app.ui.components.HomeShimmerPlaceholder
+import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.LiquidGlassPill
+import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldBrandMark
 import com.scold.app.ui.components.SectionRow
+import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 
 private val SourceAvatarColors = listOf(
+    Color(0xFF4DA3FF),
+    Color(0xFF8B6CFF),
+    Color(0xFF2DD4BF),
+    Color(0xFFFBBF24),
+    Color(0xFFFF6B81),
     Color(0xFF38BDF8),
-    Color(0xFF8B5CF6),
-    Color(0xFF10B981),
-    Color(0xFFF59E0B),
-    Color(0xFFFB7185),
-    Color(0xFF06B6D4),
-    Color(0xFFEC4899)
+    Color(0xFFF472B6)
 )
 
 @Composable
@@ -126,6 +130,11 @@ fun HomeScreen(
     val headerSolid by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36
+        }
+    }
+    val scrollParallax by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f
         }
     }
 
@@ -179,30 +188,26 @@ fun HomeScreen(
         if (headerSolid || heroSlides.isEmpty()) {
             Brush.verticalGradient(
                 listOf(
-                    ScoldColors.Background.copy(alpha = 0.96f),
-                    ScoldColors.Background.copy(alpha = 0.90f)
+                    ScoldColors.Background.copy(alpha = 0.94f),
+                    ScoldColors.Background.copy(alpha = 0.78f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    ScoldColors.Background.copy(alpha = 0.84f),
+                    Color(0xC204060B),
                     Color.Transparent
                 )
             )
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScoldColors.Background)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 122.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(bottom = 128.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             item(key = "hero_or_onboarding", contentType = "hero") {
                 if (heroSlides.isNotEmpty()) {
@@ -211,7 +216,8 @@ fun HomeScreen(
                         myListIds = myListIds,
                         onPlayClick = onHeroPlay,
                         onMyListClick = onToggleMyList,
-                        onInfoClick = onItemClick
+                        onInfoClick = onItemClick,
+                        scrollParallaxPx = scrollParallax
                     )
                 } else {
                     HomeOnboardingHero(
@@ -243,43 +249,29 @@ fun HomeScreen(
                         ) {
                             items(visibleCats, key = { it }, contentType = { "cat_chip" }) { category ->
                                 val selected = category == state.selectedHomeCategory
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) ScoldColors.TextPrimary else ScoldColors.SurfaceElevated,
-                                    border = BorderStroke(
-                                        0.8.dp,
-                                        if (selected) ScoldColors.TextPrimary else ScoldColors.Border
-                                    ),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { onSelectCategory(category) }
+                                LiquidGlassPill(
+                                    selected = selected,
+                                    onClick = { onSelectCategory(category) }
                                 ) {
                                     Text(
                                         text = category,
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                                        color = if (selected) ScoldColors.TextPrimary else ScoldColors.TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.5.dp)
                                     )
                                 }
                             }
                         }
 
-                        // Compact glass Sort pill
+                        // Compact Liquid Glass Sort pill
                         Box(modifier = Modifier.padding(end = 16.dp)) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (localSort != "Default") ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated,
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (localSort != "Default") ScoldColors.Crimson.copy(alpha = 0.7f) else ScoldColors.GlassEdgeBrush.let { ScoldColors.GlassBorder }
-                                ),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { sortMenuExpanded = true }
+                            LiquidGlassPill(
+                                selected = localSort != "Default",
+                                onClick = { sortMenuExpanded = true }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -291,7 +283,7 @@ fun HomeScreen(
                                     )
                                     Text(
                                         text = if (localSort == "Default") "Sort" else localSort,
-                                        fontSize = 11.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (localSort != "Default") ScoldColors.CrimsonBright else ScoldColors.TextSecondary
                                     )
@@ -493,6 +485,13 @@ fun HomeScreen(
                         }
                     }
                     GlassCircleButton(
+                        icon = Icons.Rounded.Extension,
+                        contentDescription = "Sources & Repos",
+                        onClick = onNavigateToRepos,
+                        size = 36.dp,
+                        iconSize = 17.dp
+                    )
+                    GlassCircleButton(
                         icon = Icons.Rounded.Refresh,
                         contentDescription = "Refresh",
                         onClick = onRefresh,
@@ -509,27 +508,26 @@ fun HomeScreen(
                 }
             }
             if (headerSolid || heroSlides.isEmpty()) {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.6.dp)
+                HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.45f), thickness = 0.6.dp)
             }
         }
 
-        // Premium Frosted Glass Rounded Source Switcher Modal
+        // Premium iOS 26 Liquid Glass Source Switcher Modal
         AnimatedVisibility(
             visible = providerMenuExpanded,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(120))
         ) {
-            GlassPickerBackdrop(onDismiss = { providerMenuExpanded = false }) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color(0xF00E121B),
-                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
-                    shadowElevation = 24.dp,
+            LiquidModalBackdrop(onDismiss = { providerMenuExpanded = false }) {
+                LiquidGlassPanel(
+                    elevated = true,
+                    shape = RoundedCornerShape(30.dp),
+                    cornerRadiusForSheen = 30.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp)
                         .animateEnterExit(
-                            enter = scaleIn(tween(170), initialScale = 0.94f),
+                            enter = scaleIn(tween(180), initialScale = 0.92f),
                             exit = scaleOut(tween(120), targetScale = 0.95f)
                         )
                         .clickable(
@@ -538,7 +536,7 @@ fun HomeScreen(
                         ) {}
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -549,9 +547,9 @@ fun HomeScreen(
                             Column {
                                 Text(
                                     text = "Switch Source",
-                                    fontSize = 18.sp,
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = ScoldColors.TextPrimary
                                 )
                                 Text(
                                     text = "${state.activeProviders.size} active extension${if (state.activeProviders.size == 1) "" else "s"}",
@@ -565,11 +563,11 @@ fun HomeScreen(
                                 onClick = { providerMenuExpanded = false },
                                 size = 32.dp,
                                 iconSize = 16.dp,
-                                containerColor = Color.White.copy(alpha = 0.08f)
+                                containerColor = Color(0x441B2334)
                             )
                         }
 
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(color = ScoldColors.Border)
 
                         Column(
                             modifier = Modifier
@@ -612,24 +610,23 @@ fun HomeScreen(
             }
         }
 
-        // Matching Frosted Glass Rounded Sort Modal
+        // Matching Liquid Glass Sort Modal
         AnimatedVisibility(
             visible = sortMenuExpanded,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(120))
         ) {
-            GlassPickerBackdrop(onDismiss = { sortMenuExpanded = false }) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color(0xF00E121B),
-                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
-                    shadowElevation = 22.dp,
+            LiquidModalBackdrop(onDismiss = { sortMenuExpanded = false }) {
+                LiquidGlassPanel(
+                    elevated = true,
+                    shape = RoundedCornerShape(28.dp),
+                    cornerRadiusForSheen = 28.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp)
+                        .padding(horizontal = 30.dp)
                         .animateEnterExit(
-                            enter = scaleIn(tween(160), initialScale = 0.94f),
-                            exit = scaleOut(tween(110), targetScale = 0.95f)
+                            enter = scaleIn(tween(180), initialScale = 0.92f),
+                            exit = scaleOut(tween(120), targetScale = 0.95f)
                         )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -637,7 +634,7 @@ fun HomeScreen(
                         ) {}
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -647,9 +644,9 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = "Sort Rails",
-                                fontSize = 17.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = ScoldColors.TextPrimary
                             )
                             GlassCircleButton(
                                 icon = Icons.Rounded.Close,
@@ -657,7 +654,7 @@ fun HomeScreen(
                                 onClick = { sortMenuExpanded = false },
                                 size = 30.dp,
                                 iconSize = 15.dp,
-                                containerColor = Color.White.copy(alpha = 0.08f)
+                                containerColor = Color(0x441B2334)
                             )
                         }
                         listOf(
@@ -667,23 +664,18 @@ fun HomeScreen(
                             "Year" to "Newest releases first"
                         ).forEach { (option, desc) ->
                             val selected = localSort == option
-                            Surface(
-                                shape = CircleShape,
-                                color = if (selected) ScoldColors.CrimsonSoft else Color.White.copy(alpha = 0.05f),
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (selected) ScoldColors.Crimson.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        localSort = option
-                                        sortMenuExpanded = false
-                                    }
+                            LiquidGlassPill(
+                                selected = selected,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    localSort = option
+                                    sortMenuExpanded = false
+                                }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -692,7 +684,7 @@ fun HomeScreen(
                                             text = option,
                                             fontSize = 13.5.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) Color.White else ScoldColors.TextPrimary
+                                            color = ScoldColors.TextPrimary
                                         )
                                         Text(
                                             text = desc,
@@ -756,15 +748,14 @@ private fun GlassSourceOptionRow(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isSelected) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
+        color = if (isSelected) accentColor.copy(alpha = 0.18f) else ScoldColors.GlassFill,
         border = BorderStroke(
             0.9.dp,
-            if (isSelected) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
+            if (isSelected) accentColor.copy(alpha = 0.68f) else ScoldColors.GlassBorder
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
@@ -775,7 +766,7 @@ private fun GlassSourceOptionRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.18f)),
+                    .background(accentColor.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (isAllIcon) {
@@ -799,7 +790,7 @@ private fun GlassSourceOptionRow(
                     text = label,
                     fontSize = 14.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = Color.White,
+                    color = ScoldColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

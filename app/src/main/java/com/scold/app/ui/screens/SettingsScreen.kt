@@ -406,9 +406,7 @@ fun SettingsScreen(
             }
         },
         label = "settings_nav",
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScoldColors.Background)
+        modifier = Modifier.fillMaxSize()
     ) { section ->
         if (section == null) {
             // --- Main Settings Hub ---
@@ -423,10 +421,8 @@ fun SettingsScreen(
             }
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 122.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 64.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "header", contentType = "header") {
@@ -496,10 +492,9 @@ fun SettingsScreen(
                 }
 
                 item(key = "categories_group", contentType = "categories") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = ScoldColors.Surface,
-                        border = BorderStroke(0.7.dp, ScoldColors.Border),
+                    com.scold.app.ui.components.LiquidGlassPanel(
+                        shape = RoundedCornerShape(24.dp),
+                        cornerRadiusForSheen = 24.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
@@ -1889,10 +1884,9 @@ private fun ChipSelector(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.Border),
+    com.scold.app.ui.components.LiquidGlassPanel(
+        shape = RoundedCornerShape(24.dp),
+        cornerRadiusForSheen = 24.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {

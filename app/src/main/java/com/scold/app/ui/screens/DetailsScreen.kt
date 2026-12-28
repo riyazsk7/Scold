@@ -230,7 +230,7 @@ fun DetailsOverlay(
                 } else null
                 val primaryData = primaryEp?.data ?: details.movieDataUrl ?: details.episodes.firstOrNull()?.data
 
-                // Fast 120fps ambient backdrop (zero expensive RenderEffect blur)
+                // iOS 26 real-time blurred ambient backdrop (gracefully falls back on API 24–30)
                 Box(modifier = Modifier.fillMaxSize()) {
                     ScoldImage(
                         url = details.backgroundUrl ?: details.posterUrl,
@@ -238,8 +238,13 @@ fun DetailsOverlay(
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(440.dp)
-                            .alpha(0.28f)
+                            .height(500.dp)
+                            .alpha(0.42f)
+                            .let {
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                    it.blur(32.dp)
+                                } else it
+                            }
                     )
                     Box(
                         modifier = Modifier
@@ -247,8 +252,8 @@ fun DetailsOverlay(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0x6607080B),
-                                        Color(0xEA07080B),
+                                        Color(0x5205070C),
+                                        Color(0xDB05070C),
                                         ScoldColors.Background
                                     )
                                 )

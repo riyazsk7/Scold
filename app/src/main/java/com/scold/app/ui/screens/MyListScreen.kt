@@ -1,5 +1,10 @@
 package com.scold.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,20 +29,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,17 +56,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.DownloadStatus
 import com.scold.app.data.model.MediaItem
 import com.scold.app.ui.components.ContinueWatchingCard
+import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.LiquidGlassPill
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
+import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 
@@ -68,22 +79,23 @@ import com.scold.app.ui.theme.ScoldColors
 fun MyListScreen(
     state: ScoldUiState,
     onItemClick: (MediaItem) -> Unit,
-    onResume: (com.scold.app.data.model.ContinueWatchingItem) -> Unit,
+    onResume: (ContinueWatchingItem) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onPauseDownload: (String) -> Unit,
     onResumeDownload: (String) -> Unit,
     onDeleteDownload: (String) -> Unit,
     onPlayOffline: (DownloadItem) -> Unit,
-    onClearAllDownloads: () -> Unit
+    onClearAllDownloads: () -> Unit,
+    embeddedInProfile: Boolean = false
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
 
     if (showClearDownloadsDialog) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { showClearDownloadsDialog = false },
-            containerColor = ScoldColors.SurfaceElevated,
-            shape = RoundedCornerShape(22.dp),
+            containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFFFF) else Color(0xF0121826),
+            shape = RoundedCornerShape(28.dp),
             title = { Text("Clear all downloads?", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
@@ -93,13 +105,13 @@ fun MyListScreen(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.Button(
+                Button(
                     onClick = {
                         showClearDownloadsDialog = false
                         onClearAllDownloads()
                     },
                     shape = CircleShape,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = ScoldColors.Danger,
                         contentColor = Color.White
                     )
@@ -116,19 +128,20 @@ fun MyListScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScoldColors.Background)
-            .statusBarsPadding()
+            .then(if (embeddedInProfile) Modifier else Modifier.statusBarsPadding())
     ) {
-        Text(
-            "Library",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-        )
+        if (!embeddedInProfile) {
+            Text(
+                "Library",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+        }
 
-        Surface(
+        // Liquid Glass segmented tab bar
+        LiquidGlassPanel(
             shape = CircleShape,
-            color = ScoldColors.Surface,
-            border = BorderStroke(0.7.dp, ScoldColors.Border),
+            cornerRadiusForSheen = 28.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -145,13 +158,16 @@ fun MyListScreen(
                     "Downloads (${state.downloads.size})"
                 ).forEachIndexed { idx, label ->
                     val selected = idx == selectedTab
-                    Surface(
-                        shape = CircleShape,
-                        color = if (selected) ScoldColors.TextPrimary else Color.Transparent,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .clickable { selectedTab = idx }
+                            .background(
+                                if (selected) ScoldColors.TextPrimary else Color.Transparent,
+                                CircleShape
+                            )
+                            .liquidClickable(pressedScale = 0.95f, haptic = true) { selectedTab = idx },
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
@@ -161,7 +177,7 @@ fun MyListScreen(
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp)
+                            modifier = Modifier.padding(vertical = 9.5.dp, horizontal = 4.dp)
                         )
                     }
                 }
@@ -170,84 +186,106 @@ fun MyListScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        when (selectedTab) {
-            0 -> {
-                if (state.myList.isEmpty()) {
-                    EmptyLibraryMessage("Movies & shows you save will appear here.")
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(state.myList, key = { it.id }, contentType = { "saved_poster" }) { item ->
-                            MediaPosterCard(
-                                item = item,
-                                onClick = { onItemClick(item) },
-                                showProviderBadge = state.settings.showProviderBadges,
-                                showRatingBadge = state.settings.showRatingBadges,
-                                imageSizePx = 380
-                            )
-                        }
-                    }
-                }
-            }
-
-            1 -> {
-                if (state.continueWatching.isEmpty()) {
-                    EmptyLibraryMessage("Start watching anything to track progress here.")
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.continueWatching, key = { it.id }, contentType = { "cw_grid" }) { cw ->
-                            ContinueWatchingCard(
-                                item = cw,
-                                onResumeClick = { onResume(cw) },
-                                onRemoveClick = { onRemoveHistory(cw.id) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                if (state.downloads.isEmpty()) {
-                    EmptyLibraryMessage("Tap the Download icon on any movie, episode, or stream to watch offline.")
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 122.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item(key = "dl_header", contentType = "dl_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Storage used: ${formatBytes(state.downloadStorageBytes)}",
-                                    style = MaterialTheme.typography.bodySmall
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "library_tab_fade",
+            modifier = Modifier.weight(1f)
+        ) { tab ->
+            when (tab) {
+                0 -> {
+                    if (state.myList.isEmpty()) {
+                        EmptyLibraryMessage(
+                            icon = Icons.Rounded.BookmarkBorder,
+                            title = "Your Watchlist is empty",
+                            subtitle = "Save movies, series, and anime to find them instantly here."
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(state.myList, key = { it.id }, contentType = { "saved_poster" }) { item ->
+                                MediaPosterCard(
+                                    item = item,
+                                    onClick = { onItemClick(item) },
+                                    showProviderBadge = state.settings.showProviderBadges,
+                                    showRatingBadge = state.settings.showRatingBadges,
+                                    imageSizePx = 380
                                 )
-                                TextButton(onClick = { showClearDownloadsDialog = true }) {
-                                    Text("Clear All", color = ScoldColors.Danger, fontSize = 12.sp)
-                                }
                             }
                         }
+                    }
+                }
 
-                        items(state.downloads, key = { it.id }, contentType = { "dl_row" }) { dl ->
-                            DownloadRowCard(
-                                item = dl,
-                                onPause = { onPauseDownload(dl.id) },
-                                onResume = { onResumeDownload(dl.id) },
-                                onDelete = { onDeleteDownload(dl.id) },
-                                onPlay = { onPlayOffline(dl) }
-                            )
+                1 -> {
+                    if (state.continueWatching.isEmpty()) {
+                        EmptyLibraryMessage(
+                            icon = Icons.Rounded.History,
+                            title = "No watch history yet",
+                            subtitle = "Start watching anything to pick up right where you left off."
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.continueWatching, key = { it.id }, contentType = { "cw_grid" }) { cw ->
+                                ContinueWatchingCard(
+                                    item = cw,
+                                    onResumeClick = { onResume(cw) },
+                                    onRemoveClick = { onRemoveHistory(cw.id) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    if (state.downloads.isEmpty()) {
+                        EmptyLibraryMessage(
+                            icon = Icons.Rounded.OfflinePin,
+                            title = "No offline downloads",
+                            subtitle = "Tap Download on any movie, episode, or stream to watch offline."
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "dl_header", contentType = "dl_header") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LiquidGlassPill {
+                                        Text(
+                                            "Storage: ${formatBytes(state.downloadStorageBytes)}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    TextButton(onClick = { showClearDownloadsDialog = true }) {
+                                        Text("Clear All", color = ScoldColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            items(state.downloads, key = { it.id }, contentType = { "dl_row" }) { dl ->
+                                DownloadRowCard(
+                                    item = dl,
+                                    onPause = { onPauseDownload(dl.id) },
+                                    onResume = { onResumeDownload(dl.id) },
+                                    onDelete = { onDeleteDownload(dl.id) },
+                                    onPlay = { onPlayOffline(dl) }
+                                )
+                            }
                         }
                     }
                 }
@@ -257,14 +295,53 @@ fun MyListScreen(
 }
 
 @Composable
-private fun EmptyLibraryMessage(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(24.dp)
-        )
+private fun EmptyLibraryMessage(
+    icon: ImageVector,
+    title: String,
+    subtitle: String
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LiquidGlassPanel(
+            shape = RoundedCornerShape(26.dp),
+            cornerRadiusForSheen = 26.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ScoldColors.CrimsonSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = ScoldColors.CrimsonBright,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
     }
 }
 
@@ -276,13 +353,17 @@ private fun DownloadRowCard(
     onDelete: () -> Unit,
     onPlay: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.Border),
+    LiquidGlassPanel(
+        shape = RoundedCornerShape(20.dp),
+        cornerRadiusForSheen = 20.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = item.status == DownloadStatus.COMPLETED, onClick = onPlay)
+            .liquidClickable(
+                enabled = item.status == DownloadStatus.COMPLETED,
+                pressedScale = 0.97f,
+                haptic = true,
+                onClick = onPlay
+            )
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -295,12 +376,12 @@ private fun DownloadRowCard(
                 modifier = Modifier
                     .width(56.dp)
                     .height(82.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     item.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -359,7 +440,7 @@ private fun DownloadRowCard(
                         IconButton(
                             onClick = onPlay,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(ScoldColors.CrimsonSoft)
                         ) {

@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -947,16 +948,29 @@ fun PlayerOverlay(
                                 CircularProgressIndicator(
                                     color = ScoldColors.CrimsonBright,
                                     strokeWidth = 3.dp,
-                                    modifier = Modifier.size(82.dp)
+                                    modifier = Modifier.size(86.dp)
                                 )
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White,
-                                shadowElevation = 12.dp,
+                                color = Color.Transparent,
+                                shadowElevation = 16.dp,
                                 modifier = Modifier
-                                    .size(70.dp)
+                                    .size(72.dp)
                                     .clip(CircleShape)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xF5FFFFFF), Color(0xD6DCEAFF))
+                                        ),
+                                        CircleShape
+                                    )
+                                    .border(
+                                        1.2.dp,
+                                        Brush.linearGradient(
+                                            listOf(Color.White, ScoldColors.Crimson.copy(alpha = 0.55f))
+                                        ),
+                                        CircleShape
+                                    )
                                     .clickable {
                                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                     }
@@ -965,7 +979,7 @@ fun PlayerOverlay(
                                     Icon(
                                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play/Pause",
-                                        tint = Color(0xFF07080B),
+                                        tint = Color(0xFF060910),
                                         modifier = Modifier.size(38.dp)
                                     )
                                 }
@@ -983,7 +997,7 @@ fun PlayerOverlay(
                             },
                             size = 54.dp,
                             iconSize = 26.dp,
-                            containerColor = Color(0x8811131B)
+                            containerColor = Color(0x80101624)
                         )
                     }
 
@@ -998,11 +1012,11 @@ fun PlayerOverlay(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xDD11131A),
-                            border = BorderStroke(0.8.dp, ScoldColors.Warning.copy(alpha = 0.5f))
+                            color = Color(0xD9101624),
+                            border = BorderStroke(0.9.dp, ScoldColors.Warning.copy(alpha = 0.55f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -1038,21 +1052,26 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // Nuvio Floating Translucent Bottom Player Dock
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xCC0E1017),
-                        border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush),
+                    // iOS 26 Liquid Glass Floating Bottom Player Dock
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xD4141C2B), Color(0xCC0A0F1A))
+                                ),
+                                RoundedCornerShape(28.dp)
+                            )
+                            .border(0.95.dp, ScoldColors.GlassEdgeBrush, RoundedCornerShape(28.dp))
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1119,7 +1138,7 @@ fun PlayerOverlay(
             }
         }
 
-        // Up Next Floating Card near end of episode
+        // Up Next Floating Liquid Glass Card near end of episode
         AnimatedVisibility(
             visible = showUpNextBanner && !controlsVisible,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -1130,10 +1149,14 @@ fun PlayerOverlay(
                 .padding(22.dp)
         ) {
             request.nextEpisode?.let { next ->
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xE60F1118),
-                    border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xE8162033), Color(0xE00C111D))),
+                            RoundedCornerShape(22.dp)
+                        )
+                        .border(0.95.dp, ScoldColors.GlassEdgeBrush, RoundedCornerShape(22.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

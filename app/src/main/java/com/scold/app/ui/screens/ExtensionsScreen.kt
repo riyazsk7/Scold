@@ -150,8 +150,6 @@ fun ExtensionsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScoldColors.Background)
-            .statusBarsPadding()
     ) {
         // Sleek Modern Header
         Row(

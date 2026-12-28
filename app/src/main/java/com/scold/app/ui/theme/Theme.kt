@@ -31,32 +31,37 @@ import androidx.compose.ui.unit.sp
  * - Live font scaling & UI density
  */
 object ScoldColors {
-    var Background by mutableStateOf(Color(0xFF07080B))
+    var Background by mutableStateOf(Color(0xFF05070C))
         private set
-    var Surface by mutableStateOf(Color(0xFF0F1117))
+    var Surface by mutableStateOf(Color(0xCC0D111B))
         private set
-    var SurfaceElevated by mutableStateOf(Color(0xFF161922))
+    var SurfaceElevated by mutableStateOf(Color(0xD9151B28))
         private set
-    var SurfaceBright by mutableStateOf(Color(0xFF202431))
+    var SurfaceBright by mutableStateOf(Color(0xE620283B))
         private set
-    var Border by mutableStateOf(Color(0xFF222634))
+    var Border by mutableStateOf(Color(0x28FFFFFF))
+        private set
+
+    var GlassFill by mutableStateOf(Color(0xA6141B29))
+        private set
+    var GlassFillElevated by mutableStateOf(Color(0xCC1B2334))
         private set
 
     var isLightMode by mutableStateOf(false)
         private set
 
-    val GlassSurface = Color(0xCC11131A)
-    val GlassSurfaceLight = Color(0x22FFFFFF)
-    val GlassBorder = Color(0x22FFFFFF)
-    val GlassBorderStrong = Color(0x38FFFFFF)
+    val GlassSurface = Color(0xBD101521)
+    val GlassSurfaceLight = Color(0x28FFFFFF)
+    val GlassBorder = Color(0x26FFFFFF)
+    val GlassBorderStrong = Color(0x42FFFFFF)
 
-    var Crimson by mutableStateOf(Color(0xFF38BDF8))
+    var Crimson by mutableStateOf(Color(0xFF4DA3FF))
         private set
-    var CrimsonBright by mutableStateOf(Color(0xFF7DD3FC))
+    var CrimsonBright by mutableStateOf(Color(0xFF8BC4FF))
         private set
-    var CrimsonSoft by mutableStateOf(Color(0x2E38BDF8))
+    var CrimsonSoft by mutableStateOf(Color(0x304DA3FF))
         private set
-    var AccentEnd by mutableStateOf(Color(0xFF6366F1))
+    var AccentEnd by mutableStateOf(Color(0xFF7C6EFF))
         private set
 
     private var lastAccent: String = ""
@@ -68,31 +73,35 @@ object ScoldColors {
         private set
 
     var GlassEdgeBrush: Brush by mutableStateOf(
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.08f),
+                Color(0xFF7C6EFF).copy(alpha = 0.16f)
+            )
         )
     )
         private set
 
-    var TextPrimary by mutableStateOf(Color(0xFFF5F7FA))
+    var TextPrimary by mutableStateOf(Color(0xFFF6F8FC))
         private set
-    var TextSecondary by mutableStateOf(Color(0xFFA6AEBE))
+    var TextSecondary by mutableStateOf(Color(0xFFA8B3C6))
         private set
-    var TextMuted by mutableStateOf(Color(0xFF6E7687))
+    var TextMuted by mutableStateOf(Color(0xFF6F7B90))
         private set
 
     val Success = Color(0xFF34D399)
     val Warning = Color(0xFFFBBF24)
-    val Danger = Color(0xFFFB7185)
-    val Verified = Color(0xFF38BDF8)
+    val Danger = Color(0xFFFF6B81)
+    val Verified = Color(0xFF4DA3FF)
     val Gold = Color(0xFFFCD34D)
 
     val accentOptions = listOf(
-        "Arctic" to Color(0xFF38BDF8),
-        "Crimson" to Color(0xFFFF3B4E),
-        "Emerald" to Color(0xFF10B981),
-        "Violet" to Color(0xFF8B5CF6),
-        "Amber" to Color(0xFFF59E0B),
+        "Arctic" to Color(0xFF4DA3FF),
+        "Violet" to Color(0xFF8B6CFF),
+        "Crimson" to Color(0xFFFF4D67),
+        "Emerald" to Color(0xFF2DD4BF),
+        "Amber" to Color(0xFFFBBF24),
         "Rose" to Color(0xFFF472B6)
     )
 
@@ -116,60 +125,71 @@ object ScoldColors {
 
         isLightMode = useLight
         if (useLight) {
-            Background = Color(0xFFF4F6FA)
-            Surface = Color(0xFFFFFFFF)
-            SurfaceElevated = Color(0xFFECEFF5)
-            SurfaceBright = Color(0xFFE0E5EE)
-            Border = Color(0xFFD1D7E2)
-            TextPrimary = Color(0xFF0E121B)
-            TextSecondary = Color(0xFF475063)
-            TextMuted = Color(0xFF727C91)
+            Background = Color(0xFFEEF2F9)
+            Surface = Color(0xD9FFFFFF)
+            SurfaceElevated = Color(0xEBF5F8FE)
+            SurfaceBright = Color(0xFFE4EAF5)
+            Border = Color(0x1F0E121B)
+            GlassFill = Color(0xC2FFFFFF)
+            GlassFillElevated = Color(0xE0FFFFFF)
+            TextPrimary = Color(0xFF0A0E17)
+            TextSecondary = Color(0xFF4A556A)
+            TextMuted = Color(0xFF727E94)
         } else {
             when (backgroundStyle) {
                 "AMOLED" -> {
                     Background = Color(0xFF000000)
-                    Surface = Color(0xFF0A0A0D)
-                    SurfaceElevated = Color(0xFF131318)
-                    SurfaceBright = Color(0xFF1C1C24)
-                    Border = Color(0xFF20202A)
+                    Surface = Color(0xCC090B10)
+                    SurfaceElevated = Color(0xD9121620)
+                    SurfaceBright = Color(0xE61C2230)
+                    Border = Color(0x26FFFFFF)
+                    GlassFill = Color(0x9E0F131D)
+                    GlassFillElevated = Color(0xC7161C2A)
                 }
                 "Midnight" -> {
-                    Background = Color(0xFF050A14)
-                    Surface = Color(0xFF0B1324)
-                    SurfaceElevated = Color(0xFF121E36)
-                    SurfaceBright = Color(0xFF1A2947)
-                    Border = Color(0xFF1F3052)
+                    Background = Color(0xFF040812)
+                    Surface = Color(0xCC0A1324)
+                    SurfaceElevated = Color(0xD9111E38)
+                    SurfaceBright = Color(0xE61A2B4C)
+                    Border = Color(0x2B9AC2FF)
+                    GlassFill = Color(0xA6101C34)
+                    GlassFillElevated = Color(0xCC162644)
                 }
                 "Graphite" -> {
-                    Background = Color(0xFF111216)
-                    Surface = Color(0xFF181A20)
-                    SurfaceElevated = Color(0xFF21242C)
-                    SurfaceBright = Color(0xFF2B2F39)
-                    Border = Color(0xFF313643)
+                    Background = Color(0xFF0E1015)
+                    Surface = Color(0xCC171A22)
+                    SurfaceElevated = Color(0xD9202530)
+                    SurfaceBright = Color(0xE62A303E)
+                    Border = Color(0x29FFFFFF)
+                    GlassFill = Color(0xAD1E222D)
+                    GlassFillElevated = Color(0xD1252B38)
                 }
                 else -> {
-                    Background = Color(0xFF07080B)
-                    Surface = Color(0xFF0F1117)
-                    SurfaceElevated = Color(0xFF161922)
-                    SurfaceBright = Color(0xFF202431)
-                    Border = Color(0xFF222634)
+                    Background = Color(0xFF05070C)
+                    Surface = Color(0xCC0D111B)
+                    SurfaceElevated = Color(0xD9151B28)
+                    SurfaceBright = Color(0xE620283B)
+                    Border = Color(0x28FFFFFF)
+                    GlassFill = Color(0xA6141B29)
+                    GlassFillElevated = Color(0xCC1B2334)
                 }
             }
-            TextPrimary = Color(0xFFF5F7FA)
-            TextSecondary = Color(0xFFA6AEBE)
-            TextMuted = Color(0xFF6E7687)
+            TextPrimary = Color(0xFFF6F8FC)
+            TextSecondary = Color(0xFFA8B3C6)
+            TextMuted = Color(0xFF6F7B90)
         }
 
         if (dynamicPrimary != null) {
             Crimson = dynamicPrimary
             CrimsonBright = dynamicPrimary
-            CrimsonSoft = dynamicPrimary.copy(alpha = 0.22f)
+            CrimsonSoft = dynamicPrimary.copy(alpha = 0.24f)
             AccentEnd = dynamicPrimary
             AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
-            GlassEdgeBrush = Brush.verticalGradient(
+            GlassEdgeBrush = Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = if (useLight) 0.45f else 0.22f),
-                    Color.White.copy(alpha = if (useLight) 0.12f else 0.06f)
+                    Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
+                    Color.White.copy(alpha = if (useLight) 0.16f else 0.08f),
+                    dynamicPrimary.copy(alpha = 0.22f)
                 )
             )
             return
@@ -177,53 +197,54 @@ object ScoldColors {
 
         when (accentName) {
             "Crimson" -> {
-                Crimson = Color(0xFFFF3B4E)
-                CrimsonBright = Color(0xFFFF6B79)
-                CrimsonSoft = Color(0x2EFF3B4E)
+                Crimson = Color(0xFFFF4D67)
+                CrimsonBright = Color(0xFFFF8698)
+                CrimsonSoft = Color(0x30FF4D67)
                 AccentEnd = Color(0xFFE11D48)
             }
             "Blue", "Arctic" -> {
-                Crimson = Color(0xFF38BDF8)
-                CrimsonBright = Color(0xFF7DD3FC)
-                CrimsonSoft = Color(0x2E38BDF8)
-                AccentEnd = Color(0xFF6366F1)
+                Crimson = Color(0xFF4DA3FF)
+                CrimsonBright = Color(0xFF8BC4FF)
+                CrimsonSoft = Color(0x304DA3FF)
+                AccentEnd = Color(0xFF7C6EFF)
             }
             "Emerald" -> {
-                Crimson = Color(0xFF10B981)
-                CrimsonBright = Color(0xFF6EE7B7)
-                CrimsonSoft = Color(0x2E10B981)
-                AccentEnd = Color(0xFF06B6D4)
+                Crimson = Color(0xFF2DD4BF)
+                CrimsonBright = Color(0xFF7EECE0)
+                CrimsonSoft = Color(0x302DD4BF)
+                AccentEnd = Color(0xFF38BDF8)
             }
             "Violet" -> {
-                Crimson = Color(0xFF8B5CF6)
-                CrimsonBright = Color(0xFFC4B5FD)
-                CrimsonSoft = Color(0x2E8B5CF6)
+                Crimson = Color(0xFF8B6CFF)
+                CrimsonBright = Color(0xFFC0B1FF)
+                CrimsonSoft = Color(0x308B6CFF)
                 AccentEnd = Color(0xFFEC4899)
             }
             "Amber" -> {
-                Crimson = Color(0xFFF59E0B)
-                CrimsonBright = Color(0xFFFCD34D)
-                CrimsonSoft = Color(0x2EF59E0B)
+                Crimson = Color(0xFFFBBF24)
+                CrimsonBright = Color(0xFFFDE084)
+                CrimsonSoft = Color(0x30FBBF24)
                 AccentEnd = Color(0xFFF97316)
             }
             "Rose" -> {
                 Crimson = Color(0xFFF472B6)
-                CrimsonBright = Color(0xFFF9A8D4)
-                CrimsonSoft = Color(0x2EF472B6)
-                AccentEnd = Color(0xFF8B5CF6)
+                CrimsonBright = Color(0xFFF9B0D6)
+                CrimsonSoft = Color(0x30F472B6)
+                AccentEnd = Color(0xFF8B6CFF)
             }
             else -> {
-                Crimson = Color(0xFF38BDF8)
-                CrimsonBright = Color(0xFF7DD3FC)
-                CrimsonSoft = Color(0x2E38BDF8)
-                AccentEnd = Color(0xFF6366F1)
+                Crimson = Color(0xFF4DA3FF)
+                CrimsonBright = Color(0xFF8BC4FF)
+                CrimsonSoft = Color(0x304DA3FF)
+                AccentEnd = Color(0xFF7C6EFF)
             }
         }
         AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
-        GlassEdgeBrush = Brush.verticalGradient(
+        GlassEdgeBrush = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = if (useLight) 0.45f else 0.22f),
-                Color.White.copy(alpha = if (useLight) 0.12f else 0.06f)
+                Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
+                Color.White.copy(alpha = if (useLight) 0.14f else 0.08f),
+                AccentEnd.copy(alpha = if (useLight) 0.18f else 0.18f)
             )
         )
     }
