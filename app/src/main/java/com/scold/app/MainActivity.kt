@@ -47,12 +47,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -97,7 +95,6 @@ import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.screens.DetailsOverlay
 import com.scold.app.ui.screens.DirectPlayLoadingScreen
-import com.scold.app.ui.screens.DiscoverScreen
 import com.scold.app.ui.screens.ExtensionsScreen
 import com.scold.app.ui.screens.HomeScreen
 import com.scold.app.ui.screens.MyListScreen
@@ -117,7 +114,6 @@ enum class ScoldTab(
     val selectedIcon: ImageVector
 ) {
     Home("Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
-    Discover("Discover", Icons.Outlined.Explore, Icons.Rounded.Explore),
     Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
     Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
 }
@@ -304,7 +300,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
                     onNavigateToLibrary = { currentTab = ScoldTab.Library },
                     onNavigateToProfile = { subOverlay = SubOverlay.Profile },
-                    onNavigateToDiscover = { currentTab = ScoldTab.Discover },
+                    onNavigateToDiscover = { currentTab = ScoldTab.Search },
                     onAddRepoShortcut = { url, verified ->
                         viewModel.addRepository(url, verifiedHint = verified)
                         subOverlay = SubOverlay.Repos
@@ -317,28 +313,15 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
                 )
 
-                ScoldTab.Discover -> DiscoverScreen(
-                    state = state,
-                    onItemClick = viewModel::openDetails,
-                    onToggleMyList = viewModel::toggleMyList,
-                    onRefresh = { viewModel.refreshHome() },
-                    onNavigateToSearch = { currentTab = ScoldTab.Search },
-                    onNavigateToRepos = { subOverlay = SubOverlay.Repos },
-                    onLoadTmdb = { force -> viewModel.loadTmdbCatalog(force = force) },
-                    onSaveTmdbKey = viewModel::saveTmdbApiKey,
-                    onSelectTmdbGenre = viewModel::selectTmdbGenre,
-                    onSearchFromTmdb = { title ->
-                        viewModel.updateSearchQuery(title)
-                        viewModel.performSearch(title)
-                        currentTab = ScoldTab.Search
-                    }
-                )
-
                 ScoldTab.Search -> SearchScreen(
                     state = state,
                     onQueryChange = viewModel::updateSearchQuery,
                     onSubmitSearch = { viewModel.performSearch() },
                     onSelectProvider = viewModel::setSearchProviderFilter,
+                    onSelectCatalogFeed = viewModel::setCatalogFeedFilter,
+                    onEnsureCatalogLoaded = viewModel::ensureSearchCatalogLoaded,
+                    onLoadMoreCatalog = viewModel::loadNextSearchCatalogPage,
+                    onReloadCatalog = { viewModel.reloadSearchCatalog() },
                     onRemoveRecent = viewModel::removeRecentSearch,
                     onClearRecent = viewModel::clearRecentSearches,
                     onItemClick = viewModel::openDetails,

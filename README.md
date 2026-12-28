@@ -7,9 +7,8 @@ A simple, modern Netflix-inspired Android streaming app compatible with **CloudS
 ## Features
 
 - **UI Surface Themes (`Liquid Glass`, `Frosted Glass`, `Solid`)** — Choose your preferred material live under **Settings → Appearance → UI Surface Theme** to transform panels, bars, pills, dialogs, backdrops, the floating dock, and player capsules instantly. Pairs with Dark/Light/System modes, Material You dynamic colors, 4 background styles, 6 accent themes, font scaling, UI density, reduced-motion awareness, and Android 12+ splash screen.
-- **Floating Navigation & Dedicated Screens** — Exact 4-icon floating pill (**Home**, **Discover**, **Search**, **Library**) with a sliding raised circular indicator, plus a detached circular **Settings** gear button. On Home, the top floating header pairs a warm frosted **Source Switcher pill** with a **Profile / Sources double-pill**, over a full-bleed hero with middot genres and dash indicators, vertical **Keep watching** portrait cards (with inset progress bars & 3-line info), and pure **2:3** poster rails with top-left `4K` / `HD` quality badges.
-- **Discover Hub with TMDB (Discover-only)** — Integrated single-header layout with **TMDB**, **Movies**, **Series**, **Anime**, and **Live TV** tabs. Bring your own free TMDB v3 API key (stored locally on device) to browse Trending, Popular Movies/TV, Top Rated, Anime, Coming Soon, and genre filters, preview details in a modal sheet, and jump straight into **Search in My Sources**. Extension-backed tabs continue working without a TMDB key.
-- **Clean, Premium Search** — Source-scoped search with source count badge, focus-reactive floating search capsule with inline submit, provider filter chips, recent searches with individual remove buttons, a **From Your Catalog** preview strip, matching grid/list shimmer loaders, and toggleable **Poster Grid** / **Clean List** result views.
+- **Floating Navigation & Dedicated Screens** — Clean 3-icon floating pill (**Home**, **Search**, **Library**) with a sliding raised circular indicator, plus a detached circular **Settings** gear button. On Home, the top floating header pairs a warm frosted **Source Switcher pill** with a **Profile / Sources double-pill**, over a full-bleed hero with middot genres and dash indicators, vertical **Keep watching** portrait cards (with inset progress bars & 3-line info), and pure **2:3** poster rails with top-left `4K` / `HD` quality badges.
+- **Unlimited-Scroll Search & Detailed Sort/Filter** — Automatically paginates across all installed extension `mainPage` feeds as you scroll (with no artificial cap), plus a live **Sort & Filter** panel (replacing the old grid/list toggle) covering **Sort Order** (9 modes), **Content Type**, **Source/Provider**, **Catalog Feed**, **Video Quality**, **Minimum Rating**, **Release Year/Era**, and **dynamic Genres/Tags**, along with inline active filter chips, compact removable recent searches, and live search across all sources.
 - **Instant Editorial Detail Page** — Full-bleed blurred ambient backdrop, zero blocking loading screen (opens immediately from preview artwork/metadata), stale-request cancellation, scroll-aware glass top bar, asymmetrical split-poster hero, official logo support, glass quick-stats strip, segmented tabs (`Overview` / `Episodes` / `Related`), season pills, cast cards, and a filterable stream selector sheet.
 - **Full-Screen Cinematic Direct Play Loader & Live Source Picker** — Replaces the small loading popup with a full-screen launch screen featuring a blurred full-bleed background poster, rounded portrait poster hero, resume timestamp badge, live **Source / Quality / Size** telemetry (parsed from stream labels + async HTTP `HEAD` `Content-Length` probing), real-time discovered link streaming, and an expandable **Select Source** drawer that pauses auto-launch so you can pick any server, quality, format, or size.
 - **Fast Direct Play & Sticky Source Locking** — Opens movies, series, and Continue Watching items directly with fast stream selection, persistent per-title source locks across app restarts and episodes, and a glass source-unavailable prompt when a locked source disappears.
@@ -24,9 +23,9 @@ A simple, modern Netflix-inspired Android streaming app compatible with **CloudS
 
 Download **`Scold.apk`** (Android 7.0+ / API 24+, ~20 MB):
 
-- **[Direct Download — Scold.apk (v2.4.0, build 13)](https://github.com/riyazsk7/Scold/raw/main/releases/Scold.apk)**
-- **SHA-256 (Release):** `a100bdfd708d4e955223568385d22d65c19c4ed31c1d1df54045da98045a78d4`
-- **SHA-256 (Debug):** `6552192444368d63dfe13c8bff66d1d85923c9602abd25f8e034fe9775b78886`
+- **[Direct Download — Scold.apk (v2.5.0, build 14)](https://github.com/riyazsk7/Scold/raw/main/releases/Scold.apk)**
+- **SHA-256 (Release):** `aa23f4d633dab20674234054b8addca820067b09865d92bd379e9514aa475945`
+- **SHA-256 (Debug):** `fb64260845f1f8a1daf05bc5b3aeec980ac31d9c0921af04eca8b4e6fb4815e1`
 
 ## Building from Source
 

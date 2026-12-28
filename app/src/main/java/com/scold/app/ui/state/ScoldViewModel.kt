@@ -135,13 +135,14 @@ data class ScoldUiState(
     val playerRequest: PlayerLaunchRequest? = null,
     val settings: ScoldSettings = ScoldSettings(),
     val statusMessage: String? = null,
-    // Discover-only TMDB state
-    val tmdbSections: List<com.scold.app.data.tmdb.TmdbSection> = emptyList(),
-    val tmdbGenres: List<com.scold.app.data.tmdb.TmdbGenre> = emptyList(),
-    val selectedTmdbGenreId: Int? = null,
-    val tmdbGenreItems: List<com.scold.app.data.tmdb.TmdbItem> = emptyList(),
-    val isLoadingTmdb: Boolean = false,
-    val tmdbError: String? = null
+    // Search infinite catalog browse state
+    val catalogItems: List<MediaItem> = emptyList(),
+    val catalogFeeds: List<String> = emptyList(),
+    val selectedCatalogFeed: String = "All",
+    val catalogPage: Int = 0,
+    val hasMoreCatalog: Boolean = true,
+    val isLoadingCatalog: Boolean = false,
+    val isLoadingMoreCatalog: Boolean = false
 )
 
 class ScoldViewModel(application: Application) : AndroidViewModel(application) {
@@ -157,6 +158,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<ScoldUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var catalogJob: Job? = null
     private var autoSyncJob: Job? = null
     private var directPlayJob: Job? = null
     private var homeJob: Job? = null
@@ -835,9 +837,116 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSearchProviderFilter(provider: String) {
-        _uiState.update { it.copy(searchProviderFilter = provider) }
+        _uiState.update { it.copy(searchProviderFilter = provider, selectedCatalogFeed = "All") }
         val q = _uiState.value.searchQuery
-        if (q.trim().length >= 2) performSearch(q)
+        if (q.trim().length >= 2) {
+            performSearch(q)
+        } else {
+            reloadSearchCatalog(providerFilter = provider, feedFilter = "All")
+        }
+    }
+
+    fun setCatalogFeedFilter(feed: String) {
+        if (_uiState.value.selectedCatalogFeed == feed && _uiState.value.catalogItems.isNotEmpty()) return
+        _uiState.update { it.copy(selectedCatalogFeed = feed) }
+        reloadSearchCatalog(
+            providerFilter = _uiState.value.searchProviderFilter,
+            feedFilter = feed
+        )
+    }
+
+    fun ensureSearchCatalogLoaded() {
+        val st = _uiState.value
+        if (st.activeProviders.isEmpty()) return
+        if (st.catalogItems.isNotEmpty() || st.isLoadingCatalog) return
+        reloadSearchCatalog(
+            providerFilter = st.searchProviderFilter,
+            feedFilter = st.selectedCatalogFeed
+        )
+    }
+
+    fun reloadSearchCatalog(
+        providerFilter: String = _uiState.value.searchProviderFilter,
+        feedFilter: String = _uiState.value.selectedCatalogFeed
+    ) {
+        catalogJob?.cancel()
+        if (_uiState.value.activeProviders.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    catalogItems = emptyList(),
+                    catalogPage = 0,
+                    hasMoreCatalog = false,
+                    isLoadingCatalog = false,
+                    isLoadingMoreCatalog = false
+                )
+            }
+            return
+        }
+        // Seed instantly from homeSections only for default unfiltered view so the grid is never blank
+        val seed = if ((providerFilter == "All") && (feedFilter == "All")) {
+            _uiState.value.homeSections.flatMap { it.items }.distinctBy { it.id }
+        } else emptyList()
+
+        catalogJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    catalogItems = seed,
+                    catalogPage = 0,
+                    hasMoreCatalog = true,
+                    isLoadingCatalog = seed.isEmpty(),
+                    isLoadingMoreCatalog = seed.isNotEmpty()
+                )
+            }
+            val page1 = mediaRepo.loadCatalogPage(
+                page = 1,
+                providerFilter = providerFilter,
+                feedFilter = feedFilter
+            )
+            _uiState.update { st ->
+                val merged = (seed + page1.items).distinctBy { it.id }
+                st.copy(
+                    catalogItems = merged,
+                    catalogFeeds = page1.availableFeeds.ifEmpty { st.catalogFeeds },
+                    catalogPage = 1,
+                    hasMoreCatalog = page1.hasNext,
+                    isLoadingCatalog = false,
+                    isLoadingMoreCatalog = false
+                )
+            }
+        }
+    }
+
+    fun loadNextSearchCatalogPage() {
+        val st = _uiState.value
+        if (st.isLoadingCatalog || st.isLoadingMoreCatalog || !st.hasMoreCatalog) return
+        if (st.activeProviders.isEmpty()) return
+        val nextPage = (st.catalogPage + 1).coerceAtLeast(2)
+        val providerFilter = st.searchProviderFilter
+        val feedFilter = st.selectedCatalogFeed
+
+        catalogJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreCatalog = true) }
+            val result = mediaRepo.loadCatalogPage(
+                page = nextPage,
+                providerFilter = providerFilter,
+                feedFilter = feedFilter
+            )
+            _uiState.update { current ->
+                if (current.searchProviderFilter != providerFilter || current.selectedCatalogFeed != feedFilter) {
+                    return@update current
+                }
+                val beforeCount = current.catalogItems.size
+                val merged = (current.catalogItems + result.items).distinctBy { it.id }
+                val addedNew = merged.size > beforeCount
+                current.copy(
+                    catalogItems = merged,
+                    catalogFeeds = result.availableFeeds.ifEmpty { current.catalogFeeds },
+                    catalogPage = nextPage,
+                    hasMoreCatalog = result.hasNext && addedNew,
+                    isLoadingMoreCatalog = false
+                )
+            }
+        }
     }
 
     fun performSearch(rawQuery: String = _uiState.value.searchQuery) {
@@ -2196,75 +2305,5 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             store.saveSettings(fresh)
         }
         app.rebuildHttpClient(fresh)
-    }
-
-    // --- Discover-only TMDB (The Movie Database) ---
-
-    fun saveTmdbApiKey(rawKey: String) {
-        val cleaned = rawKey.trim()
-        updateSettings { it.copy(tmdbApiKey = cleaned) }
-        if (cleaned.isNotEmpty()) {
-            loadTmdbCatalog(force = true, explicitKey = cleaned)
-            showStatus("TMDB API key saved")
-        } else {
-            _uiState.update {
-                it.copy(
-                    tmdbSections = emptyList(),
-                    tmdbGenres = emptyList(),
-                    tmdbGenreItems = emptyList(),
-                    selectedTmdbGenreId = null,
-                    tmdbError = null
-                )
-            }
-            showStatus("TMDB API key cleared")
-        }
-    }
-
-    fun loadTmdbCatalog(force: Boolean = false, explicitKey: String? = null) {
-        val key = (explicitKey ?: _uiState.value.settings.tmdbApiKey).trim()
-        if (key.isEmpty()) {
-            _uiState.update {
-                it.copy(tmdbSections = emptyList(), tmdbError = null, isLoadingTmdb = false)
-            }
-            return
-        }
-        if (!force && _uiState.value.tmdbSections.isNotEmpty()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingTmdb = true, tmdbError = null) }
-            app.tmdbClient.loadCatalog(key, forceRefresh = force).onSuccess { res ->
-                _uiState.update {
-                    it.copy(
-                        tmdbSections = res.sections,
-                        tmdbGenres = res.genres,
-                        isLoadingTmdb = false,
-                        tmdbError = null
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isLoadingTmdb = false,
-                        tmdbError = err.message ?: "Failed to load TMDB"
-                    )
-                }
-            }
-        }
-    }
-
-    fun selectTmdbGenre(genreId: Int?) {
-        _uiState.update { it.copy(selectedTmdbGenreId = genreId, tmdbGenreItems = emptyList()) }
-        if (genreId == null) return
-        val key = _uiState.value.settings.tmdbApiKey.trim()
-        if (key.isEmpty()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingTmdb = true, tmdbError = null) }
-            app.tmdbClient.discoverByGenre(key, genreId).onSuccess { items ->
-                _uiState.update { it.copy(tmdbGenreItems = items, isLoadingTmdb = false) }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(isLoadingTmdb = false, tmdbError = err.message ?: "Genre load failed")
-                }
-            }
-        }
     }
 }

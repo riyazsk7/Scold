@@ -341,7 +341,7 @@ fun HomeScreen(
                         title = displayTitle,
                         textColor = primaryTextColor,
                         secondaryColor = secondaryTextColor,
-                        onViewMore = onNavigateToDiscover
+                        onViewMore = onNavigateToSearch
                     )
                     Spacer(Modifier.height(12.dp))
                     LazyRow(

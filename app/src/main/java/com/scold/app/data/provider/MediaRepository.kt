@@ -62,6 +62,110 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             HomeLoadResult(sections = allSections, errors = allErrors)
         }
 
+    data class CatalogPageResult(
+        val items: List<MediaItem>,
+        val hasNext: Boolean,
+        val availableFeeds: List<String> = emptyList()
+    )
+
+    /**
+     * Loads page [page] (1-indexed) across ALL extension mainPage feeds for unlimited scroll browsing
+     * in Search. Supports optional provider and feed filtering.
+     */
+    suspend fun loadCatalogPage(
+        page: Int,
+        providerFilter: String? = null,
+        feedFilter: String? = null
+    ): CatalogPageResult = withContext(Dispatchers.IO) {
+        val safePage = page.coerceAtLeast(1)
+        val providers = pluginEngine.getActiveProviders().filter { api ->
+            providerFilter.isNullOrBlank() || providerFilter == "All" ||
+                api.name.equals(providerFilter, ignoreCase = true)
+        }
+        if (providers.isEmpty()) return@withContext CatalogPageResult(emptyList(), false, emptyList())
+
+        val allFeedNames = providers
+            .flatMap { api -> api.mainPage.map { it.name.trim() } }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+
+        val perProviderResults = coroutineScope {
+            providers.map { api ->
+                async(Dispatchers.IO) {
+                    val pages = api.mainPage
+                    val targets = when {
+                        pages.isEmpty() && api.hasMainPage -> {
+                            if (feedFilter.isNullOrBlank() || feedFilter == "All" || feedFilter.equals("Featured", ignoreCase = true)) {
+                                listOf(MainPageRequest(name = "Featured", data = "", horizontalImages = false))
+                            } else emptyList()
+                        }
+                        pages.isEmpty() -> emptyList()
+                        !feedFilter.isNullOrBlank() && feedFilter != "All" -> {
+                            pages.filter { it.name.trim().equals(feedFilter, ignoreCase = true) }
+                                .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                        }
+                        else -> {
+                            // Query up to 6 feeds per provider per page for wide catalog coverage
+                            pages.take(6).map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                        }
+                    }
+
+                    val collected = mutableListOf<MediaItem>()
+                    var providerHasNext = false
+
+                    val responses = coroutineScope {
+                        targets.map { req ->
+                            async(Dispatchers.IO) {
+                                withTimeoutOrNull(12_000L) {
+                                    try {
+                                        api.getMainPage(safePage, req)
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (_: Throwable) {
+                                        null
+                                    }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+
+                    responses.forEach { resp ->
+                        if (resp != null) {
+                            if (resp.hasNext) providerHasNext = true
+                            resp.items.forEach { homeList ->
+                                val mapped = homeList.list
+                                    .filter { it.name.isNotBlank() && it.url.isNotBlank() }
+                                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
+                                if (mapped.size >= 8) providerHasNext = true
+                                collected.addAll(mapped)
+                            }
+                        }
+                    }
+                    collected to providerHasNext
+                }
+            }.awaitAll()
+        }
+
+        // Interleave results lightly by index so multiple providers mix nicely in infinite scroll
+        val lists = perProviderResults.map { it.first }
+        val maxLen = lists.maxOfOrNull { it.size } ?: 0
+        val mixed = buildList {
+            for (i in 0 until maxLen) {
+                for (l in lists) {
+                    if (i < l.size) add(l[i])
+                }
+            }
+        }.distinctBy { it.id }
+
+        val anyNext = perProviderResults.any { it.second } && mixed.isNotEmpty()
+        CatalogPageResult(
+            items = mixed,
+            hasNext = anyNext,
+            availableFeeds = allFeedNames
+        )
+    }
+
     private data class ProviderHomeResult(
         val sections: List<HomeSection>,
         val error: ProviderError? = null

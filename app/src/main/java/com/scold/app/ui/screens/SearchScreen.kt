@@ -1,18 +1,24 @@
 package com.scold.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,53 +26,62 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -77,15 +92,46 @@ import com.scold.app.data.model.MediaItem
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidGlassPill
+import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.MediaPosterCard
-import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ShimmerBox
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+
+private val SortOptions = listOf(
+    "Default",
+    "Latest Year",
+    "Oldest Year",
+    "Highest Rated",
+    "Lowest Rated",
+    "Title (A–Z)",
+    "Title (Z–A)",
+    "Quality (4K→SD)",
+    "Provider (A–Z)"
+)
+
+private val ContentTypeOptions = listOf(
+    "All", "Movies", "TV Series", "Anime", "Live TV", "Documentary", "OVA"
+)
+
+private val QualityFilterOptions = listOf(
+    "All", "4K / UHD", "1080p", "720p", "HD", "SD / CAM"
+)
+
+private val RatingFilterOptions = listOf(
+    "Any", "5.0+", "6.0+", "7.0+", "8.0+", "9.0+"
+)
+
+private val YearFilterOptions = listOf(
+    "Any", "2026", "2025", "2024", "2023", "2020s", "2010s", "2000s", "Classic"
+)
 
 /**
- * Premium, clean Search experience across installed extension sources only.
+ * Search & Unlimited Scroll Catalog with a very detailed Sorting & Filtering panel.
+ * Replaces the previous Discover tab and Grid/List toggle.
  * Adapts automatically to Liquid Glass, Frosted Glass, and Solid UI surface themes.
  */
 @Composable
@@ -94,215 +140,543 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     onSelectProvider: (String) -> Unit,
+    onSelectCatalogFeed: (String) -> Unit,
+    onEnsureCatalogLoaded: () -> Unit,
+    onLoadMoreCatalog: () -> Unit,
+    onReloadCatalog: () -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onItemClick: (MediaItem) -> Unit,
     onNavigateToRepos: () -> Unit = {}
 ) {
     val providers = remember(state.activeProviders) { listOf("All") + state.activeProviders }
-    var isGridView by remember { mutableStateOf(true) }
-    var isFieldFocused by remember { mutableStateOf(false) }
-
-    val catalogPreview = remember(state.homeSections) {
-        state.homeSections
-            .flatMap { it.items }
-            .distinctBy { it.id }
-            .take(12)
+    val feedOptions = remember(state.catalogFeeds) {
+        if (state.catalogFeeds.isEmpty()) listOf("All") else listOf("All") + state.catalogFeeds
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(Modifier.height(10.dp))
+    var isFieldFocused by remember { mutableStateOf(false) }
+    var sortPanelOpen by remember { mutableStateOf(false) }
 
-        // Clean Header Row: Title + Source Count Badge + Grid/List Toggle
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    "Search",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.6).sp
-                    ),
-                    color = ScoldColors.TextPrimary
-                )
-                if (state.activeProviders.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(ScoldColors.CrimsonSoft)
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "${state.activeProviders.size} source${if (state.activeProviders.size == 1) "" else "s"}",
-                            color = ScoldColors.CrimsonBright,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+    // Detailed Sort & Filter state
+    var sortBy by remember { mutableStateOf("Default") }
+    var typeFilter by remember { mutableStateOf("All") }
+    var qualityFilter by remember { mutableStateOf("All") }
+    var ratingFilter by remember { mutableStateOf("Any") }
+    var yearFilter by remember { mutableStateOf("Any") }
+    var genreFilter by remember { mutableStateOf("All") }
+
+    val activeFilterCount = remember(
+        sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter,
+        state.searchProviderFilter, state.selectedCatalogFeed
+    ) {
+        var count = 0
+        if (sortBy != "Default") count++
+        if (typeFilter != "All") count++
+        if (qualityFilter != "All") count++
+        if (ratingFilter != "Any") count++
+        if (yearFilter != "Any") count++
+        if (genreFilter != "All") count++
+        if (state.searchProviderFilter != "All") count++
+        if (state.selectedCatalogFeed != "All") count++
+        count
+    }
+
+    val resetAllFilters = {
+        sortBy = "Default"
+        typeFilter = "All"
+        qualityFilter = "All"
+        ratingFilter = "Any"
+        yearFilter = "Any"
+        genreFilter = "All"
+        if (state.searchProviderFilter != "All") onSelectProvider("All")
+        else if (state.selectedCatalogFeed != "All") onSelectCatalogFeed("All")
+    }
+
+    BackHandler(enabled = sortPanelOpen) { sortPanelOpen = false }
+
+    val isQueryMode = state.searchQuery.trim().length >= 2
+
+    LaunchedEffect(state.activeProviders.size) {
+        if (state.activeProviders.isNotEmpty() && !isQueryMode) {
+            onEnsureCatalogLoaded()
+        }
+    }
+
+    val rawPool = if (isQueryMode) state.searchResults else state.catalogItems
+
+    // Dynamic genre/tag chips derived strictly from real loaded metadata
+    val genreOptions = remember(rawPool) {
+        val counts = mutableMapOf<String, Int>()
+        rawPool.forEach { item ->
+            item.tags.forEach { t ->
+                val clean = t.trim()
+                if (clean.length in 3..20) counts[clean] = (counts[clean] ?: 0) + 1
             }
-            GlassCircleButton(
-                icon = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
-                onClick = { isGridView = !isGridView },
-                size = 38.dp,
-                iconSize = 19.dp,
-                tint = ScoldColors.TextPrimary,
-                containerColor = ScoldColors.GlassFillElevated
-            )
+        }
+        val top = counts.entries.sortedByDescending { it.value }.take(14).map { it.key }
+        if (top.isEmpty()) emptyList() else listOf("All") + top
+    }
+
+    // Apply all detailed filters & sorting live
+    val displayedItems = remember(
+        rawPool, sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter
+    ) {
+        val filtered = rawPool.filter { item ->
+            val typeOk = when (typeFilter) {
+                "All" -> true
+                "Movies" -> item.type.contains("movie", true) || item.type.contains("film", true)
+                "TV Series" -> item.type.contains("tvseries", true) || item.type.contains("series", true) || item.type.contains("drama", true)
+                "Anime" -> item.type.contains("anime", true) || item.type.contains("cartoon", true)
+                "Live TV" -> item.type.contains("live", true)
+                "Documentary" -> item.type.contains("doc", true)
+                "OVA" -> item.type.contains("ova", true)
+                else -> true
+            }
+            if (!typeOk) return@filter false
+
+            val qRank = qualityRank(item.quality, item.title)
+            val qualityOk = when (qualityFilter) {
+                "All" -> true
+                "4K / UHD" -> qRank >= 2160
+                "1080p" -> qRank in 1080..2159
+                "720p" -> qRank in 720..1079
+                "HD" -> qRank >= 720
+                "SD / CAM" -> qRank in 1..719
+                else -> true
+            }
+            if (!qualityOk) return@filter false
+
+            val ratingNum = item.rating?.toDoubleOrNull() ?: 0.0
+            val ratingOk = when (ratingFilter) {
+                "Any" -> true
+                "5.0+" -> ratingNum >= 5.0
+                "6.0+" -> ratingNum >= 6.0
+                "7.0+" -> ratingNum >= 7.0
+                "8.0+" -> ratingNum >= 8.0
+                "9.0+" -> ratingNum >= 9.0
+                else -> true
+            }
+            if (!ratingOk) return@filter false
+
+            val yr = extractItemYear(item)
+            val yearOk = when (yearFilter) {
+                "Any" -> true
+                "2026" -> yr == 2026
+                "2025" -> yr == 2025
+                "2024" -> yr == 2024
+                "2023" -> yr == 2023
+                "2020s" -> yr != null && yr in 2020..2029
+                "2010s" -> yr != null && yr in 2010..2019
+                "2000s" -> yr != null && yr in 2000..2009
+                "Classic" -> yr != null && yr < 2000
+                else -> true
+            }
+            if (!yearOk) return@filter false
+
+            val genreOk = if (genreFilter == "All") true
+            else item.tags.any { it.equals(genreFilter, ignoreCase = true) }
+            genreOk
         }
 
-        Spacer(Modifier.height(14.dp))
+        when (sortBy) {
+            "Latest Year" -> filtered.sortedByDescending { extractItemYear(it) ?: 0 }
+            "Oldest Year" -> filtered.sortedWith(compareBy<MediaItem> { extractItemYear(it) ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
+            "Highest Rated" -> filtered.sortedByDescending { it.rating?.toDoubleOrNull() ?: -1.0 }
+            "Lowest Rated" -> filtered.sortedBy { it.rating?.toDoubleOrNull() ?: Double.MAX_VALUE }
+            "Title (A–Z)" -> filtered.sortedBy { it.title.lowercase() }
+            "Title (Z–A)" -> filtered.sortedByDescending { it.title.lowercase() }
+            "Quality (4K→SD)" -> filtered.sortedByDescending { qualityRank(it.quality, it.title) }
+            "Provider (A–Z)" -> filtered.sortedWith(compareBy<MediaItem> { it.providerName.lowercase() }.thenBy { it.title.lowercase() })
+            else -> filtered
+        }
+    }
 
-        // Premium Floating Search Capsule with Focus Border & Submit Pill
-        LiquidGlassPanel(
-            shape = CircleShape,
-            cornerRadiusForSheen = 28.dp,
-            elevated = true,
-            accentTinted = isFieldFocused,
-            accentColor = ScoldColors.Crimson,
-            borderWidth = if (isFieldFocused) 1.25.dp else 0.9.dp,
-            modifier = Modifier.fillMaxWidth()
+    val cols = state.settings.posterGridColumns.coerceIn(2, 4)
+    val gridState = rememberLazyGridState()
+
+    // Infinite scroll trigger when user scrolls within 8 cards of the bottom
+    LaunchedEffect(gridState, isQueryMode, state.hasMoreCatalog, state.isLoadingMoreCatalog, state.isLoadingCatalog) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to info.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .filter { (last, total) ->
+                !isQueryMode && total > 0 && last >= (total - 8).coerceAtLeast(0)
+            }
+            .collect {
+                if (state.hasMoreCatalog && !state.isLoadingMoreCatalog && !state.isLoadingCatalog) {
+                    onLoadMoreCatalog()
+                }
+            }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp)
         ) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onQueryChange,
-                placeholder = {
+            Spacer(Modifier.height(10.dp))
+
+            // Header: Title + Source Count + Detailed Sort & Filter Button (replaces Grid/List toggle)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        "Search movies, series, anime, live…",
-                        color = ScoldColors.TextMuted,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        "Search",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.6).sp
+                        ),
+                        color = ScoldColors.TextPrimary
                     )
-                },
-                leadingIcon = {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = if (isFieldFocused) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                },
-                trailingIcon = {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = state.searchQuery.isNotEmpty(),
-                        enter = fadeIn(tween(150)) + scaleIn(tween(150)),
-                        exit = fadeOut(tween(120)) + scaleOut(tween(120))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(end = 6.dp)
+                    if (state.activeProviders.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(ScoldColors.CrimsonSoft)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
                         ) {
-                            IconButton(
-                                onClick = { onQueryChange("") },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Clear",
-                                    tint = ScoldColors.TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(ScoldColors.Crimson)
-                                    .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onSubmitSearch),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = "Search",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
+                            Text(
+                                text = "${state.activeProviders.size} source${if (state.activeProviders.size == 1) "" else "s"}",
+                                color = ScoldColors.CrimsonBright,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                shape = CircleShape,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = ScoldColors.TextPrimary,
-                    unfocusedTextColor = ScoldColors.TextPrimary,
-                    cursorColor = ScoldColors.Crimson
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isFieldFocused = it.isFocused }
-            )
-        }
+                }
 
-        // Provider Filter Chips
-        if (providers.size > 1) {
-            Spacer(Modifier.height(12.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(providers, key = { it }, contentType = { "search_provider" }) { provider ->
-                    val selected = provider == state.searchProviderFilter
-                    LiquidGlassPill(
-                        selected = selected,
-                        onClick = { onSelectProvider(provider) }
+                // Detailed Sorting & Filtering Pill Button
+                LiquidGlassPill(
+                    selected = activeFilterCount > 0 || sortPanelOpen,
+                    accentColor = ScoldColors.Crimson,
+                    onClick = { sortPanelOpen = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            provider,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                selected && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                selected -> ScoldColors.TextPrimary
-                                else -> ScoldColors.TextSecondary
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = "Sort and filter",
+                            tint = when {
+                                activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                activeFilterCount > 0 -> ScoldColors.CrimsonBright
+                                else -> ScoldColors.TextPrimary
                             },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = if (activeFilterCount > 0) "Sort • $activeFilterCount" else "Sort & Filter",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                else -> ScoldColors.TextPrimary
+                            }
                         )
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
-        when {
-            state.activeProviders.isEmpty() -> {
-                SearchStateCard(
-                    icon = Icons.Rounded.Extension,
-                    title = "No sources connected",
-                    subtitle = "Install a CloudStream extension from Repositories to search across movies, series, anime, and live TV.",
-                    actionLabel = "Open Repositories",
-                    onAction = onNavigateToRepos
+            // Premium Floating Search Capsule
+            LiquidGlassPanel(
+                shape = CircleShape,
+                cornerRadiusForSheen = 28.dp,
+                elevated = true,
+                accentTinted = isFieldFocused,
+                accentColor = ScoldColors.Crimson,
+                borderWidth = if (isFieldFocused) 1.25.dp else 0.9.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            "Search movies, series, anime, live…",
+                            color = ScoldColors.TextMuted,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (isFieldFocused) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = state.searchQuery.isNotEmpty(),
+                            enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+                            exit = fadeOut(tween(120)) + scaleOut(tween(120))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { onQueryChange("") },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = ScoldColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(ScoldColors.Crimson)
+                                        .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onSubmitSearch),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = "Search",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = ScoldColors.TextPrimary,
+                        unfocusedTextColor = ScoldColors.TextPrimary,
+                        cursorColor = ScoldColors.Crimson
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isFieldFocused = it.isFocused }
                 )
             }
 
-            state.isSearching -> {
-                if (isGridView) {
-                    val cols = state.settings.posterGridColumns.coerceIn(2, 4)
+            Spacer(Modifier.height(10.dp))
+
+            // Quick Horizontal Provider + Active Sort/Filter Strip
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (providers.size > 1) {
+                    items(providers, key = { "prov_$it" }) { provider ->
+                        val selected = provider == state.searchProviderFilter
+                        LiquidGlassPill(
+                            selected = selected,
+                            onClick = { onSelectProvider(provider) }
+                        ) {
+                            Text(
+                                provider,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    selected && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                    selected -> ScoldColors.TextPrimary
+                                    else -> ScoldColors.TextSecondary
+                                },
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Active non-default sort/filter chips so users can inspect & clear inline
+                if (sortBy != "Default") {
+                    item(key = "active_sort") {
+                        ActiveFilterTag("Sort: $sortBy") { sortBy = "Default" }
+                    }
+                }
+                if (typeFilter != "All") {
+                    item(key = "active_type") {
+                        ActiveFilterTag(typeFilter) { typeFilter = "All" }
+                    }
+                }
+                if (qualityFilter != "All") {
+                    item(key = "active_quality") {
+                        ActiveFilterTag(qualityFilter) { qualityFilter = "All" }
+                    }
+                }
+                if (ratingFilter != "Any") {
+                    item(key = "active_rating") {
+                        ActiveFilterTag("★ $ratingFilter") { ratingFilter = "Any" }
+                    }
+                }
+                if (yearFilter != "Any") {
+                    item(key = "active_year") {
+                        ActiveFilterTag(yearFilter) { yearFilter = "Any" }
+                    }
+                }
+                if (genreFilter != "All") {
+                    item(key = "active_genre") {
+                        ActiveFilterTag(genreFilter) { genreFilter = "All" }
+                    }
+                }
+                if (state.selectedCatalogFeed != "All") {
+                    item(key = "active_feed") {
+                        ActiveFilterTag(state.selectedCatalogFeed) { onSelectCatalogFeed("All") }
+                    }
+                }
+                if (activeFilterCount > 0) {
+                    item(key = "clear_all_filters") {
+                        TextButton(
+                            onClick = resetAllFilters,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Reset", color = ScoldColors.CrimsonBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Compact Recent Searches Strip (when blank query & recents exist)
+            if (!isQueryMode && state.recentSearches.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "recents_icon") {
+                        Icon(
+                            Icons.Rounded.History,
+                            contentDescription = "Recent searches",
+                            tint = ScoldColors.TextMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    items(state.recentSearches.take(10), key = { "rec_$it" }) { term ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(ScoldColors.GlassFillElevated)
+                                .border(0.6.dp, ScoldColors.Border, CircleShape)
+                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                term,
+                                color = ScoldColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    onQueryChange(term)
+                                    onSubmitSearch()
+                                }
+                            )
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Remove $term",
+                                tint = ScoldColors.TextMuted,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onRemoveRecent(term) }
+                                    .padding(2.dp)
+                            )
+                        }
+                    }
+                    item(key = "recents_clear") {
+                        Text(
+                            "Clear",
+                            color = ScoldColors.CrimsonBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clickable(onClick = onClearRecent)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Concise live count header
+            if (state.activeProviders.isNotEmpty() && displayedItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isQueryMode) {
+                            "${displayedItems.size} result${if (displayedItems.size == 1) "" else "s"} for \"${state.searchQuery.trim()}\""
+                        } else {
+                            "${displayedItems.size}+ titles • Page ${state.catalogPage.coerceAtLeast(1)}${if (sortBy != "Default") " • $sortBy" else ""}"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = ScoldColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!isQueryMode) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Refresh catalog",
+                            tint = ScoldColors.TextSecondary,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onReloadCatalog)
+                        )
+                    }
+                }
+            }
+
+            // Main Infinite Scroll Title Grid
+            when {
+                state.activeProviders.isEmpty() -> {
+                    SearchStateCard(
+                        icon = Icons.Rounded.Extension,
+                        title = "No sources connected",
+                        subtitle = "Install a CloudStream extension from Repositories to browse unlimited titles and search across catalogs.",
+                        actionLabel = "Open Repositories",
+                        onAction = onNavigateToRepos
+                    )
+                }
+
+                (isQueryMode && state.isSearching) || (!isQueryMode && state.isLoadingCatalog && displayedItems.isEmpty()) -> {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(cols),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(bottom = 128.dp)
+                        contentPadding = PaddingValues(bottom = 128.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        items(9) {
+                        items(12) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ShimmerBox(
                                     modifier = Modifier
@@ -312,273 +686,167 @@ fun SearchScreen(
                                 )
                                 ShimmerBox(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.7f)
-                                        .height(12.dp)
+                                        .fillMaxWidth(0.72f)
+                                        .height(11.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                 )
                             }
                         }
                     }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 128.dp)
-                    ) {
-                        items(6) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ShimmerBox(
-                                    modifier = Modifier
-                                        .width(56.dp)
-                                        .aspectRatio(2f / 3f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.65f).height(14.dp).clip(RoundedCornerShape(4.dp)))
-                                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.42f).height(11.dp).clip(RoundedCornerShape(4.dp)))
-                                }
-                            }
-                        }
-                    }
                 }
-            }
 
-            state.searchResults.isNotEmpty() -> {
-                // Concise Results Summary Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = buildString {
-                            append("${state.searchResults.size} result")
-                            if (state.searchResults.size != 1) append("s")
-                            if (state.searchQuery.isNotBlank()) append(" for \"${state.searchQuery.trim()}\"")
+                displayedItems.isEmpty() -> {
+                    SearchStateCard(
+                        icon = Icons.Rounded.SearchOff,
+                        title = if (isQueryMode) "No matches found" else "No titles match these filters",
+                        subtitle = if (activeFilterCount > 0) {
+                            "Try relaxing your sort & filter options or tapping Reset."
+                        } else if (isQueryMode) {
+                            "Nothing matched \"${state.searchQuery.trim()}\". Try another keyword or switch provider."
+                        } else {
+                            "Tap Refresh to load titles from your connected sources."
                         },
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ScoldColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        actionLabel = if (activeFilterCount > 0) "Reset Filters" else "Refresh",
+                        onAction = if (activeFilterCount > 0) resetAllFilters else onReloadCatalog
                     )
-                    if (state.searchProviderFilter != "All") {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(ScoldColors.CrimsonSoft)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                state.searchProviderFilter,
-                                fontSize = 10.5.sp,
-                                color = ScoldColors.CrimsonBright,
-                                fontWeight = FontWeight.Bold
+                }
+
+                else -> {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(cols),
+                        contentPadding = PaddingValues(bottom = 132.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(
+                            items = displayedItems,
+                            key = { it.id },
+                            contentType = { "search_infinite_poster" }
+                        ) { item ->
+                            MediaPosterCard(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                showProviderBadge = state.settings.showProviderBadges,
+                                showRatingBadge = state.settings.showRatingBadges,
+                                imageSizePx = 380
                             )
                         }
-                    }
-                }
 
-                AnimatedContent(
-                    targetState = isGridView,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                    label = "search_layout_switch",
-                    modifier = Modifier.weight(1f)
-                ) { grid ->
-                    if (grid) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                            contentPadding = PaddingValues(bottom = 128.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(
-                                items = state.searchResults,
-                                key = { it.id },
-                                contentType = { "search_poster" }
-                            ) { item ->
-                                MediaPosterCard(
-                                    item = item,
-                                    onClick = { onItemClick(item) },
-                                    showProviderBadge = state.settings.showProviderBadges,
-                                    showRatingBadge = state.settings.showRatingBadges,
-                                    imageSizePx = 380
-                                )
-                            }
-                        }
-                    } else {
-                        LiquidGlassPanel(
-                            shape = RoundedCornerShape(22.dp),
-                            cornerRadiusForSheen = 22.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 128.dp)
-                            ) {
-                                items(
-                                    items = state.searchResults,
-                                    key = { it.id },
-                                    contentType = { "search_row" }
-                                ) { item ->
-                                    SearchResultRow(
-                                        item = item,
-                                        showProviderBadge = state.settings.showProviderBadges,
-                                        onClick = { onItemClick(item) }
-                                    )
-                                    HorizontalDivider(
-                                        color = ScoldColors.Border.copy(alpha = 0.5f),
-                                        modifier = Modifier.padding(start = 82.dp, end = 14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.searchQuery.isNotBlank() && state.searchQuery.length >= 2 -> {
-                SearchStateCard(
-                    icon = Icons.Rounded.SearchOff,
-                    title = "No matches found",
-                    subtitle = "Nothing matched \"${state.searchQuery.trim()}\". Try a different keyword or switch the source filter above."
-                )
-            }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 128.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    if (state.recentSearches.isNotEmpty()) {
-                        item(key = "recent_searches_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        // Infinite Scroll Loading / Load More Footer
+                        if (!isQueryMode) {
+                            item(span = { GridItemSpan(cols) }, key = "infinite_footer") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 18.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        "Recent Searches",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = ScoldColors.TextPrimary
-                                    )
-                                    TextButton(onClick = onClearRecent) {
-                                        Text(
-                                            "Clear all",
-                                            color = ScoldColors.CrimsonBright,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                                LiquidGlassPanel(
-                                    shape = RoundedCornerShape(22.dp),
-                                    cornerRadiusForSheen = 22.dp,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column {
-                                        state.recentSearches.forEachIndexed { index, term ->
+                                    when {
+                                        state.isLoadingMoreCatalog -> {
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .liquidClickable(pressedScale = 0.98f, haptic = true) {
-                                                        onQueryChange(term)
-                                                        onSubmitSearch()
-                                                    }
-                                                    .padding(start = 15.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(ScoldColors.CrimsonSoft),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.History,
-                                                        contentDescription = null,
-                                                        tint = ScoldColors.CrimsonBright,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
+                                                CircularProgressIndicator(
+                                                    color = ScoldColors.CrimsonBright,
+                                                    strokeWidth = 2.2.dp,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                                 Text(
-                                                    term,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    "Loading more titles…",
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = ScoldColors.TextSecondary
+                                                )
+                                            }
+                                        }
+                                        state.hasMoreCatalog -> {
+                                            OutlinedButton(
+                                                onClick = onLoadMoreCatalog,
+                                                shape = CircleShape,
+                                                border = BorderStroke(0.9.dp, ScoldColors.Border)
+                                            ) {
+                                                Text(
+                                                    "Load More Titles",
                                                     color = ScoldColors.TextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                IconButton(
-                                                    onClick = { onRemoveRecent(term) },
-                                                    modifier = Modifier.size(34.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.Close,
-                                                        contentDescription = "Remove $term",
-                                                        tint = ScoldColors.TextMuted,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            if (index < state.recentSearches.lastIndex) {
-                                                HorizontalDivider(
-                                                    color = ScoldColors.Border.copy(alpha = 0.5f),
-                                                    modifier = Modifier.padding(start = 59.dp, end = 14.dp)
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
                                             }
+                                        }
+                                        else -> {
+                                            Text(
+                                                "All ${displayedItems.size} available titles loaded from your sources",
+                                                fontSize = 11.5.sp,
+                                                color = ScoldColors.TextMuted,
+                                                textAlign = TextAlign.Center
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
 
-                    // From Your Catalog (strictly from loaded extension homeSections — no TMDB)
-                    if (catalogPreview.isNotEmpty()) {
-                        item(key = "catalog_preview_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    "From Your Catalog",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = ScoldColors.TextPrimary
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(catalogPreview, key = { it.id }) { item ->
-                                        MediaPosterCard(
-                                            item = item,
-                                            onClick = { onItemClick(item) },
-                                            showProviderBadge = state.settings.showProviderBadges,
-                                            showRatingBadge = state.settings.showRatingBadges,
-                                            imageSizePx = 320,
-                                            modifier = Modifier.width(118.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (state.recentSearches.isEmpty() && catalogPreview.isEmpty()) {
-                        item(key = "search_idle_empty") {
-                            SearchStateCard(
-                                icon = Icons.Rounded.Search,
-                                title = "Search your sources",
-                                subtitle = "Type a title to search movies, TV series, anime, and live channels across all your active extensions."
+        // Very Detailed Sorting & Filtering Bottom Sheet Modal
+        AnimatedVisibility(
+            visible = sortPanelOpen,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120))
+        ) {
+            LiquidModalBackdrop(onDismiss = { sortPanelOpen = false }) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 80.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    LiquidGlassPanel(
+                        elevated = true,
+                        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+                        cornerRadiusForSheen = 30.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 680.dp)
+                            .animateEnterExit(
+                                enter = slideInVertically(tween(240)) { it / 2 },
+                                exit = slideOutVertically(tween(180)) { it / 2 }
                             )
-                        }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                    ) {
+                        DetailedSortFilterSheet(
+                            sortBy = sortBy,
+                            onSortChange = { sortBy = it },
+                            typeFilter = typeFilter,
+                            onTypeChange = { typeFilter = it },
+                            providerFilter = state.searchProviderFilter,
+                            providers = providers,
+                            onProviderChange = onSelectProvider,
+                            feedFilter = state.selectedCatalogFeed,
+                            feeds = feedOptions,
+                            onFeedChange = onSelectCatalogFeed,
+                            qualityFilter = qualityFilter,
+                            onQualityChange = { qualityFilter = it },
+                            ratingFilter = ratingFilter,
+                            onRatingChange = { ratingFilter = it },
+                            yearFilter = yearFilter,
+                            onYearChange = { yearFilter = it },
+                            genreFilter = genreFilter,
+                            genres = genreOptions,
+                            onGenreChange = { genreFilter = it },
+                            resultCount = displayedItems.size,
+                            activeFilterCount = activeFilterCount,
+                            onReset = resetAllFilters,
+                            onClose = { sortPanelOpen = false }
+                        )
                     }
                 }
             }
@@ -586,97 +854,243 @@ fun SearchScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchResultRow(
-    item: MediaItem,
-    showProviderBadge: Boolean,
-    onClick: () -> Unit
+private fun DetailedSortFilterSheet(
+    sortBy: String,
+    onSortChange: (String) -> Unit,
+    typeFilter: String,
+    onTypeChange: (String) -> Unit,
+    providerFilter: String,
+    providers: List<String>,
+    onProviderChange: (String) -> Unit,
+    feedFilter: String,
+    feeds: List<String>,
+    onFeedChange: (String) -> Unit,
+    qualityFilter: String,
+    onQualityChange: (String) -> Unit,
+    ratingFilter: String,
+    onRatingChange: (String) -> Unit,
+    yearFilter: String,
+    onYearChange: (String) -> Unit,
+    genreFilter: String,
+    genres: List<String>,
+    onGenreChange: (String) -> Unit,
+    resultCount: Int,
+    activeFilterCount: Int,
+    onReset: () -> Unit,
+    onClose: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .navigationBarsPadding()
     ) {
+        // Drag handle
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(ScoldColors.SurfaceElevated)
-                .border(0.6.dp, ScoldColors.Border, RoundedCornerShape(10.dp))
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
-            ScoldImage(
-                url = item.posterUrl ?: item.backgroundUrl,
-                contentDescription = item.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                sizePx = 220
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(ScoldColors.TextMuted.copy(alpha = 0.45f))
             )
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                item.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = ScoldColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = listOfNotNull(
-                item.type.takeIf { it.isNotBlank() },
-                item.year?.toString(),
-                item.quality?.takeIf { it.isNotBlank() }
-            ).joinToString(" • ")
-            if (meta.isNotEmpty()) {
-                Text(
-                    meta,
-                    fontSize = 11.5.sp,
-                    color = ScoldColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (showProviderBadge && item.providerName.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(ScoldColors.CrimsonSoft)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            item.providerName,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ScoldColors.CrimsonBright,
-                            maxLines = 1
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ScoldColors.CrimsonSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = ScoldColors.CrimsonBright,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-                item.rating?.takeIf { it.isNotBlank() }?.let { r ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(Icons.Rounded.Star, contentDescription = null, tint = ScoldColors.Gold, modifier = Modifier.size(12.dp))
-                        Text(r, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ScoldColors.TextPrimary)
-                    }
+                Column {
+                    Text(
+                        "Sort & Filter",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = ScoldColors.TextPrimary
+                    )
+                    Text(
+                        if (activeFilterCount == 0) "Showing all titles in default order"
+                        else "$activeFilterCount active rule${if (activeFilterCount == 1) "" else "s"} • $resultCount matches",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoldColors.TextSecondary
+                    )
+                }
+            }
+            GlassCircleButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Close",
+                onClick = onClose,
+                size = 34.dp,
+                iconSize = 18.dp,
+                tint = ScoldColors.TextPrimary,
+                containerColor = ScoldColors.GlassFillElevated
+            )
+        }
+
+        HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.6f))
+
+        // Scrollable Detailed Sections
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            FilterChipGroup("SORT ORDER", SortOptions, sortBy, onSortChange)
+            FilterChipGroup("CONTENT TYPE", ContentTypeOptions, typeFilter, onTypeChange)
+            if (providers.size > 1) {
+                FilterChipGroup("SOURCE / PROVIDER", providers, providerFilter, onProviderChange)
+            }
+            if (feeds.size > 1) {
+                FilterChipGroup("CATALOG FEED", feeds, feedFilter, onFeedChange)
+            }
+            FilterChipGroup("VIDEO QUALITY", QualityFilterOptions, qualityFilter, onQualityChange)
+            FilterChipGroup("MINIMUM RATING", RatingFilterOptions, ratingFilter, onRatingChange)
+            FilterChipGroup("RELEASE YEAR / ERA", YearFilterOptions, yearFilter, onYearChange)
+            if (genres.isNotEmpty()) {
+                FilterChipGroup("GENRE / TAG", genres, genreFilter, onGenreChange)
+            }
+        }
+
+        HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.6f))
+
+        // Sticky Footer Actions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = onReset,
+                enabled = activeFilterCount > 0,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, ScoldColors.Border),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Reset", fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = onClose,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ScoldColors.Crimson,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Text(
+                    "Show $resultCount Title${if (resultCount == 1) "" else "s"}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterChipGroup(
+    title: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(
+            text = title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.9.sp,
+            color = ScoldColors.TextMuted
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                LiquidGlassPill(
+                    selected = isSelected,
+                    onClick = { onSelect(option) }
+                ) {
+                    Text(
+                        text = option,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                            isSelected -> ScoldColors.TextPrimary
+                            else -> ScoldColors.TextSecondary
+                        },
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActiveFilterTag(label: String, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(ScoldColors.CrimsonSoft)
+            .border(0.75.dp, ScoldColors.Crimson.copy(alpha = 0.55f), CircleShape)
+            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            label,
+            color = ScoldColors.CrimsonBright,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
         Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = ScoldColors.TextMuted,
-            modifier = Modifier.size(20.dp)
+            Icons.Rounded.Close,
+            contentDescription = "Remove $label",
+            tint = ScoldColors.CrimsonBright,
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onRemove)
         )
     }
 }
@@ -750,4 +1164,22 @@ private fun SearchStateCard(
             }
         }
     }
+}
+
+private fun qualityRank(quality: String?, title: String): Int {
+    val combined = "${quality.orEmpty()} $title".lowercase()
+    return when {
+        combined.contains("2160") || combined.contains("4k") || combined.contains("uhd") || combined.contains("fourk") -> 2160
+        combined.contains("1440") -> 1440
+        combined.contains("1080") || combined.contains("fhd") -> 1080
+        combined.contains("720") || combined.contains("hd") -> 720
+        combined.contains("480") || combined.contains("cam") || combined.contains("sd") || combined.contains("hdtc") -> 480
+        else -> 0
+    }
+}
+
+private fun extractItemYear(item: MediaItem): Int? {
+    item.year?.let { if (it in 1900..2035) return it }
+    val match = Regex("""\b(19\d{2}|20[0-3]\d)\b""").find(item.title)
+    return match?.groupValues?.getOrNull(1)?.toIntOrNull()
 }
