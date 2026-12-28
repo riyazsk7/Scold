@@ -89,36 +89,50 @@ fun MyListScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         )
 
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = ScoldColors.Background,
-            contentColor = Color.White,
-            indicator = { pos ->
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(pos[selectedTab]),
-                    color = ScoldColors.Crimson,
-                    height = 3.dp
-                )
-            }
+        Surface(
+            shape = CircleShape,
+            color = ScoldColors.Surface,
+            border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
         ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Saved (${state.myList.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("History (${state.continueWatching.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-            )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = { Text("Downloads (${state.downloads.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "Saved (${state.myList.size})",
+                    "History (${state.continueWatching.size})",
+                    "Downloads (${state.downloads.size})"
+                ).forEachIndexed { idx, label ->
+                    val selected = idx == selectedTab
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) Color.White else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .clickable { selectedTab = idx }
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
         when (selectedTab) {
             0 -> {
@@ -127,7 +141,7 @@ fun MyListScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -135,7 +149,8 @@ fun MyListScreen(
                             MediaPosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },
-                                showProviderBadge = state.settings.showProviderBadges
+                                showProviderBadge = state.settings.showProviderBadges,
+                                showRatingBadge = state.settings.showRatingBadges
                             )
                         }
                     }

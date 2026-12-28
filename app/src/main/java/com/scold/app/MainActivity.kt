@@ -3,26 +3,41 @@ package com.scold.app
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
@@ -60,12 +75,16 @@ import com.scold.app.ui.state.ScoldViewModel
 import com.scold.app.ui.theme.ScoldColors
 import com.scold.app.ui.theme.ScoldTheme
 
-enum class ScoldTab(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Rounded.Home),
-    Search("Search", Icons.Rounded.Search),
-    Repos("Repos", Icons.Rounded.Extension),
-    Library("Library", Icons.Rounded.Bookmark),
-    Settings("Settings", Icons.Rounded.Settings)
+enum class ScoldTab(
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
+) {
+    Home("Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
+    Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark),
+    Repos("Repos", Icons.Outlined.Extension, Icons.Rounded.Extension),
+    Settings("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -105,6 +124,14 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     var currentTab by remember { mutableStateOf(ScoldTab.Home) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
+    val showPlayer = state.playerRequest != null
+
+    // Hardware back on non-Home tabs returns smoothly to Home instead of exiting app
+    BackHandler(enabled = currentTab != ScoldTab.Home && !showDetails && !showPlayer) {
+        currentTab = ScoldTab.Home
+    }
+
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -116,133 +143,104 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
-        when (currentTab) {
-            ScoldTab.Home -> HomeScreen(
-                state = state,
-                onItemClick = viewModel::openDetails,
-                onHeroPlay = viewModel::openDetails,
-                onToggleMyList = viewModel::toggleMyList,
-                onSelectCategory = viewModel::selectHomeCategory,
-                onSelectProvider = viewModel::selectHomeProvider,
-                onRefresh = { viewModel.refreshHome() },
-                onNavigateToSearch = { currentTab = ScoldTab.Search },
-                onNavigateToRepos = { currentTab = ScoldTab.Repos },
-                onAddOfficialRepo = {
-                    viewModel.addRepository(ScoldSettings.OFFICIAL_CLOUDSTREAM_REPO_URL, verifiedHint = true)
-                    currentTab = ScoldTab.Repos
-                },
-                onRemoveContinueWatching = viewModel::removeContinueWatching,
-                onResumeContinueWatching = { url, provider ->
-                    viewModel.openDetailsByRef(url, provider)
-                }
-            )
+        Crossfade(targetState = currentTab, label = "tab_fade") { tab ->
+            when (tab) {
+                ScoldTab.Home -> HomeScreen(
+                    state = state,
+                    onItemClick = viewModel::openDetails,
+                    onHeroPlay = viewModel::openDetails,
+                    onToggleMyList = viewModel::toggleMyList,
+                    onSelectCategory = viewModel::selectHomeCategory,
+                    onSelectProvider = viewModel::selectHomeProvider,
+                    onRefresh = { viewModel.refreshHome() },
+                    onNavigateToSearch = { currentTab = ScoldTab.Search },
+                    onNavigateToRepos = { currentTab = ScoldTab.Repos },
+                    onAddRepoShortcut = { url, verified ->
+                        viewModel.addRepository(url, verifiedHint = verified)
+                        currentTab = ScoldTab.Repos
+                    },
+                    onAddOfficialRepo = {
+                        viewModel.addRepository(ScoldSettings.OFFICIAL_CLOUDSTREAM_REPO_URL, verifiedHint = true)
+                        currentTab = ScoldTab.Repos
+                    },
+                    onRemoveContinueWatching = viewModel::removeContinueWatching,
+                    onResumeContinueWatching = { url, provider ->
+                        viewModel.openDetailsByRef(url, provider)
+                    }
+                )
 
-            ScoldTab.Search -> SearchScreen(
-                state = state,
-                onQueryChange = viewModel::updateSearchQuery,
-                onSubmitSearch = { viewModel.performSearch() },
-                onSelectProvider = viewModel::setSearchProviderFilter,
-                onClearRecent = viewModel::clearRecentSearches,
-                onItemClick = viewModel::openDetails
-            )
+                ScoldTab.Search -> SearchScreen(
+                    state = state,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onSubmitSearch = { viewModel.performSearch() },
+                    onSelectProvider = viewModel::setSearchProviderFilter,
+                    onClearRecent = viewModel::clearRecentSearches,
+                    onItemClick = viewModel::openDetails
+                )
 
-            ScoldTab.Repos -> ExtensionsScreen(
-                state = state,
-                onAddRepo = viewModel::addRepository,
-                onRemoveRepo = viewModel::removeRepository,
-                onRefreshRepos = { viewModel.refreshAllRepositories(silent = false) },
-                onLoadDirectory = viewModel::loadRepositoryDirectory,
-                onAddAllVerified = viewModel::addAllVerifiedDirectoryRepos,
-                onInstallPlugin = viewModel::installPlugin,
-                onTogglePlugin = viewModel::togglePlugin,
-                onUninstallPlugin = viewModel::uninstallPlugin
-            )
+                ScoldTab.Library -> MyListScreen(
+                    state = state,
+                    onItemClick = viewModel::openDetails,
+                    onResume = { url, provider -> viewModel.openDetailsByRef(url, provider) },
+                    onRemoveHistory = viewModel::removeContinueWatching,
+                    onPauseDownload = viewModel::pauseDownload,
+                    onResumeDownload = viewModel::resumeDownload,
+                    onDeleteDownload = viewModel::deleteDownload,
+                    onPlayOffline = viewModel::playOfflineDownload,
+                    onClearAllDownloads = viewModel::clearAllDownloads
+                )
 
-            ScoldTab.Library -> MyListScreen(
-                state = state,
-                onItemClick = viewModel::openDetails,
-                onResume = { url, provider -> viewModel.openDetailsByRef(url, provider) },
-                onRemoveHistory = viewModel::removeContinueWatching,
-                onPauseDownload = viewModel::pauseDownload,
-                onResumeDownload = viewModel::resumeDownload,
-                onDeleteDownload = viewModel::deleteDownload,
-                onPlayOffline = viewModel::playOfflineDownload,
-                onClearAllDownloads = viewModel::clearAllDownloads
-            )
+                ScoldTab.Repos -> ExtensionsScreen(
+                    state = state,
+                    onAddRepo = viewModel::addRepository,
+                    onRemoveRepo = viewModel::removeRepository,
+                    onRefreshRepos = { viewModel.refreshAllRepositories(silent = false) },
+                    onLoadDirectory = viewModel::loadRepositoryDirectory,
+                    onAddAllVerified = viewModel::addAllVerifiedDirectoryRepos,
+                    onInstallPlugin = viewModel::installPlugin,
+                    onTogglePlugin = viewModel::togglePlugin,
+                    onUninstallPlugin = viewModel::uninstallPlugin
+                )
 
-            ScoldTab.Settings -> SettingsScreen(
-                state = state,
-                onUpdateSettings = viewModel::updateSettings,
-                onSignIn = viewModel::signInWithEmail,
-                onSignUp = viewModel::signUpWithEmail,
-                onResetPassword = viewModel::sendPasswordReset,
-                onSignOut = viewModel::signOut,
-                onSyncNow = { viewModel.syncNow(silent = false) },
-                onExportBackupJson = viewModel::exportBackupJson,
-                onImportBackupJson = viewModel::importBackupJson,
-                onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
-                onClearAllDownloads = viewModel::clearAllDownloads,
-                onClearSearchHistory = viewModel::clearRecentSearches,
-                onClearWatchHistory = viewModel::clearWatchHistory,
-                onClearCache = viewModel::clearCache
-            )
+                ScoldTab.Settings -> SettingsScreen(
+                    state = state,
+                    onUpdateSettings = viewModel::updateSettings,
+                    onSignIn = viewModel::signInWithEmail,
+                    onSignUp = viewModel::signUpWithEmail,
+                    onResetPassword = viewModel::sendPasswordReset,
+                    onSignOut = viewModel::signOut,
+                    onSyncNow = { viewModel.syncNow(silent = false) },
+                    onExportBackupJson = viewModel::exportBackupJson,
+                    onImportBackupJson = viewModel::importBackupJson,
+                    onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
+                    onClearAllDownloads = viewModel::clearAllDownloads,
+                    onClearSearchHistory = viewModel::clearRecentSearches,
+                    onClearWatchHistory = viewModel::clearWatchHistory,
+                    onClearCache = viewModel::clearCache
+                )
+            }
         }
 
-        val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
-        val showPlayer = state.playerRequest != null
-
-        if (!showDetails && !showPlayer) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xE614141A),
-                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
-                shadowElevation = 12.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ScoldTab.entries.forEach { tab ->
-                        val selected = tab == currentTab
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) ScoldColors.CrimsonSoft else Color.Transparent)
-                                .clickable { currentTab = tab }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = tab.label,
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else ScoldColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
+        // Sleek Nuvio Floating Capsule Glass Dock
+        AnimatedVisibility(
+            visible = !showDetails && !showPlayer,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        ) {
+            NuvioFloatingDock(
+                currentTab = currentTab,
+                onSelectTab = { currentTab = it }
+            )
         }
 
         AnimatedVisibility(
             visible = showDetails && !showPlayer,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn() + slideInVertically { it / 10 },
+            exit = fadeOut() + slideOutVertically { it / 10 }
         ) {
             DetailsOverlay(
                 state = state,
@@ -263,6 +261,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 settings = state.settings,
                 onSaveProgress = viewModel::savePlaybackProgress,
                 onPlayNextEpisode = viewModel::playNextEpisode,
+                onSelectEpisode = viewModel::playEpisodeFromPlayer,
                 onClose = viewModel::closePlayer
             )
         }
@@ -272,7 +271,86 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (!showDetails && !showPlayer) 86.dp else 18.dp)
+                .padding(bottom = if (!showDetails && !showPlayer) 88.dp else 18.dp)
         )
+    }
+}
+
+/**
+ * Floating Nuvio-style pill dock: translucent obsidian glass capsule with
+ * luminous hairline top border and smooth spring-expanding active tab pill.
+ */
+@Composable
+private fun NuvioFloatingDock(
+    currentTab: ScoldTab,
+    onSelectTab: (ScoldTab) -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color(0xDC0E1017),
+        border = BorderStroke(0.9.dp, ScoldColors.GlassEdgeBrush),
+        shadowElevation = 22.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ScoldTab.entries.forEach { tab ->
+                val selected = tab == currentTab
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "dock_bg"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) Color.White else ScoldColors.TextSecondary.copy(alpha = 0.78f),
+                    label = "dock_tint"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null
+                        ) { onSelectTab(tab) }
+                        .padding(
+                            horizontal = if (selected) 15.dp else 13.dp,
+                            vertical = 10.dp
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.icon,
+                        contentDescription = tab.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    if (selected) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = tab.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }

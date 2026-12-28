@@ -13,6 +13,7 @@ import com.scold.app.data.model.InstalledPlugin
 import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.PlayerLaunchRequest
+import com.scold.app.data.model.ProviderError
 import com.scold.app.data.model.RemotePlugin
 import com.scold.app.data.model.RepoEntry
 import com.scold.app.data.model.ScoldSettings
@@ -22,6 +23,9 @@ import com.scold.app.data.model.SyncPayload
 import com.scold.app.data.model.UserAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +45,8 @@ data class ScoldUiState(
     val isLoadingDirectory: Boolean = false,
     val directoryError: String? = null,
     val homeSections: List<HomeSection> = emptyList(),
+    val homeErrors: List<ProviderError> = emptyList(),
+    val heroItems: List<MediaItem> = emptyList(),
     val heroItem: MediaItem? = null,
     val isLoadingHome: Boolean = false,
     val selectedHomeCategory: String = "All",
@@ -57,6 +63,7 @@ data class ScoldUiState(
     val activeAccount: UserAccount? = null,
     val isAuthBusy: Boolean = false,
     val isSyncing: Boolean = false,
+    val selectedPreviewItem: MediaItem? = null,
     val selectedDetails: MediaDetails? = null,
     val isLoadingDetails: Boolean = false,
     val detailsError: String? = null,
@@ -444,35 +451,42 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingRepos = true) }
-            var addedCount = 0
             val useMirror = _uiState.value.settings.useMirrorFallback
-            verified.forEach { dir ->
-                val res = repoManager.fetchRepository(dir.url, verifiedHint = true, useMirrorFallback = useMirror)
+            val results = coroutineScope {
+                verified.map { dir ->
+                    async(Dispatchers.IO) {
+                        dir to repoManager.fetchRepository(dir.url, verifiedHint = true, useMirrorFallback = useMirror)
+                    }
+                }.awaitAll()
+            }
+            var addedCount = 0
+            var repos = _uiState.value.repos
+            var remote = _uiState.value.remotePlugins
+            val addedUrls = mutableSetOf<String>()
+
+            results.forEach { (dir, res) ->
                 res.onSuccess { (repo, plugins) ->
                     addedCount++
-                    val repos = _uiState.value.repos.filterNot {
+                    addedUrls.add(dir.url)
+                    repos = repos.filterNot {
                         it.url.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                     } + repo
-                    val remote = _uiState.value.remotePlugins.filterNot {
+                    remote = remote.filterNot {
                         it.repoUrl.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                     } + plugins
-                    withContext(Dispatchers.IO) {
-                        store.saveRepos(repos)
-                        store.saveCachedRemotePlugins(remote)
-                    }
-                    _uiState.update { st ->
-                        st.copy(
-                            repos = repos,
-                            remotePlugins = remote,
-                            directoryRepos = st.directoryRepos.map {
-                                if (it.url == dir.url) it.copy(isAdded = true) else it
-                            }
-                        )
-                    }
                 }
             }
-            _uiState.update {
-                it.copy(
+            withContext(Dispatchers.IO) {
+                store.saveRepos(repos)
+                store.saveCachedRemotePlugins(remote)
+            }
+            _uiState.update { st ->
+                st.copy(
+                    repos = repos,
+                    remotePlugins = remote,
+                    directoryRepos = st.directoryRepos.map {
+                        if (it.url in addedUrls) it.copy(isAdded = true) else it
+                    },
                     isRefreshingRepos = false,
                     statusMessage = "Added $addedCount verified repositories"
                 )
@@ -668,13 +682,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshHome(providerFilter: String = _uiState.value.selectedHomeProvider) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingHome = true) }
-            val sections = mediaRepo.loadHomeSections(providerFilter)
-            val hero = sections.firstOrNull()?.items?.firstOrNull { !it.posterUrl.isNullOrBlank() }
-                ?: sections.firstOrNull()?.items?.firstOrNull()
+            _uiState.update { it.copy(isLoadingHome = true, homeErrors = emptyList()) }
+            val result = mediaRepo.loadHomeSections(providerFilter)
+            // Build a rich, varied hero carousel (up to 6 titles with artwork from distinct sections)
+            val heroCandidates = buildList {
+                result.sections.forEach { sec ->
+                    sec.items.firstOrNull { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
+                        ?.let { add(it) }
+                }
+                if (size < 6) {
+                    result.sections.flatMap { it.items }
+                        .filter { !it.posterUrl.isNullOrBlank() || !it.backgroundUrl.isNullOrBlank() }
+                        .forEach { if (size < 6) add(it) }
+                }
+            }.distinctBy { it.id }.take(6)
+
+            val hero = heroCandidates.firstOrNull()
+                ?: result.sections.firstOrNull()?.items?.firstOrNull()
+
             _uiState.update {
                 it.copy(
-                    homeSections = sections,
+                    homeSections = result.sections,
+                    homeErrors = result.errors,
+                    heroItems = heroCandidates.ifEmpty { listOfNotNull(hero) },
                     heroItem = hero,
                     isLoadingHome = false
                 )
@@ -739,6 +769,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
+                    selectedPreviewItem = item,
                     selectedDetails = null,
                     isLoadingDetails = true,
                     detailsError = null,
@@ -748,8 +779,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }
             val res = mediaRepo.loadDetails(item.url, item.providerName)
             res.onSuccess { details ->
+                // Preserve artwork/rating/plot from preview item if the provider left them blank
+                val merged = details.copy(
+                    posterUrl = details.posterUrl ?: item.posterUrl,
+                    backgroundUrl = details.backgroundUrl ?: item.backgroundUrl ?: details.posterUrl ?: item.posterUrl,
+                    rating = details.rating ?: item.rating,
+                    year = details.year ?: item.year,
+                    plot = details.plot ?: item.plot,
+                    posterHeaders = details.posterHeaders.ifEmpty { item.posterHeaders }
+                )
                 _uiState.update {
-                    it.copy(selectedDetails = details, isLoadingDetails = false)
+                    it.copy(selectedDetails = merged, isLoadingDetails = false)
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -763,13 +803,45 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDetailsByRef(url: String, providerName: String) {
-        openDetails(MediaItem(title = "", url = url, providerName = providerName))
+        val cw = _uiState.value.continueWatching.firstOrNull {
+            it.url == url && it.providerName.equals(providerName, ignoreCase = true)
+        }
+        openDetails(
+            MediaItem(
+                title = cw?.title.orEmpty(),
+                url = url,
+                providerName = providerName,
+                posterUrl = cw?.posterUrl,
+                backgroundUrl = cw?.backgroundUrl,
+                type = cw?.type ?: "Movie"
+            )
+        )
     }
 
     fun dismissDetails() {
         _uiState.update {
-            it.copy(selectedDetails = null, detailsError = null, streamPickerVisible = false)
+            it.copy(
+                selectedPreviewItem = null,
+                selectedDetails = null,
+                detailsError = null,
+                streamPickerVisible = false
+            )
         }
+    }
+
+    private fun sortByPreferredQuality(streams: List<StreamSource>): List<StreamSource> {
+        val pref = _uiState.value.settings.preferredQuality
+        val targetQ = when (pref) {
+            "4K" -> 2160
+            "1080p" -> 1080
+            "720p" -> 720
+            "480p" -> 480
+            else -> return streams.sortedByDescending { it.quality }
+        }
+        return streams.sortedWith(
+            compareBy<StreamSource> { kotlin.math.abs((if (it.quality > 0) it.quality else targetQ) - targetQ) }
+                .thenByDescending { it.quality }
+        )
     }
 
     fun loadStreamsAndShowPicker(
@@ -798,12 +870,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }
             val res = mediaRepo.loadLinks(data, details.providerName)
             res.onSuccess { (streams, subtitles) ->
+                val sorted = sortByPreferredQuality(streams)
                 _uiState.update {
                     it.copy(
                         isLoadingStreams = false,
-                        foundStreams = streams,
+                        foundStreams = sorted,
                         foundSubtitles = subtitles,
-                        streamError = if (streams.isEmpty()) "No playable streams found from ${details.providerName}" else null
+                        streamError = if (sorted.isEmpty()) "No playable streams found from ${details.providerName}" else null
                     )
                 }
             }.onFailure { err ->
@@ -858,7 +931,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     startPositionMs = resumeItem?.positionMs ?: 0L,
                     preloadedStreams = allStreams,
                     preloadedSubtitles = _uiState.value.foundSubtitles,
-                    nextEpisode = nextEp
+                    nextEpisode = nextEp,
+                    allEpisodes = details.episodes
                 )
             )
         }
@@ -866,30 +940,38 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playNextEpisode(currentRequest: PlayerLaunchRequest) {
         val next = currentRequest.nextEpisode ?: return
-        val details = _uiState.value.selectedDetails ?: return
+        playEpisodeFromPlayer(currentRequest, next)
+    }
+
+    fun playEpisodeFromPlayer(currentRequest: PlayerLaunchRequest, target: EpisodeItem) {
         viewModelScope.launch {
-            val res = mediaRepo.loadLinks(next.data, details.providerName)
+            showStatus("Loading S${target.season} E${target.episode}…")
+            val res = mediaRepo.loadLinks(target.data, currentRequest.providerName)
             res.onSuccess { (streams, subs) ->
-                if (streams.isNotEmpty()) {
-                    val idx = details.episodes.indexOfFirst { it.data == next.data }
-                    val afterNext = if (idx in 0 until details.episodes.lastIndex) details.episodes[idx + 1] else null
+                val sorted = sortByPreferredQuality(streams)
+                if (sorted.isNotEmpty()) {
+                    val eps = currentRequest.allEpisodes
+                    val idx = eps.indexOfFirst { it.data == target.data }
+                    val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
                     _uiState.update {
                         it.copy(
                             playerRequest = currentRequest.copy(
-                                subtitle = "S${next.season} E${next.episode} • ${next.name}",
-                                episodeData = next.data,
-                                season = next.season,
-                                episode = next.episode,
+                                subtitle = "S${target.season} E${target.episode} • ${target.name}",
+                                episodeData = target.data,
+                                season = target.season,
+                                episode = target.episode,
                                 startPositionMs = 0L,
-                                preloadedStreams = streams,
+                                preloadedStreams = sorted,
                                 preloadedSubtitles = subs,
                                 nextEpisode = afterNext
                             )
                         )
                     }
                 } else {
-                    showStatus("No streams found for next episode")
+                    showStatus("No streams found for S${target.season} E${target.episode}")
                 }
+            }.onFailure { err ->
+                showStatus("Failed to load episode: ${err.message}")
             }
         }
     }
@@ -921,7 +1003,18 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         positionMs: Long,
         durationMs: Long
     ) {
-        if (durationMs <= 0L || positionMs < 2_000L) return
+        if (durationMs <= 0L || positionMs < 3_000L) return
+        val progress = positionMs.toFloat() / durationMs.toFloat()
+        // If essentially finished (>= 92%), remove from Continue Watching cleanly
+        if (progress >= 0.92f) {
+            val remaining = _uiState.value.continueWatching.filterNot { it.id == request.mediaId }
+            if (remaining.size != _uiState.value.continueWatching.size) {
+                _uiState.update { it.copy(continueWatching = remaining) }
+                viewModelScope.launch(Dispatchers.IO) { store.saveContinueWatching(remaining) }
+                scheduleAutoSync()
+            }
+            return
+        }
         val cwItem = ContinueWatchingItem(
             id = request.mediaId,
             title = request.title,
@@ -984,8 +1077,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearCache() {
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                coil.Coil.imageLoader(app).memoryCache?.clear()
+                coil.Coil.imageLoader(app).diskCache?.clear()
+            }
             runCatching { app.cacheDir.deleteRecursively() }
-            showStatus("Cache cleared")
+            showStatus("Image & network cache cleared")
         }
     }
 }

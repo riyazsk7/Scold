@@ -131,8 +131,11 @@ fun ExtensionsScreen(
                 Button(
                     onClick = { showAddDialog = true },
                     shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
+                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF07080B)
+                    )
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -141,28 +144,44 @@ fun ExtensionsScreen(
             }
         }
 
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = ScoldColors.Background,
-            contentColor = Color.White,
-            indicator = { tabPositions ->
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                    color = ScoldColors.Crimson,
-                    height = 3.dp
-                )
-            }
+        Surface(
+            shape = CircleShape,
+            color = ScoldColors.Surface,
+            border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
         ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Extensions (${state.installedPlugins.size})", fontWeight = FontWeight.SemiBold) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("All Repos (${state.directoryRepos.size})", fontWeight = FontWeight.SemiBold) }
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "Extensions (${state.installedPlugins.size})",
+                    "All Repos (${state.directoryRepos.size})"
+                ).forEachIndexed { idx, label ->
+                    val selected = idx == selectedTab
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) Color.White else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .clickable { selectedTab = idx }
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
+                            modifier = Modifier.padding(vertical = 9.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
         }
 
         OutlinedTextField(
@@ -184,14 +203,15 @@ fun ExtensionsScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = ScoldColors.SurfaceElevated,
                 unfocusedContainerColor = ScoldColors.Surface,
-                focusedBorderColor = ScoldColors.Crimson,
-                unfocusedBorderColor = ScoldColors.Border,
+                focusedBorderColor = ScoldColors.GlassBorderStrong,
+                unfocusedBorderColor = ScoldColors.GlassBorder,
                 focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                unfocusedTextColor = Color.White,
+                cursorColor = ScoldColors.Crimson
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -580,65 +600,97 @@ private fun InstalledPluginCard(
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ScoldImage(
-                url = plugin.iconUrl,
-                contentDescription = plugin.name,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(plugin.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "v${plugin.version} • ${plugin.repoName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ScoldImage(
+                    url = plugin.iconUrl,
+                    contentDescription = plugin.name,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(11.dp))
                 )
-                if (plugin.lastError != null) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(plugin.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "⚠ ${plugin.lastError}",
-                        fontSize = 11.sp,
-                        color = ScoldColors.Warning,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else if (plugin.registeredProviders.isNotEmpty()) {
-                    Text(
-                        "Active: ${plugin.registeredProviders.joinToString(", ")}",
-                        fontSize = 10.sp,
-                        color = ScoldColors.Success,
+                        "v${plugin.version} • ${plugin.repoName}",
+                        style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-            if (hasUpdate) {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ScoldColors.Crimson)
-                } else {
-                    IconButton(onClick = onUpdate, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Update, contentDescription = "Update", tint = ScoldColors.Verified, modifier = Modifier.size(20.dp))
+                    if (plugin.lastError != null) {
+                        Text(
+                            "⚠ ${plugin.lastError}",
+                            fontSize = 11.sp,
+                            color = ScoldColors.Warning,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (plugin.registeredProviders.isNotEmpty()) {
+                        Text(
+                            "Active: ${plugin.registeredProviders.joinToString(", ")}",
+                            fontSize = 10.sp,
+                            color = ScoldColors.Success,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-            }
-            Switch(
-                checked = plugin.enabled,
-                onCheckedChange = { onToggle() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = ScoldColors.Crimson,
-                    uncheckedThumbColor = ScoldColors.TextSecondary,
-                    uncheckedTrackColor = ScoldColors.Surface
+                Switch(
+                    checked = plugin.enabled,
+                    onCheckedChange = { onToggle() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF07080B),
+                        checkedTrackColor = Color.White,
+                        uncheckedThumbColor = ScoldColors.TextSecondary,
+                        uncheckedTrackColor = ScoldColors.Surface
+                    )
                 )
-            )
-            IconButton(onClick = onUninstall, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Uninstall", tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (hasUpdate) {
+                    if (isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ScoldColors.Crimson)
+                    } else {
+                        OutlinedButton(
+                            onClick = onUpdate,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            border = BorderStroke(0.8.dp, ScoldColors.Verified.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Rounded.Update, contentDescription = "Update", tint = ScoldColors.Verified, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Update", fontSize = 11.sp, color = ScoldColors.Verified, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = ScoldColors.Surface,
+                    border = BorderStroke(0.6.dp, ScoldColors.GlassBorder),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onUninstall)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Uninstall", tint = ScoldColors.TextMuted, modifier = Modifier.size(14.dp))
+                        Text("Remove", fontSize = 10.5.sp, color = ScoldColors.TextSecondary)
+                    }
+                }
             }
         }
     }

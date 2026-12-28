@@ -112,6 +112,16 @@ data class HomeSection(
     val isHorizontal: Boolean = false
 )
 
+data class ProviderError(
+    val providerName: String,
+    val message: String
+)
+
+data class HomeLoadResult(
+    val sections: List<HomeSection>,
+    val errors: List<ProviderError> = emptyList()
+)
+
 data class MediaDetails(
     val title: String,
     val url: String,
@@ -181,6 +191,17 @@ data class ContinueWatchingItem(
 ) {
     val progress: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val remainingLabel: String?
+        get() {
+            if (durationMs <= 0L) return null
+            val leftMin = ((durationMs - positionMs).coerceAtLeast(0L) / 60_000L).toInt()
+            return when {
+                leftMin <= 0 -> "Almost done"
+                leftMin < 60 -> "${leftMin}m left"
+                else -> "${leftMin / 60}h ${leftMin % 60}m left"
+            }
+        }
 }
 
 // --- Offline Downloads ---
@@ -280,6 +301,7 @@ data class ScoldSettings(
     // Playback
     val preferredQuality: String = "Auto",
     val autoPlayNext: Boolean = true,
+    val autoTryNextServer: Boolean = true,
     val resumePlayback: Boolean = true,
     val seekStepSeconds: Int = 10,
     val defaultPlaybackSpeed: Float = 1.0f,
@@ -288,14 +310,14 @@ data class ScoldSettings(
     // Subtitles
     val subtitleSizeSp: Float = 18f,
     val subtitleTextColor: String = "White", // White, Yellow, Cyan
-    val subtitleBgOpacity: Float = 0.55f,
+    val subtitleBgOpacity: Float = 0.45f,
     val subtitleEdgeOutline: Boolean = true,
     val preferredSubtitleLanguage: String = "English",
     // Downloads
     val wifiOnlyDownloads: Boolean = true,
     val defaultDownloadQuality: String = "1080p",
     // Appearance
-    val accentTheme: String = "Crimson", // Crimson, Blue, Emerald, Violet, Amber
+    val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val posterGridColumns: Int = 3,
     val showProviderBadges: Boolean = true,
     val showRatingBadges: Boolean = true,
@@ -314,7 +336,7 @@ data class ScoldSettings(
         const val OFFICIAL_CLOUDSTREAM_REPO_URL =
             "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json"
         const val DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 13; Scold) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
     }
 }
 
@@ -334,5 +356,6 @@ data class PlayerLaunchRequest(
     val preloadedStreams: List<StreamSource> = emptyList(),
     val preloadedSubtitles: List<SubtitleItem> = emptyList(),
     val nextEpisode: EpisodeItem? = null,
+    val allEpisodes: List<EpisodeItem> = emptyList(),
     val isOfflineLocal: Boolean = false
 )

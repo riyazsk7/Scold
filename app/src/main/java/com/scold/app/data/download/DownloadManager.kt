@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -132,9 +133,11 @@ class DownloadManager(
         }
         runCatching { File(downloadsRoot, "$id.mp4").delete() }
         runCatching { File(downloadsRoot, "hls_$id").deleteRecursively() }
-        val remaining = _downloads.value.filterNot { it.id == id }
-        _downloads.value = remaining
-        store.saveDownloads(remaining)
+        _downloads.update { current ->
+            val remaining = current.filterNot { it.id == id }
+            store.saveDownloads(remaining)
+            remaining
+        }
     }
 
     fun clearAll() {
@@ -180,10 +183,11 @@ class DownloadManager(
     private fun buildRequest(url: String, item: DownloadItem, rangeStart: Long = 0L): Request {
         val b = Request.Builder().url(url)
         item.headers.forEach { (k, v) ->
-            if (k.isNotBlank() && v.isNotBlank()) b.header(k, v)
+            val value = v.replace("\r", "").replace("\n", "").trim()
+            if (k.isNotBlank() && value.isNotBlank()) b.header(k.trim(), value)
         }
-        if (item.referer.isNotBlank() && !item.headers.containsKey("Referer")) {
-            b.header("Referer", item.referer)
+        if (item.referer.isNotBlank() && item.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            b.header("Referer", item.referer.trim())
         }
         if (rangeStart > 0L) {
             b.header("Range", "bytes=$rangeStart-")
@@ -293,6 +297,10 @@ class DownloadManager(
             }
         }
 
+        if (playlistText.contains("#EXT-X-KEY") && !playlistText.contains("METHOD=NONE")) {
+            error("Encrypted HLS streams are not supported for offline download. Try a Direct/MP4 source.")
+        }
+
         val segmentEntries = mutableListOf<Pair<Int, String>>() // index -> remoteUrl
         val rewrittenLines = mutableListOf<String>()
         var segIdx = 0
@@ -300,9 +308,7 @@ class DownloadManager(
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
             if (trimmed.startsWith("#")) {
-                if (!trimmed.startsWith("#EXT-X-KEY")) {
-                    rewrittenLines.add(trimmed)
-                }
+                rewrittenLines.add(trimmed)
             } else {
                 val remoteSeg = resolveUrl(playlistUrl, trimmed)
                 val localName = String.format("seg_%05d.ts", segIdx)
@@ -318,6 +324,7 @@ class DownloadManager(
 
         val localPlaylist = File(dir, "playlist.m3u8")
         var totalBytes = 0L
+        var doneCount = 0
         var lastEmit = System.currentTimeMillis()
         var bytesSinceEmit = 0L
 
@@ -333,6 +340,7 @@ class DownloadManager(
             val segFile = File(dir, String.format("seg_%05d.ts", index))
             if (segFile.exists() && segFile.length() > 0L) {
                 totalBytes += segFile.length()
+                doneCount++
                 continue
             }
             client.newCall(buildRequest(segUrl, item)).execute().use { resp ->
@@ -344,12 +352,13 @@ class DownloadManager(
             val len = segFile.length()
             totalBytes += len
             bytesSinceEmit += len
+            doneCount++
             val now = System.currentTimeMillis()
             if (now - lastEmit >= 350L || index == segmentEntries.lastIndex) {
                 val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
                 update(item.id) {
                     it.copy(
-                        segmentsDone = index + 1,
+                        segmentsDone = doneCount,
                         segmentsTotal = segmentEntries.size,
                         bytesDownloaded = totalBytes,
                         totalBytes = totalBytes,
@@ -385,14 +394,18 @@ class DownloadManager(
     }
 
     private fun upsert(item: DownloadItem) {
-        val next = listOf(item) + _downloads.value.filterNot { it.id == item.id }
-        _downloads.value = next
-        store.saveDownloads(next)
+        _downloads.update { current ->
+            val next = listOf(item) + current.filterNot { it.id == item.id }
+            store.saveDownloads(next)
+            next
+        }
     }
 
     private fun update(id: String, transform: (DownloadItem) -> DownloadItem) {
-        val next = _downloads.value.map { if (it.id == id) transform(it) else it }
-        _downloads.value = next
-        store.saveDownloads(next)
+        _downloads.update { current ->
+            val next = current.map { if (it.id == id) transform(it) else it }
+            store.saveDownloads(next)
+            next
+        }
     }
 }

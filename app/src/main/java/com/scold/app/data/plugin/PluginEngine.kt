@@ -143,24 +143,26 @@ class PluginEngine(
                     ?: error("pluginClassName missing in manifest.json")
                 val requiresResources = manifest.optBoolean("requiresResources", false)
 
-                val safeKey = safeFileName("${installed.internalName}_v${installed.version}")
+                val safeKey = safeFileName("${installed.internalName}_v${installed.version}_${cs3File.length()}_${cs3File.lastModified()}")
                 val dexFile = File(dexCacheDir, "$safeKey.dex")
                 val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
 
-                ZipFile(cs3File).use { zip ->
-                    val dexEntry = zip.getEntry("classes.dex")
-                        ?: error("classes.dex missing inside ${installed.name}.cs3")
-                    if (dexFile.exists()) {
-                        dexFile.setWritable(true)
-                        dexFile.delete()
-                    }
-                    zip.getInputStream(dexEntry).use { input ->
-                        FileOutputStream(dexFile).use { output ->
-                            input.copyTo(output)
+                if (!dexFile.exists() || dexFile.length() == 0L) {
+                    ZipFile(cs3File).use { zip ->
+                        val dexEntry = zip.getEntry("classes.dex")
+                            ?: error("classes.dex missing inside ${installed.name}.cs3")
+                        if (dexFile.exists()) {
+                            dexFile.setWritable(true)
+                            dexFile.delete()
+                        }
+                        zip.getInputStream(dexEntry).use { input ->
+                            FileOutputStream(dexFile).use { output ->
+                                input.copyTo(output)
+                            }
                         }
                     }
+                    dexFile.setReadOnly()
                 }
-                dexFile.setReadOnly()
 
                 val classLoader = DexClassLoader(
                     dexFile.absolutePath,
@@ -184,10 +186,32 @@ class PluginEngine(
                     APIHolder.allProviders.toList()
                 }
 
-                if (basePlugin is Plugin) {
-                    basePlugin.load(context)
-                } else {
-                    basePlugin.load()
+                // Many CloudStream plugins initialize Handlers/WebView/context helpers in load(),
+                // so try Main thread first and fall back to IO if a plugin performs synchronous network I/O.
+                val mainErr = try {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (basePlugin is Plugin) {
+                            basePlugin.load(context)
+                        } else {
+                            basePlugin.load()
+                        }
+                    }
+                    null
+                } catch (t: Throwable) {
+                    if (t is android.os.NetworkOnMainThreadException ||
+                        t.cause is android.os.NetworkOnMainThreadException
+                    ) {
+                        t
+                    } else {
+                        throw t
+                    }
+                }
+                if (mainErr != null) {
+                    if (basePlugin is Plugin) {
+                        basePlugin.load(context)
+                    } else {
+                        basePlugin.load()
+                    }
                 }
 
                 val afterProviders = synchronized(APIHolder.allProviders) {

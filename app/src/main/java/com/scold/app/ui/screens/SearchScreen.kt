@@ -77,7 +77,7 @@ fun SearchScreen(
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = onQueryChange,
-            placeholder = { Text("Search movies, series, anime…", color = ScoldColors.TextMuted) },
+            placeholder = { Text("Search movies, series, anime…", color = ScoldColors.TextMuted, fontSize = 14.sp) },
             leadingIcon = {
                 Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary)
             },
@@ -89,14 +89,14 @@ fun SearchScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = CircleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = ScoldColors.SurfaceElevated,
                 unfocusedContainerColor = ScoldColors.Surface,
-                focusedBorderColor = ScoldColors.Crimson,
-                unfocusedBorderColor = ScoldColors.Border,
+                focusedBorderColor = ScoldColors.GlassBorderStrong,
+                unfocusedBorderColor = ScoldColors.GlassBorder,
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
                 cursorColor = ScoldColors.Crimson
@@ -115,22 +115,22 @@ fun SearchScreen(
                         label = {
                             Text(
                                 provider,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         },
                         shape = CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ScoldColors.Crimson,
-                            selectedLabelColor = Color.White,
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color(0xFF07080B),
                             containerColor = ScoldColors.SurfaceElevated,
                             labelColor = ScoldColors.TextSecondary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = ScoldColors.Border,
-                            selectedBorderColor = ScoldColors.Crimson
+                            borderColor = ScoldColors.GlassBorder,
+                            selectedBorderColor = Color.White
                         )
                     )
                 }
@@ -159,14 +159,14 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = ScoldColors.Crimson)
+                    CircularProgressIndicator(color = ScoldColors.Crimson, strokeWidth = 2.5.dp)
                 }
             }
 
             state.searchResults.isNotEmpty() -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                    contentPadding = PaddingValues(bottom = 110.dp),
+                    contentPadding = PaddingValues(bottom = 112.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -174,7 +174,8 @@ fun SearchScreen(
                         MediaPosterCard(
                             item = item,
                             onClick = { onItemClick(item) },
-                            showProviderBadge = state.settings.showProviderBadges
+                            showProviderBadge = state.settings.showProviderBadges,
+                            showRatingBadge = state.settings.showRatingBadges
                         )
                     }
                 }
@@ -202,15 +203,16 @@ fun SearchScreen(
                     ) {
                         Text("Recent Searches", style = MaterialTheme.typography.titleMedium)
                         TextButton(onClick = onClearRecent) {
-                            Text("Clear", color = ScoldColors.Crimson, fontSize = 12.sp)
+                            Text("Clear", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         state.recentSearches.forEach { term ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = ScoldColors.Surface,
+                                border = androidx.compose.foundation.BorderStroke(0.6.dp, ScoldColors.GlassBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onQueryChange(term) }

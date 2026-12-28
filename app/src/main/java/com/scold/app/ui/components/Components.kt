@@ -1,5 +1,12 @@
 package com.scold.app.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,16 +42,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,11 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,6 +75,7 @@ import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.MediaItem
 import com.scold.app.ui.theme.ScoldColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun ScoldBrandMark(modifier: Modifier = Modifier) {
@@ -76,29 +87,58 @@ fun ScoldBrandMark(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(ScoldColors.CrimsonBright, Color(0xFF9F050D))
-                    )
-                ),
+                .clip(RoundedCornerShape(9.dp))
+                .background(ScoldColors.AccentBrush)
+                .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "S",
                 color = Color.White,
                 fontWeight = FontWeight.Black,
-                fontSize = 18.sp
+                fontSize = 16.sp
             )
         }
         Text(
-            text = "SCOLD",
+            text = "scold",
             style = MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.2.sp
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                fontSize = 20.sp
             ),
             color = Color.White
         )
+    }
+}
+
+@Composable
+fun GlassCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    tint: Color = Color.White,
+    containerColor: Color = Color(0x8811131B)
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(0.8.dp, ScoldColors.GlassEdgeBrush),
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
     }
 }
 
@@ -119,17 +159,19 @@ fun ScoldImage(
             Icon(
                 imageVector = Icons.Rounded.Movie,
                 contentDescription = null,
-                tint = ScoldColors.TextMuted,
-                modifier = Modifier.size(32.dp)
+                tint = ScoldColors.TextMuted.copy(alpha = 0.6f),
+                modifier = Modifier.size(28.dp)
             )
         }
     } else {
         val request = remember(url, headers) {
             ImageRequest.Builder(context)
                 .data(url)
-                .crossfade(true)
+                .crossfade(280)
                 .apply {
-                    headers.forEach { (k, v) -> addHeader(k, v) }
+                    headers.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
+                    }
                 }
                 .build()
         }
@@ -143,142 +185,53 @@ fun ScoldImage(
 }
 
 @Composable
-fun HeroBanner(
-    item: MediaItem,
-    inMyList: Boolean,
-    onPlayClick: () -> Unit,
-    onMyListClick: () -> Unit,
-    onInfoClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
+fun ShimmerBox(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val shift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_shift"
+    )
+    val brush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF12141D),
+            Color(0xFF1D2230),
+            Color(0xFF12141D)
+        ),
+        start = Offset(shift - 300f, 0f),
+        end = Offset(shift, 260f)
+    )
+    Box(modifier = modifier.background(brush))
+}
+
+@Composable
+fun HomeShimmerPlaceholder() {
+    Column(
+        modifier = Modifier
             .fillMaxWidth()
-            .height(470.dp)
-            .clickable(onClick = onInfoClick)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        ScoldImage(
-            url = item.backgroundUrl ?: item.posterUrl,
-            headers = item.posterHeaders,
-            contentDescription = item.title,
-            modifier = Modifier.fillMaxSize()
-        )
-        // Top dark scrim for status bar & brand mark legibility
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xCC0A0A0D),
-                            Color.Transparent
-                        )
-                    )
+        repeat(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ShimmerBox(
+                    modifier = Modifier
+                        .width(150.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
                 )
-        )
-        // Bottom cinematic fade into OLED background
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(280.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color(0xBB0A0A0D),
-                            ScoldColors.Background
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(3) {
+                        ShimmerBox(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
                         )
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallPill(text = item.providerName, highlight = true)
-                SmallPill(text = item.type)
-                item.rating?.let { r ->
-                    SmallPill(text = "★ $r")
-                }
-                item.quality?.let { q ->
-                    SmallPill(text = q)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.displaySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onPlayClick,
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-
-                OutlinedButton(
-                    onClick = onMyListClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0x661D1D26),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(
-                        if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (inMyList) "Listed" else "My List", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onInfoClick),
-                    color = Color(0x661D1D26),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Info, contentDescription = "Details", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -286,24 +239,269 @@ fun HeroBanner(
     }
 }
 
+/**
+ * Full-bleed Nuvio-style swipeable featured hero carousel with multi-stop vignette,
+ * editorial metadata row, crisp white primary Play pill, frosted glass Save & Info buttons,
+ * and animated expanding pill page indicators.
+ */
 @Composable
-fun SmallPill(text: String, highlight: Boolean = false) {
+fun HeroCarousel(
+    items: List<MediaItem>,
+    myListIds: Set<String>,
+    onPlayClick: (MediaItem) -> Unit,
+    onMyListClick: (MediaItem) -> Unit,
+    onInfoClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { items.size })
+
+    LaunchedEffect(items.size, pagerState.isScrollInProgress) {
+        if (items.size > 1 && !pagerState.isScrollInProgress) {
+            delay(7000L)
+            val next = (pagerState.currentPage + 1) % items.size
+            pagerState.animateScrollToPage(next)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(500.dp)
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            val item = items[page]
+            val inMyList = item.id in myListIds
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onInfoClick(item) }
+            ) {
+                ScoldImage(
+                    url = item.backgroundUrl ?: item.posterUrl,
+                    headers = item.posterHeaders,
+                    contentDescription = item.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Soft top vignette for header controls
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(145.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xD907080B),
+                                    Color(0x5507080B),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+                // Seamless cinematic fade into obsidian canvas
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0x6607080B),
+                                    Color(0xD807080B),
+                                    ScoldColors.Background
+                                )
+                            )
+                        )
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = if (items.size > 1) 28.dp else 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SmallPill(text = item.providerName, highlight = true)
+                        SmallPill(text = item.type)
+                        item.year?.let { SmallPill(text = it.toString()) }
+                        item.rating?.let { r -> SmallPill(text = "★ $r", isRating = true) }
+                        item.quality?.let { q -> SmallPill(text = q) }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (!item.plot.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = item.plot,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = ScoldColors.TextSecondary.copy(alpha = 0.88f),
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Nuvio crisp action bar: Pure White pill CTA + frosted glass actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { onPlayClick(item) },
+                            modifier = Modifier
+                                .height(46.dp)
+                                .width(172.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF07080B)
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Watch Now", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+
+                        Spacer(Modifier.width(10.dp))
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x99161922),
+                            border = BorderStroke(0.9.dp, ScoldColors.GlassEdgeBrush),
+                            modifier = Modifier
+                                .height(46.dp)
+                                .clip(CircleShape)
+                                .clickable { onMyListClick(item) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    if (inMyList) "Saved" else "List",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.width(10.dp))
+
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Info,
+                            contentDescription = "Details",
+                            onClick = { onInfoClick(item) },
+                            size = 46.dp,
+                            iconSize = 20.dp,
+                            containerColor = Color(0x99161922)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (items.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(items.size) { index ->
+                    val selected = pagerState.currentPage == index
+                    val width by animateDpAsState(
+                        targetValue = if (selected) 20.dp else 6.dp,
+                        label = "dot_w"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(width)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) Color.White else Color.White.copy(alpha = 0.28f)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SmallPill(
+    text: String,
+    highlight: Boolean = false,
+    isRating: Boolean = false
+) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (highlight) ScoldColors.CrimsonSoft else Color(0x8820202C),
+        shape = CircleShape,
+        color = when {
+            highlight -> ScoldColors.CrimsonSoft
+            isRating -> Color(0x9928200D)
+            else -> Color(0x88161922)
+        },
         border = BorderStroke(
             0.7.dp,
-            if (highlight) ScoldColors.Crimson.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f)
+            when {
+                highlight -> ScoldColors.Crimson.copy(alpha = 0.65f)
+                isRating -> ScoldColors.Gold.copy(alpha = 0.45f)
+                else -> Color.White.copy(alpha = 0.14f)
+            }
         )
     ) {
         Text(
             text = text,
-            color = if (highlight) Color(0xFFFF8F95) else ScoldColors.TextPrimary,
+            color = when {
+                highlight -> ScoldColors.CrimsonBright
+                isRating -> ScoldColors.Gold
+                else -> ScoldColors.TextPrimary
+            },
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -311,6 +509,8 @@ fun SmallPill(text: String, highlight: Boolean = false) {
 @Composable
 fun SectionRow(
     section: HomeSection,
+    showRatingBadges: Boolean = true,
+    showProviderBadges: Boolean = false,
     onItemClick: (MediaItem) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -321,37 +521,60 @@ fun SectionRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = section.title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = section.providerName,
-                style = MaterialTheme.typography.labelSmall,
-                color = ScoldColors.TextMuted
-            )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(CircleShape)
+                        .background(ScoldColors.AccentBrush)
+                )
+                Text(
+                    text = section.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = ScoldColors.SurfaceElevated,
+                border = BorderStroke(0.6.dp, ScoldColors.GlassBorder)
+            ) {
+                Text(
+                    text = section.providerName,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = ScoldColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(section.items, key = { it.id }) { item ->
                 if (section.isHorizontal) {
                     MediaPosterCard(
                         item = item,
                         onClick = { onItemClick(item) },
-                        width = 210.dp,
-                        aspectRatio = 16f / 9f
+                        width = 220.dp,
+                        aspectRatio = 16f / 9f,
+                        showRatingBadge = showRatingBadges,
+                        showProviderBadge = showProviderBadges
                     )
                 } else {
                     MediaPosterCard(
                         item = item,
                         onClick = { onItemClick(item) },
-                        width = 124.dp,
-                        aspectRatio = 2f / 3f
+                        width = 128.dp,
+                        aspectRatio = 2f / 3f,
+                        showRatingBadge = showRatingBadges,
+                        showProviderBadge = showProviderBadges
                     )
                 }
             }
@@ -366,20 +589,21 @@ fun MediaPosterCard(
     modifier: Modifier = Modifier,
     width: Dp? = null,
     aspectRatio: Float = 2f / 3f,
-    showProviderBadge: Boolean = false
+    showProviderBadge: Boolean = false,
+    showRatingBadge: Boolean = true
 ) {
     val sizeModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     Column(
         modifier = sizeModifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
-                .clip(RoundedCornerShape(10.dp))
-                .border(0.6.dp, ScoldColors.Border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .border(0.7.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
         ) {
             ScoldImage(
                 url = item.posterUrl,
@@ -387,23 +611,34 @@ fun MediaPosterCard(
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize()
             )
-            if (item.rating != null) {
+            // Subtle bottom rim darkening for polish
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x6607080B)))
+                    )
+            )
+            if (showRatingBadge && item.rating != null) {
                 Surface(
-                    color = Color(0xCC0A0A0D),
-                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xCC0B0D12),
+                    shape = CircleShape,
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .padding(7.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             Icons.Rounded.Star,
                             contentDescription = null,
-                            tint = Color(0xFFFBBF24),
+                            tint = ScoldColors.Gold,
                             modifier = Modifier.size(10.dp)
                         )
                         Text(
@@ -417,19 +652,19 @@ fun MediaPosterCard(
             }
             if (showProviderBadge) {
                 Surface(
-                    color = Color(0xCCE50914),
-                    shape = RoundedCornerShape(4.dp),
+                    color = ScoldColors.Crimson.copy(alpha = 0.9f),
+                    shape = CircleShape,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .padding(7.dp)
                 ) {
                     Text(
                         text = item.providerName,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = Color(0xFF07080B),
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -442,6 +677,22 @@ fun MediaPosterCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp)
         )
+        val subText = buildString {
+            item.year?.let { append(it) }
+            if (item.quality != null) {
+                if (isNotEmpty()) append(" • ")
+                append(item.quality)
+            }
+        }
+        if (subText.isNotEmpty()) {
+            Text(
+                text = subText,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
     }
 }
 
@@ -454,10 +705,10 @@ fun ContinueWatchingCard(
 ) {
     Column(
         modifier = modifier
-            .width(185.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .width(214.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(ScoldColors.Surface)
-            .border(0.6.dp, ScoldColors.Border, RoundedCornerShape(10.dp))
+            .border(0.8.dp, ScoldColors.GlassBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onResumeClick)
     ) {
         Box(
@@ -473,62 +724,86 @@ fun ContinueWatchingCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x44000000)),
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x2207080B), Color(0x4407080B), Color(0xCC07080B))
+                        )
+                    )
+            )
+            // Center play pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xBBFFFFFF))
+                    .border(1.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = "Resume",
+                    tint = Color(0xFF07080B),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            // Remaining time badge
+            item.remainingLabel?.let { left ->
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xCC07080B),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f)),
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC0A0A0D))
-                        .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, bottom = 10.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        contentDescription = "Resume",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = left,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
-            IconButton(
+            // Remove button
+            GlassCircleButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Remove",
                 onClick = onRemoveClick,
+                size = 26.dp,
+                iconSize = 14.dp,
+                containerColor = Color(0xAA07080B),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(2.dp)
-                    .size(26.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = "Remove",
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .background(Color(0xAA000000), CircleShape)
-                        .padding(2.dp)
-                )
-            }
-            LinearProgressIndicator(
-                progress = { item.progress },
+                    .padding(6.dp)
+            )
+            // Sleek glowing progress bar
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .align(Alignment.BottomCenter),
-                color = ScoldColors.Crimson,
-                trackColor = Color.White.copy(alpha = 0.25f)
-            )
+                    .align(Alignment.BottomCenter)
+                    .background(Color.White.copy(alpha = 0.2f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(item.progress.coerceIn(0.03f, 1f))
+                        .height(3.dp)
+                        .background(ScoldColors.AccentBrush)
+                )
+            }
         }
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = item.episodeLabel ?: item.providerName,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -550,7 +825,7 @@ fun StatusDot(status: Int) {
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(color)
         )
@@ -567,6 +842,7 @@ fun AddRepoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
+        shape = RoundedCornerShape(24.dp),
         title = {
             Text("Add CloudStream Repository", style = MaterialTheme.typography.titleLarge)
         },
@@ -579,11 +855,14 @@ fun AddRepoDialog(
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    placeholder = { Text("phisher or https://.../repo.json", fontSize = 12.sp) },
+                    placeholder = { Text("phisher or https://.../repo.json", fontSize = 12.sp, color = ScoldColors.TextMuted) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = ScoldColors.Crimson,
                         unfocusedBorderColor = ScoldColors.Border,
+                        focusedContainerColor = ScoldColors.Surface,
+                        unfocusedContainerColor = ScoldColors.Surface,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         cursorColor = ScoldColors.Crimson
@@ -600,7 +879,8 @@ fun AddRepoDialog(
                         onDismiss()
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
             ) {
                 Text("Add Repo", fontWeight = FontWeight.Bold)
             }

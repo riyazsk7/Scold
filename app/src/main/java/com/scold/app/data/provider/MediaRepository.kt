@@ -12,9 +12,11 @@ import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.scold.app.data.model.EpisodeItem
+import com.scold.app.data.model.HomeLoadResult
 import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.MediaItem
+import com.scold.app.data.model.ProviderError
 import com.scold.app.data.model.StreamSource
 import com.scold.app.data.model.SubtitleItem
 import com.scold.app.data.plugin.PluginEngine
@@ -27,52 +29,106 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Unified media facade executing CloudStream `MainAPI` calls safely in parallel
- * and mapping results into Scold UI models.
+ * and mapping results into Scold UI models with explicit diagnostics.
  */
 class MediaRepository(private val pluginEngine: PluginEngine) {
 
     fun getProviderNames(): List<String> =
         pluginEngine.getActiveProviders().map { it.name }.distinct().sorted()
 
-    suspend fun loadHomeSections(providerFilter: String? = null): List<HomeSection> =
+    suspend fun loadHomeSections(providerFilter: String? = null): HomeLoadResult =
         withContext(Dispatchers.IO) {
             val providers = pluginEngine.getActiveProviders().filter { api ->
                 providerFilter == null || providerFilter == "All" ||
                     api.name.equals(providerFilter, ignoreCase = true)
             }
-            if (providers.isEmpty()) return@withContext emptyList()
+            if (providers.isEmpty()) return@withContext HomeLoadResult(emptyList(), emptyList())
 
-            coroutineScope {
+            val results = coroutineScope {
                 providers.map { api ->
                     async(Dispatchers.IO) {
                         fetchProviderHome(api)
                     }
-                }.awaitAll().flatten()
+                }.awaitAll()
+            }
+
+            val allSections = results.flatMap { it.sections }
+            val allErrors = results.mapNotNull { it.error }
+            HomeLoadResult(sections = allSections, errors = allErrors)
+        }
+
+    private data class ProviderHomeResult(
+        val sections: List<HomeSection>,
+        val error: ProviderError? = null
+    )
+
+    private suspend fun fetchProviderHome(api: MainAPI): ProviderHomeResult {
+        val pages = api.mainPage
+        if (pages.isEmpty()) {
+            // Some extensions don't declare mainPage lists; try search-based discovery as a last resort
+            if (!api.hasMainPage) {
+                return ProviderHomeResult(emptyList(), ProviderError(api.name, "No home feed defined (search-only extension)"))
+            }
+            val fallback = withTimeoutOrNull(14_000L) {
+                runCatching {
+                    val req = MainPageRequest(name = "Featured", data = "", horizontalImages = false)
+                    api.getMainPage(1, req)
+                }.getOrNull()
+            }
+            val mapped = fallback?.items.orEmpty().mapNotNull { homeList ->
+                val list = homeList.list.map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
+                if (list.isEmpty()) null
+                else HomeSection(homeList.name.ifBlank { "Featured" }, api.name, list, homeList.isHorizontalImages)
+            }
+            return if (mapped.isNotEmpty()) {
+                ProviderHomeResult(mapped)
+            } else {
+                ProviderHomeResult(emptyList(), ProviderError(api.name, "Empty main page response"))
             }
         }
 
-    private suspend fun fetchProviderHome(api: MainAPI): List<HomeSection> {
-        if (!api.hasMainPage || api.mainPage.isEmpty()) return emptyList()
         val sections = mutableListOf<HomeSection>()
-        // Query up to 3 main page feeds per provider for crisp, fast startup
-        api.mainPage.take(3).forEach { pageData ->
-            val response = withTimeoutOrNull(18_000L) {
-                runCatching {
-                    val req = MainPageRequest(
-                        name = pageData.name,
-                        data = pageData.data,
-                        horizontalImages = pageData.horizontalImages
-                    )
-                    api.getMainPage(1, req)
-                }.getOrNull()
-            } ?: return@forEach
+        var lastErrorMsg: String? = null
 
-            response.items.forEach { homeList ->
-                val mapped = homeList.list.map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
+        // Fetch up to 4 main page feeds per provider in parallel for fast, rich home carousels
+        val feedResults = coroutineScope {
+            pages.take(4).map { pageData ->
+                async(Dispatchers.IO) {
+                    var errMsg: String? = null
+                    val response = withTimeoutOrNull(15_000L) {
+                        try {
+                            val req = MainPageRequest(
+                                name = pageData.name,
+                                data = pageData.data,
+                                horizontalImages = pageData.horizontalImages
+                            )
+                            api.getMainPage(1, req)
+                        } catch (t: Throwable) {
+                            errMsg = friendlyError(t)
+                            null
+                        }
+                    } ?: run {
+                        if (errMsg == null) errMsg = "Timed out after 15s"
+                        null
+                    }
+                    response to errMsg
+                }
+            }.awaitAll()
+        }
+
+        feedResults.forEach { (response, errMsg) ->
+            if (errMsg != null && lastErrorMsg == null) {
+                lastErrorMsg = errMsg
+            }
+            response?.items?.forEach { homeList ->
+                val mapped = homeList.list
+                    .filter { it.name.isNotBlank() && it.url.isNotBlank() }
+                    .distinctBy { it.url }
+                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
                 if (mapped.isNotEmpty()) {
                     sections.add(
                         HomeSection(
-                            title = homeList.name,
+                            title = homeList.name.ifBlank { "Trending" },
                             providerName = api.name,
                             items = mapped,
                             isHorizontal = homeList.isHorizontalImages
@@ -81,7 +137,12 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 }
             }
         }
-        return sections
+
+        val error = if (sections.isEmpty()) {
+            ProviderError(api.name, lastErrorMsg ?: "No catalog items returned (try another repo or toggle DoH)")
+        } else null
+
+        return ProviderHomeResult(sections, error)
     }
 
     suspend fun search(query: String, providerFilter: String? = null): List<MediaItem> =
@@ -102,7 +163,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                             runCatching {
                                 val paged = api.search(trimmed, 1)
                                 val list = paged?.items ?: api.search(trimmed).orEmpty()
-                                list.map { it.toMediaItem(api.name) }
+                                list.filter { it.name.isNotBlank() && it.url.isNotBlank() }
+                                    .map { it.toMediaItem(api.name) }
                             }.getOrDefault(emptyList())
                         }.orEmpty()
                     }
@@ -115,8 +177,9 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             runCatching {
                 val api = pluginEngine.findProvider(providerName)
                     ?: error("Provider \"$providerName\" is not currently loaded.")
-                val response = api.load(url)
-                    ?: error("Provider \"$providerName\" returned no details for this title.")
+                val response = withTimeoutOrNull(20_000L) {
+                    api.load(url)
+                } ?: error("Provider \"$providerName\" timed out or returned no details.")
                 response.toMediaDetails(api.name)
             }
         }
@@ -138,12 +201,12 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                     isCasting = false,
                     subtitleCallback = { sub ->
                         synchronized(subtitles) {
-                            if (sub.url.isNotBlank()) {
+                            if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
                                 subtitles.add(
                                     SubtitleItem(
                                         lang = sub.lang.ifBlank { "Subtitle" },
-                                        url = sub.url,
-                                        headers = sub.headers.orEmpty()
+                                        url = sub.url.trim(),
+                                        headers = sanitizeHeaders(sub.headers.orEmpty())
                                     )
                                 )
                             }
@@ -151,7 +214,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                     },
                     callback = { link ->
                         synchronized(streams) {
-                            if (link.url.isNotBlank()) {
+                            val cleanUrl = link.url.trim()
+                            if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
                                 streams.add(link.toStreamSource())
                             }
                         }
@@ -172,15 +236,14 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         fallbackProvider: String,
         isHorizontal: Boolean = false
     ): MediaItem {
-        val scoreStr = this.score?.toString()?.takeIf { it.isNotBlank() && it != "null" && it != "0.0" }
         return MediaItem(
-            title = this.name,
+            title = this.name.trim(),
             url = this.url,
             providerName = this.apiName.ifBlank { fallbackProvider },
-            posterUrl = this.posterUrl,
-            posterHeaders = this.posterHeaders.orEmpty(),
+            posterUrl = this.posterUrl?.takeIf { it.isNotBlank() },
+            posterHeaders = sanitizeHeaders(this.posterHeaders.orEmpty()),
             type = this.type?.name ?: "Movie",
-            rating = scoreStr,
+            rating = formatScore(this.score),
             quality = this.quality?.name?.replace("Quality", "")?.takeIf { it.isNotBlank() },
             isHorizontal = isHorizontal
         )
@@ -199,29 +262,28 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             is LiveStreamLoadResponse -> this.dataUrl
             else -> null
         }
-        val ratingStr = this.score?.toString()?.takeIf { it.isNotBlank() && it != "null" && it != "0.0" }
 
         return MediaDetails(
-            title = this.name,
+            title = this.name.trim(),
             url = this.url,
             providerName = this.apiName.ifBlank { fallbackProvider },
             type = this.type.name,
-            posterUrl = this.posterUrl,
-            backgroundUrl = this.backgroundPosterUrl ?: this.posterUrl,
-            logoUrl = this.logoUrl,
-            posterHeaders = this.posterHeaders.orEmpty(),
+            posterUrl = this.posterUrl?.takeIf { it.isNotBlank() },
+            backgroundUrl = (this.backgroundPosterUrl ?: this.posterUrl)?.takeIf { it.isNotBlank() },
+            logoUrl = this.logoUrl?.takeIf { it.isNotBlank() },
+            posterHeaders = sanitizeHeaders(this.posterHeaders.orEmpty()),
             year = this.year,
-            rating = ratingStr,
-            contentRating = this.contentRating,
-            durationMinutes = this.duration,
-            plot = this.plot,
-            tags = this.tags.orEmpty(),
-            cast = this.actors.orEmpty().map { it.actor.name },
+            rating = formatScore(this.score),
+            contentRating = this.contentRating?.takeIf { it.isNotBlank() },
+            durationMinutes = this.duration?.takeIf { it > 0 },
+            plot = this.plot?.trim()?.takeIf { it.isNotBlank() },
+            tags = this.tags.orEmpty().map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+            cast = this.actors.orEmpty().map { it.actor.name.trim() }.filter { it.isNotBlank() }.distinct(),
             movieDataUrl = movieData,
             episodes = episodes,
-            recommendations = this.recommendations.orEmpty().map {
-                it.toMediaItem(this.apiName.ifBlank { fallbackProvider })
-            },
+            recommendations = this.recommendations.orEmpty()
+                .filter { it.name.isNotBlank() && it.url.isNotBlank() }
+                .map { it.toMediaItem(this.apiName.ifBlank { fallbackProvider }) },
             isComingSoon = this.comingSoon
         )
     }
@@ -232,20 +294,21 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             data = this.data,
             season = this.season ?: 1,
             episode = this.episode ?: 1,
-            posterUrl = this.posterUrl,
-            description = this.description,
-            rating = this.score?.toString()?.takeIf { it.isNotBlank() && it != "null" && it != "0.0" },
+            posterUrl = this.posterUrl?.takeIf { it.isNotBlank() },
+            description = this.description?.trim()?.takeIf { it.isNotBlank() },
+            rating = formatScore(this.score),
             dubStatus = dubStatus
         )
     }
 
     private fun ExtractorLink.toStreamSource(): StreamSource {
-        val mergedHeaders = buildMap {
+        val rawHeaders = buildMap {
             putAll(this@toStreamSource.getAllHeaders())
-            if (this@toStreamSource.referer.isNotBlank() && !containsKey("Referer")) {
-                put("Referer", this@toStreamSource.referer)
+            if (this@toStreamSource.referer.isNotBlank() && keys.none { it.equals("Referer", ignoreCase = true) }) {
+                put("Referer", this@toStreamSource.referer.trim())
             }
         }
+        val mergedHeaders = sanitizeHeaders(rawHeaders)
         val q = if (this.quality > 0) this.quality else getQualityFromName(this.name)
         val qLabel = when {
             q >= 2160 -> "4K"
@@ -256,16 +319,53 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             q >= 360 -> "360p"
             else -> "Auto"
         }
+        val cleanUrl = this.url.trim()
         return StreamSource(
             name = this.name.ifBlank { this.source },
             source = this.source,
-            url = this.url,
+            url = cleanUrl,
             quality = q,
             qualityLabel = qLabel,
-            referer = this.referer,
+            referer = this.referer.trim(),
             headers = mergedHeaders,
-            isM3u8 = this.isM3u8 || this.url.contains(".m3u8", ignoreCase = true),
-            isDash = this.isDash || this.url.contains(".mpd", ignoreCase = true)
+            isM3u8 = this.isM3u8 || cleanUrl.contains(".m3u8", ignoreCase = true),
+            isDash = this.isDash || cleanUrl.contains(".mpd", ignoreCase = true)
         )
+    }
+
+    private fun formatScore(score: Any?): String? {
+        if (score == null) return null
+        val raw = score.toString().trim()
+        if (raw.isEmpty() || raw == "null" || raw == "0" || raw == "0.0") return null
+        val match = Regex("(\\d+(?:\\.\\d+)?)").find(raw) ?: return null
+        val num = match.groupValues[1].toDoubleOrNull() ?: return null
+        if (num <= 0.0) return null
+        val normalized = if (num > 10.0) num / 10.0 else num
+        return String.format("%.1f", normalized).removeSuffix(".0")
+    }
+
+    private fun sanitizeHeaders(input: Map<String, String>): Map<String, String> {
+        val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
+        val out = linkedMapOf<String, String>()
+        input.forEach { (k, v) ->
+            val key = k.trim()
+            val value = v.replace("\r", "").replace("\n", "").trim()
+            if (key.isNotEmpty() && value.isNotEmpty() && key.lowercase() !in blocked) {
+                out[key] = value
+            }
+        }
+        return out
+    }
+
+    private fun friendlyError(t: Throwable): String {
+        val msg = t.message?.trim().orEmpty()
+        return when {
+            msg.contains("403") -> "HTTP 403 (blocked / Cloudflare)"
+            msg.contains("404") -> "HTTP 404 (not found)"
+            msg.contains("timeout", ignoreCase = true) -> "Connection timed out"
+            msg.contains("Unable to resolve host", ignoreCase = true) -> "Host unreachable (try changing DNS)"
+            msg.isNotBlank() -> msg.take(80)
+            else -> t.javaClass.simpleName
+        }
     }
 }

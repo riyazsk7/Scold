@@ -7,67 +7,109 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Nuvio-inspired dark obsidian cinematic design system.
+ * Keeps `Crimson` / `CrimsonBright` / `CrimsonSoft` property names for backward compatibility
+ * while driving live accent switching across 6 curated palettes.
+ */
 object ScoldColors {
-    val Background = Color(0xFF0A0A0D)
-    val Surface = Color(0xFF14141A)
-    val SurfaceElevated = Color(0xFF1D1D26)
-    val SurfaceBright = Color(0xFF272733)
-    val Border = Color(0xFF2B2B38)
+    val Background = Color(0xFF07080B)
+    val Surface = Color(0xFF0F1117)
+    val SurfaceElevated = Color(0xFF161922)
+    val SurfaceBright = Color(0xFF202431)
+    val GlassSurface = Color(0xCC11131A)
+    val GlassSurfaceLight = Color(0x22FFFFFF)
+    val GlassBorder = Color(0x22FFFFFF)
+    val GlassBorderStrong = Color(0x38FFFFFF)
+    val Border = Color(0xFF222634)
 
-    var Crimson by mutableStateOf(Color(0xFFE50914))
+    var Crimson by mutableStateOf(Color(0xFF38BDF8))
         private set
-    var CrimsonBright by mutableStateOf(Color(0xFFFF2D3A))
+    var CrimsonBright by mutableStateOf(Color(0xFF7DD3FC))
         private set
-    var CrimsonSoft by mutableStateOf(Color(0x33E50914))
+    var CrimsonSoft by mutableStateOf(Color(0x2E38BDF8))
+        private set
+    var AccentEnd by mutableStateOf(Color(0xFF6366F1))
         private set
 
-    val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFFA1A1B0)
-    val TextMuted = Color(0xFF6B6B7B)
-    val Success = Color(0xFF22C55E)
-    val Warning = Color(0xFFF59E0B)
-    val Danger = Color(0xFFEF4444)
+    val AccentBrush: Brush
+        get() = Brush.linearGradient(listOf(Crimson, AccentEnd))
+
+    val GlassEdgeBrush: Brush
+        get() = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.06f)
+            )
+        )
+
+    val TextPrimary = Color(0xFFF5F7FA)
+    val TextSecondary = Color(0xFFA6AEBE)
+    val TextMuted = Color(0xFF6E7687)
+    val Success = Color(0xFF34D399)
+    val Warning = Color(0xFFFBBF24)
+    val Danger = Color(0xFFFB7185)
     val Verified = Color(0xFF38BDF8)
+    val Gold = Color(0xFFFCD34D)
 
     val accentOptions = listOf(
-        "Crimson" to Color(0xFFE50914),
-        "Blue" to Color(0xFF2563EB),
+        "Arctic" to Color(0xFF38BDF8),
+        "Crimson" to Color(0xFFFF3B4E),
         "Emerald" to Color(0xFF10B981),
-        "Violet" to Color(0xFF7C3AED),
-        "Amber" to Color(0xFFF59E0B)
+        "Violet" to Color(0xFF8B5CF6),
+        "Amber" to Color(0xFFF59E0B),
+        "Rose" to Color(0xFFF472B6)
     )
 
     fun applyAccent(name: String) {
         when (name) {
-            "Blue" -> {
-                Crimson = Color(0xFF2563EB)
-                CrimsonBright = Color(0xFF60A5FA)
-                CrimsonSoft = Color(0x332563EB)
+            "Crimson" -> {
+                Crimson = Color(0xFFFF3B4E)
+                CrimsonBright = Color(0xFFFF6B79)
+                CrimsonSoft = Color(0x2EFF3B4E)
+                AccentEnd = Color(0xFFE11D48)
+            }
+            "Blue", "Arctic" -> {
+                Crimson = Color(0xFF38BDF8)
+                CrimsonBright = Color(0xFF7DD3FC)
+                CrimsonSoft = Color(0x2E38BDF8)
+                AccentEnd = Color(0xFF6366F1)
             }
             "Emerald" -> {
                 Crimson = Color(0xFF10B981)
-                CrimsonBright = Color(0xFF34D399)
-                CrimsonSoft = Color(0x3310B981)
+                CrimsonBright = Color(0xFF6EE7B7)
+                CrimsonSoft = Color(0x2E10B981)
+                AccentEnd = Color(0xFF06B6D4)
             }
             "Violet" -> {
-                Crimson = Color(0xFF7C3AED)
-                CrimsonBright = Color(0xFFA78BFA)
-                CrimsonSoft = Color(0x337C3AED)
+                Crimson = Color(0xFF8B5CF6)
+                CrimsonBright = Color(0xFFC4B5FD)
+                CrimsonSoft = Color(0x2E8B5CF6)
+                AccentEnd = Color(0xFFEC4899)
             }
             "Amber" -> {
                 Crimson = Color(0xFFF59E0B)
-                CrimsonBright = Color(0xFFFBBF24)
-                CrimsonSoft = Color(0x33F59E0B)
+                CrimsonBright = Color(0xFFFCD34D)
+                CrimsonSoft = Color(0x2EF59E0B)
+                AccentEnd = Color(0xFFF97316)
+            }
+            "Rose" -> {
+                Crimson = Color(0xFFF472B6)
+                CrimsonBright = Color(0xFFF9A8D4)
+                CrimsonSoft = Color(0x2EF472B6)
+                AccentEnd = Color(0xFF8B5CF6)
             }
             else -> {
-                Crimson = Color(0xFFE50914)
-                CrimsonBright = Color(0xFFFF2D3A)
-                CrimsonSoft = Color(0x33E50914)
+                Crimson = Color(0xFF38BDF8)
+                CrimsonBright = Color(0xFF7DD3FC)
+                CrimsonSoft = Color(0x2E38BDF8)
+                AccentEnd = Color(0xFF6366F1)
             }
         }
     }
@@ -75,14 +117,14 @@ object ScoldColors {
 
 private val ScoldTypography = Typography(
     displaySmall = TextStyle(
-        fontSize = 30.sp,
-        fontWeight = FontWeight.Black,
-        letterSpacing = (-0.8).sp,
-        lineHeight = 34.sp,
+        fontSize = 28.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.7).sp,
+        lineHeight = 32.sp,
         color = ScoldColors.TextPrimary
     ),
     headlineMedium = TextStyle(
-        fontSize = 22.sp,
+        fontSize = 23.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.4).sp,
         lineHeight = 28.sp,
@@ -91,12 +133,13 @@ private val ScoldTypography = Typography(
     titleLarge = TextStyle(
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.25).sp,
         color = ScoldColors.TextPrimary
     ),
     titleMedium = TextStyle(
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
         color = ScoldColors.TextPrimary
     ),
     bodyMedium = TextStyle(
@@ -114,23 +157,23 @@ private val ScoldTypography = Typography(
     labelMedium = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.1.sp,
         color = ScoldColors.TextPrimary
     ),
     labelSmall = TextStyle(
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.5.sp,
         color = ScoldColors.TextSecondary
     )
 )
 
 @Composable
-fun ScoldTheme(accentName: String = "Crimson", content: @Composable () -> Unit) {
+fun ScoldTheme(accentName: String = "Arctic", content: @Composable () -> Unit) {
     ScoldColors.applyAccent(accentName)
     val scheme = darkColorScheme(
         primary = ScoldColors.Crimson,
-        onPrimary = Color.White,
+        onPrimary = Color(0xFF07080B),
         primaryContainer = ScoldColors.CrimsonSoft,
         onPrimaryContainer = Color.White,
         secondary = ScoldColors.TextSecondary,

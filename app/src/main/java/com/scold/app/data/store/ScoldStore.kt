@@ -31,25 +31,32 @@ class ScoldStore(context: Context) {
         return File(profileDir, "$safe.json")
     }
 
+    private val ioLock = Any()
+
     private inline fun <reified T> readJsonFile(target: File, default: T): T {
-        if (!target.exists()) return default
-        return try {
-            val type = object : TypeToken<T>() {}.type
-            gson.fromJson<T>(target.readText(), type) ?: default
-        } catch (_: Throwable) {
-            default
+        synchronized(ioLock) {
+            if (!target.exists()) return default
+            return try {
+                val type = object : TypeToken<T>() {}.type
+                gson.fromJson<T>(target.readText(), type) ?: default
+            } catch (_: Throwable) {
+                default
+            }
         }
     }
 
     private fun writeJsonFile(target: File, value: Any) {
-        try {
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(gson.toJson(value))
-            if (!tmp.renameTo(target)) {
-                target.writeText(gson.toJson(value))
-                tmp.delete()
+        synchronized(ioLock) {
+            try {
+                val payload = gson.toJson(value)
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(payload)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(payload)
+                    tmp.delete()
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
     }
 

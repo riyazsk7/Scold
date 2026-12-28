@@ -367,6 +367,12 @@ fun SettingsScreen(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(autoPlayNext = v) } }
                 )
                 ToggleRow(
+                    title = "Auto-try next server on error",
+                    subtitle = "Automatically fall back to backup servers when a stream fails",
+                    checked = state.settings.autoTryNextServer,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoTryNextServer = v) } }
+                )
+                ToggleRow(
                     title = "Resume playback",
                     subtitle = "Start movies & episodes from your last saved timestamp",
                     checked = state.settings.resumePlayback,
@@ -634,7 +640,7 @@ fun SettingsScreen(
             SettingsCard(title = "Diagnostics & About") {
                 ScoldBrandMark()
                 Spacer(Modifier.height(6.dp))
-                Text("Scold v1.1.0", style = MaterialTheme.typography.titleMedium)
+                Text("Scold v${com.scold.app.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Loaded providers: ${state.activeProviders.size} • Installed extensions: ${state.installedPlugins.size}",
                     style = MaterialTheme.typography.bodySmall
@@ -682,10 +688,22 @@ private fun EmailAuthDialog(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = ScoldColors.Crimson,
+        unfocusedBorderColor = ScoldColors.Border,
+        focusedContainerColor = ScoldColors.Surface,
+        unfocusedContainerColor = ScoldColors.Surface,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedLabelColor = ScoldColors.CrimsonBright,
+        unfocusedLabelColor = ScoldColors.TextSecondary,
+        cursorColor = ScoldColors.Crimson
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
+        shape = RoundedCornerShape(24.dp),
         title = { Text(if (isCreateMode) "Create Scold Account" else "Email Login", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -702,6 +720,8 @@ private fun EmailAuthDialog(
                         onValueChange = { name = it },
                         label = { Text("Display Name") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -710,6 +730,8 @@ private fun EmailAuthDialog(
                     onValueChange = { email = it },
                     label = { Text("Email") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -717,6 +739,8 @@ private fun EmailAuthDialog(
                     onValueChange = { password = it },
                     label = { Text("Password") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -746,7 +770,8 @@ private fun EmailAuthDialog(
                     if (isCreateMode) onSignUp(email, password, name)
                     else onSignIn(email, password)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
             ) {
                 Text(if (isCreateMode) "Create Account" else "Sign In", fontWeight = FontWeight.Bold)
             }
@@ -765,10 +790,22 @@ private fun CloudSyncConfigDialog(
 ) {
     var projectId by remember { mutableStateOf(current.firebaseProjectId) }
     var apiKey by remember { mutableStateOf(current.firebaseApiKey) }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = ScoldColors.Crimson,
+        unfocusedBorderColor = ScoldColors.Border,
+        focusedContainerColor = ScoldColors.Surface,
+        unfocusedContainerColor = ScoldColors.Surface,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedLabelColor = ScoldColors.CrimsonBright,
+        unfocusedLabelColor = ScoldColors.TextSecondary,
+        cursorColor = ScoldColors.Crimson
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Firebase Cloud Sync", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -781,6 +818,8 @@ private fun CloudSyncConfigDialog(
                     onValueChange = { projectId = it },
                     label = { Text("Firebase Project ID") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -788,6 +827,8 @@ private fun CloudSyncConfigDialog(
                     onValueChange = { apiKey = it },
                     label = { Text("Firebase Web API Key") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -795,7 +836,8 @@ private fun CloudSyncConfigDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(CloudSyncConfig(projectId.trim(), apiKey.trim())) },
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
             ) { Text("Save", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
@@ -813,21 +855,33 @@ private fun ImportBackupDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ScoldColors.SurfaceElevated,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Import Scold Backup JSON", color = Color.White) },
         text = {
             OutlinedTextField(
                 value = jsonText,
                 onValueChange = { jsonText = it },
-                placeholder = { Text("Paste exported Scold JSON backup here…", fontSize = 12.sp) },
+                placeholder = { Text("Paste exported Scold JSON backup here…", fontSize = 12.sp, color = ScoldColors.TextMuted) },
                 minLines = 4,
                 maxLines = 8,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ScoldColors.Crimson,
+                    unfocusedBorderColor = ScoldColors.Border,
+                    focusedContainerColor = ScoldColors.Surface,
+                    unfocusedContainerColor = ScoldColors.Surface,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = ScoldColors.Crimson
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
             Button(
                 onClick = { onImport(jsonText.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson)
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF07080B))
             ) { Text("Import", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
@@ -853,17 +907,18 @@ private fun ChipSelector(
                 selected = isSelected,
                 onClick = { onSelect(opt) },
                 label = { Text(opt, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = ScoldColors.Crimson,
-                    selectedLabelColor = Color.White,
+                    selectedContainerColor = Color.White,
+                    selectedLabelColor = Color(0xFF07080B),
                     containerColor = ScoldColors.SurfaceElevated,
                     labelColor = ScoldColors.TextSecondary
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = isSelected,
-                    borderColor = ScoldColors.Border,
-                    selectedBorderColor = ScoldColors.Crimson
+                    borderColor = ScoldColors.GlassBorder,
+                    selectedBorderColor = Color.White
                 )
             )
         }
@@ -876,9 +931,9 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(22.dp),
         color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.Border),
+        border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -917,8 +972,8 @@ private fun ToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = ScoldColors.Crimson,
+                checkedThumbColor = Color(0xFF07080B),
+                checkedTrackColor = Color.White,
                 uncheckedThumbColor = ScoldColors.TextSecondary,
                 uncheckedTrackColor = ScoldColors.SurfaceElevated
             )
