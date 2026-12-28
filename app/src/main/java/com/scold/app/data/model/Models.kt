@@ -408,5 +408,7 @@ data class PlayerLaunchRequest(
     val nextEpisode: EpisodeItem? = null,
     val allEpisodes: List<EpisodeItem> = emptyList(),
     val isOfflineLocal: Boolean = false,
-    val selectedSourceKey: String? = null
+    val selectedSourceKey: String? = null,
+    val logoUrl: String? = null,
+    val contentRating: String? = null
 )

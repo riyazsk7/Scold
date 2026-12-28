@@ -1388,21 +1388,30 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     preloadedSubtitles = subs,
                     nextEpisode = nextEp,
                     allEpisodes = epList,
-                    selectedSourceKey = canonicalSourceKey(chosen)
+                    selectedSourceKey = canonicalSourceKey(chosen),
+                    logoUrl = loadedDetails?.logoUrl,
+                    contentRating = loadedDetails?.contentRating
                 )
                 _uiState.update { it.copy(playerRequest = launchReq) }
 
-                // Enrich episode list in background for series so Up Next / Episodes button works seamlessly
+                // Enrich episode list & logo/rating metadata in background for series
                 if (epList.isEmpty() && !cw.type.contains("Movie", ignoreCase = true)) {
                     viewModelScope.launch {
                         mediaRepo.loadDetails(cw.url, cw.providerName).onSuccess { det ->
-                            if (det.episodes.isNotEmpty()) {
+                            if (det.episodes.isNotEmpty() || det.logoUrl != null || det.contentRating != null) {
                                 val idx = det.episodes.indexOfFirst { it.data == targetData }
                                 val nx = if (idx in 0 until det.episodes.lastIndex) det.episodes[idx + 1] else null
                                 _uiState.update { st ->
                                     val cur = st.playerRequest
                                     if (cur != null && cur.mediaId == cw.id && cur.episodeData == targetData) {
-                                        st.copy(playerRequest = cur.copy(allEpisodes = det.episodes, nextEpisode = nx))
+                                        st.copy(
+                                            playerRequest = cur.copy(
+                                                allEpisodes = det.episodes.ifEmpty { cur.allEpisodes },
+                                                nextEpisode = nx ?: cur.nextEpisode,
+                                                logoUrl = cur.logoUrl ?: det.logoUrl,
+                                                contentRating = cur.contentRating ?: det.contentRating
+                                            )
+                                        )
                                     } else st
                                 }
                             }
@@ -1580,7 +1589,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     preloadedSubtitles = subtitles,
                     nextEpisode = nextEp,
                     allEpisodes = details.episodes,
-                    selectedSourceKey = lockedSourceKey ?: canonicalSourceKey(selectedStream)
+                    selectedSourceKey = lockedSourceKey ?: canonicalSourceKey(selectedStream),
+                    logoUrl = details.logoUrl,
+                    contentRating = details.contentRating
                 )
             )
         }
