@@ -14,7 +14,10 @@ A simple, modern Netflix-inspired Android streaming app compatible with **CloudS
 
 ## Download
 
-Download the latest **`Scold.apk`** from the [Releases](../../releases/latest) page (Android 7.0+ / API 24+).
+Download **`Scold.apk`** (Android 7.0+ / API 24+, ~27 MB):
+
+- **[Direct Download — Scold.apk (v1.0.0)](https://github.com/riyazsk7/Scold/raw/main/releases/Scold.apk)**
+- **SHA-256:** `61b02f6068834a183c1c4dee9ce9c0ec43fc4ff65fffd4352b27317955e0bbd3`
 
 ## Building from Source
 

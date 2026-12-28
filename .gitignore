@@ -9,6 +9,7 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
+!releases/Scold.apk
 *.aab
 *.keystore
 *.jks
