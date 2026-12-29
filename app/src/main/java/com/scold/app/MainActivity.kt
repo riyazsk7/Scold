@@ -567,8 +567,30 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 state = state,
                 onDismiss = viewModel::dismissDetails,
                 onToggleMyList = viewModel::toggleMyList,
-                onPlayClicked = viewModel::loadStreamsAndShowPicker,
-                onTriggerPrimaryAction = viewModel::triggerPrimaryAction,
+                onPlayClicked = { details, data, ep, dl, picker ->
+                    viewModel.loadStreamsAndShowPicker(details, data, ep, dl, picker)
+                },
+                onPlayLongClicked = { details, data, ep ->
+                    viewModel.loadStreamsAndShowPicker(
+                        details = details,
+                        data = data,
+                        episode = ep,
+                        downloadMode = false,
+                        forcePicker = false,
+                        forceLoadingOverlay = true
+                    )
+                },
+                onTriggerPrimaryAction = { item, dl, picker ->
+                    viewModel.triggerPrimaryAction(item, dl, picker)
+                },
+                onTriggerPrimaryLongAction = { item ->
+                    viewModel.triggerPrimaryAction(
+                        previewItem = item,
+                        downloadMode = false,
+                        forcePicker = false,
+                        forceLoadingOverlay = true
+                    )
+                },
                 onStreamSelected = viewModel::startPlayback,
                 onStreamDownload = viewModel::startDownload,
                 onDismissStreamPicker = viewModel::dismissStreamPicker,

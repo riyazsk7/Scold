@@ -1433,7 +1433,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerPrimaryAction(
         previewItem: MediaItem,
         downloadMode: Boolean = false,
-        forcePicker: Boolean = false
+        forcePicker: Boolean = false,
+        forceLoadingOverlay: Boolean = false
     ) {
         val current = _uiState.value.selectedDetails
         val readyEp = current?.let { det ->
@@ -1444,7 +1445,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         val readyData = current?.let { readyEp?.data ?: it.movieDataUrl ?: it.episodes.firstOrNull()?.data }
         if (current != null && !readyData.isNullOrBlank()) {
-            loadStreamsAndShowPicker(current, readyData, readyEp, downloadMode, forcePicker)
+            loadStreamsAndShowPicker(current, readyData, readyEp, downloadMode, forcePicker, forceLoadingOverlay)
             return
         }
 
@@ -1467,7 +1468,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 showStatus("No playable episodes or video link found yet")
                 return@launch
             }
-            loadStreamsAndShowPicker(det, primaryData, primaryEp, downloadMode, forcePicker)
+            loadStreamsAndShowPicker(det, primaryData, primaryEp, downloadMode, forcePicker, forceLoadingOverlay)
         }
     }
 
@@ -1982,16 +1983,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         data: String,
         episode: EpisodeItem? = null,
         downloadMode: Boolean = false,
-        forcePicker: Boolean = false
+        forcePicker: Boolean = false,
+        forceLoadingOverlay: Boolean = false
     ) {
         val isSeries = episode != null || details.episodes.isNotEmpty()
-        val shouldDirectPlay = !downloadMode && !forcePicker && (
+        val shouldDirectPlay = forceLoadingOverlay || (!downloadMode && !forcePicker && (
             (!isSeries && _uiState.value.settings.directPlayMovies) ||
                 (isSeries && _uiState.value.settings.directPlaySeries)
-            )
+            ))
 
         if (shouldDirectPlay) {
-            directPlayMedia(details, data, episode)
+            directPlayMedia(details, data, episode, forceLoadingOverlay = forceLoadingOverlay)
             return
         }
 
@@ -2038,7 +2040,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private fun directPlayMedia(
         details: MediaDetails,
         data: String,
-        episode: EpisodeItem? = null
+        episode: EpisodeItem? = null,
+        forceLoadingOverlay: Boolean = false
     ) {
         directPlayJob?.cancel()
         val mediaId = "${details.providerName}::${details.url}"
@@ -2055,8 +2058,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         )
         val targetHost = tempRec?.hostGroup.orEmpty()
         val targetQuality = tempRec?.quality ?: 0
-        // Show the full-screen loading screen ONLY when watching this title for the first time (no prior saved selection)
+        // Show the full-screen loading screen when watching for the first time OR when long-pressing Play
         val isFirstWatch = stickyKey == null && (tempRec == null || !tempRec.hasWatchedOnce)
+        val showLoadingOverlay = forceLoadingOverlay || isFirstWatch
         val label = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else details.title
 
         directPlayJob = viewModelScope.launch {
@@ -2065,7 +2069,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 "Finding best source…"
             }
-            if (isFirstWatch) {
+            if (showLoadingOverlay) {
                 _uiState.update {
                     it.copy(
                         directPlayStatus = null,
@@ -2102,7 +2106,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 fastMode = _uiState.value.settings.fastStreamSelection,
                 preferredSourceKey = stickyKey,
                 onStreamFound = { stream ->
-                    if (isFirstWatch) appendLiveDirectPlayStream(stream, mediaId, data)
+                    if (showLoadingOverlay) appendLiveDirectPlayStream(stream, mediaId, data)
                 }
             )
 

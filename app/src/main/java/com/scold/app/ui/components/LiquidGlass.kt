@@ -17,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -142,6 +143,51 @@ fun Modifier.liquidClickable(
             }
             onClick()
         }
+}
+
+/**
+ * Tactile iOS spring press scale + optional haptic tick supporting both tap and long-press.
+ */
+fun Modifier.liquidCombinedClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.95f,
+    haptic: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+    val haptics = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = LiquidMotion.SpringSnappy,
+        label = "liquid_combined_press_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onLongClick = onLongClick?.let { longAction ->
+                {
+                    if (haptic) {
+                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+                    }
+                    longAction()
+                }
+            },
+            onClick = {
+                if (haptic) {
+                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                }
+                onClick()
+            }
+        )
 }
 
 /**

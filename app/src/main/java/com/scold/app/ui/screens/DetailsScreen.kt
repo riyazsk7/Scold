@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -43,32 +42,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -108,6 +101,7 @@ import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldLogoImage
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.liquidClickable
+import com.scold.app.ui.components.liquidCombinedClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 
@@ -153,7 +147,13 @@ fun DetailsOverlay(
     onDismiss: () -> Unit,
     onToggleMyList: (MediaItem) -> Unit,
     onPlayClicked: (MediaDetails, String, EpisodeItem?, Boolean, Boolean) -> Unit,
+    onPlayLongClicked: (MediaDetails, String, EpisodeItem?) -> Unit = { details, data, ep ->
+        onPlayClicked(details, data, ep, false, false)
+    },
     onTriggerPrimaryAction: (MediaItem, Boolean, Boolean) -> Unit,
+    onTriggerPrimaryLongAction: (MediaItem) -> Unit = { item ->
+        onTriggerPrimaryAction(item, false, false)
+    },
     onStreamSelected: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onStreamDownload: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onDismissStreamPicker: () -> Unit,
@@ -269,11 +269,10 @@ fun DetailsOverlay(
                 var reverseEpisodes by remember { mutableStateOf(false) }
                 var plotExpanded by remember(details.url) { mutableStateOf(false) }
 
-                val tabs = remember(hasEpisodes, hasCast, details.recommendations.isNotEmpty()) {
+                val tabs = remember(hasEpisodes, details.recommendations.isNotEmpty()) {
                     buildList {
                         add("Overview")
                         if (hasEpisodes) add("Episodes")
-                        if (hasCast) add("Cast")
                         if (details.recommendations.isNotEmpty()) add("Related")
                     }
                 }
@@ -505,37 +504,13 @@ fun DetailsOverlay(
                                     }
 
                                     // Compact metadata row
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        details.year?.let {
-                                            Text(
-                                                text = it.toString(),
-                                                color = ScoldColors.TextPrimary.copy(alpha = 0.88f),
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        details.durationMinutes?.let { mins ->
-                                            Text("•", color = ScoldColors.TextMuted, fontSize = 11.sp)
-                                            val label = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
-                                            Text(
-                                                text = label,
-                                                color = ScoldColors.TextSecondary,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                        if (hasEpisodes) {
-                                            Text("•", color = ScoldColors.TextMuted, fontSize = 11.sp)
-                                            Text(
-                                                text = "${seasons.size}S · ${details.episodes.size}E",
-                                                color = ScoldColors.TextSecondary,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
+                                    details.year?.let { year ->
+                                        Text(
+                                            text = year.toString(),
+                                            color = ScoldColors.TextPrimary.copy(alpha = 0.88f),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
@@ -564,9 +539,6 @@ fun DetailsOverlay(
                                         "${seasons.size} season${if (seasons.size == 1) "" else "s"}"
                                     )
                                 )
-                            }
-                            if (hasCast) {
-                                add(Triple(Icons.Rounded.Groups, "${castMembers.size}", "Cast"))
                             }
                             if (details.isComingSoon) {
                                 add(Triple(Icons.Rounded.Schedule, "Soon", "Status"))
@@ -662,13 +634,24 @@ fun DetailsOverlay(
                                             Color.White.copy(alpha = 0.85f),
                                             CircleShape
                                         )
-                                        .liquidClickable(pressedScale = 0.96f, haptic = true) {
-                                            if (!primaryData.isNullOrBlank()) {
-                                                onPlayClicked(details, primaryData, primaryEp, false, false)
-                                            } else {
-                                                onTriggerPrimaryAction(mediaItem, false, false)
+                                        .liquidCombinedClickable(
+                                            pressedScale = 0.96f,
+                                            haptic = true,
+                                            onLongClick = {
+                                                if (!primaryData.isNullOrBlank()) {
+                                                    onPlayLongClicked(details, primaryData, primaryEp)
+                                                } else {
+                                                    onTriggerPrimaryLongAction(mediaItem)
+                                                }
+                                            },
+                                            onClick = {
+                                                if (!primaryData.isNullOrBlank()) {
+                                                    onPlayClicked(details, primaryData, primaryEp, false, false)
+                                                } else {
+                                                    onTriggerPrimaryAction(mediaItem, false, false)
+                                                }
                                             }
-                                        },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Row(
@@ -771,7 +754,7 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 4. Ultra-Modern Glass Segmented Tab Bar (Overview | Episodes | Cast | Related)
+                    // 4. Ultra-Modern Glass Segmented Tab Bar (Overview | Episodes | Related)
                     if (tabs.size > 1) {
                         item(key = "segmented_tabs") {
                             LiquidGlassPanel(
@@ -936,29 +919,6 @@ fun DetailsOverlay(
                                                     )
                                                 )
                                             }
-                                            val castTabIdx = tabs.indexOf("Cast")
-                                            if (castTabIdx >= 0 && castMembers.size > 4) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { activeTabIndex = castTabIdx }
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "View all",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = ScoldColors.CrimsonBright
-                                                    )
-                                                    Icon(
-                                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                        contentDescription = null,
-                                                        tint = ScoldColors.CrimsonBright,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
                                         }
                                         Spacer(Modifier.height(12.dp))
                                         LazyRow(
@@ -1115,30 +1075,6 @@ fun DetailsOverlay(
                             }
                         }
 
-                        "Cast" -> {
-                            val rows = castMembers.chunked(3)
-                            items(rows.size, key = { idx -> "cast_grid_row_$idx" }) { idx ->
-                                val rowItems = rows[idx]
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    rowItems.forEach { member ->
-                                        CastPortraitCard(
-                                            member = member,
-                                            onClick = { onCastClick(member) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    repeat(3 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-
                         "Related" -> {
                             item(key = "related_grid") {
                                 Column(
@@ -1169,169 +1105,29 @@ fun DetailsOverlay(
                     }
                 }
 
-                // Stream Selector Bottom Sheet (5-layer Liquid Glass)
+                // Clean Theme-Adaptive Stream Selector & Download Bottom Sheet
                 if (state.streamPickerVisible) {
-                    var streamFilter by remember(state.foundStreams) { mutableStateOf("All") }
-                    val filterOptions = remember(state.foundStreams) {
-                        buildList {
-                            add("All")
-                            if (state.foundStreams.any { it.qualityLabel == "4K" }) add("4K")
-                            if (state.foundStreams.any { it.qualityLabel == "1080p" }) add("1080p")
-                            if (state.foundStreams.any { it.qualityLabel == "720p" }) add("720p")
-                            if (state.foundStreams.any { it.isM3u8 }) add("HLS")
-                            if (state.foundStreams.any { !it.isM3u8 && !it.isDash }) add("Direct")
-                        }
-                    }
-                    val filteredStreams = remember(state.foundStreams, streamFilter) {
-                        when (streamFilter) {
-                            "4K", "1080p", "720p" -> state.foundStreams.filter { it.qualityLabel == streamFilter }
-                            "HLS" -> state.foundStreams.filter { it.isM3u8 }
-                            "Direct" -> state.foundStreams.filter { !it.isM3u8 && !it.isDash }
-                            else -> state.foundStreams
-                        }
-                    }
-
-                    ModalBottomSheet(
-                        onDismissRequest = onDismissStreamPicker,
-                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                        containerColor = ScoldColors.SurfaceElevated,
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 18.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        if (state.streamPickerDownloadMode) "Choose Stream to Download" else "Select Source",
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-                                    Text(
-                                        state.pendingStreamTitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (state.foundSubtitles.isNotEmpty()) {
-                                    LiquidGlassPill {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Subtitles,
-                                                contentDescription = null,
-                                                tint = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                "${state.foundSubtitles.size} CC",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
+                    StreamPickerBottomSheet(
+                        title = if (state.streamPickerDownloadMode) "Choose Stream to Download" else "Select Source",
+                        subtitle = state.pendingStreamTitle,
+                        providerName = details.providerName,
+                        downloadMode = state.streamPickerDownloadMode,
+                        isLoading = state.isLoadingStreams,
+                        error = state.streamError,
+                        streams = state.foundStreams,
+                        subtitles = state.foundSubtitles,
+                        onDismiss = onDismissStreamPicker,
+                        onPrimaryClick = { stream ->
+                            if (state.streamPickerDownloadMode) {
+                                onStreamDownload(details, stream, state.pendingEpisodeItem)
+                            } else {
+                                onStreamSelected(details, stream, state.pendingEpisodeItem)
                             }
-
-                            if (!state.isLoadingStreams && filterOptions.size > 2) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    items(filterOptions) { opt ->
-                                        val selected = opt == streamFilter
-                                        LiquidGlassPill(
-                                            selected = selected,
-                                            onClick = { streamFilter = opt }
-                                        ) {
-                                            Text(
-                                                text = opt,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selected) Color.White else ScoldColors.TextSecondary,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            when {
-                                state.isLoadingStreams -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 36.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = ScoldColors.Crimson,
-                                                strokeWidth = 2.5.dp
-                                            )
-                                            Text(
-                                                "Finding playable streams from ${details.providerName}…",
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                        }
-                                    }
-                                }
-
-                                state.streamError != null && state.foundStreams.isEmpty() -> {
-                                    LiquidGlassPanel(
-                                        shape = RoundedCornerShape(16.dp),
-                                        accentTinted = true,
-                                        accentColor = ScoldColors.Warning,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            state.streamError,
-                                            color = ScoldColors.Warning,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(16.dp)
-                                        )
-                                    }
-                                }
-
-                                else -> {
-                                    LazyColumn(
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.height((filteredStreams.size * 74).coerceIn(80, 380).dp)
-                                    ) {
-                                        items(filteredStreams, key = { it.url }) { stream ->
-                                            StreamSourceCard(
-                                                stream = stream,
-                                                downloadMode = state.streamPickerDownloadMode,
-                                                onPrimaryClick = {
-                                                    if (state.streamPickerDownloadMode) {
-                                                        onStreamDownload(details, stream, state.pendingEpisodeItem)
-                                                    } else {
-                                                        onStreamSelected(details, stream, state.pendingEpisodeItem)
-                                                    }
-                                                },
-                                                onDownloadClick = {
-                                                    onStreamDownload(details, stream, state.pendingEpisodeItem)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
+                        },
+                        onDownloadClick = { stream ->
+                            onStreamDownload(details, stream, state.pendingEpisodeItem)
                         }
-                    }
+                    )
                 }
             }
         }
@@ -1590,97 +1386,6 @@ private fun EpisodeCard(
                     contentDescription = "Download episode",
                     tint = ScoldColors.TextSecondary,
                     modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StreamSourceCard(
-    stream: StreamSource,
-    downloadMode: Boolean,
-    onPrimaryClick: () -> Unit,
-    onDownloadClick: () -> Unit
-) {
-    val isUltra = stream.quality >= 1080
-    val accent = when {
-        stream.quality >= 2160 -> ScoldColors.Gold
-        isUltra -> ScoldColors.Crimson
-        else -> ScoldColors.TextSecondary
-    }
-    LiquidGlassPanel(
-        shape = RoundedCornerShape(18.dp),
-        cornerRadiusForSheen = 18.dp,
-        accentTinted = isUltra,
-        accentColor = accent,
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPrimaryClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = when {
-                    stream.quality >= 2160 -> Color(0x33FCD34D)
-                    isUltra -> ScoldColors.CrimsonSoft
-                    else -> ScoldColors.SurfaceBright
-                },
-                modifier = Modifier.width(56.dp)
-            ) {
-                Text(
-                    text = stream.qualityLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (stream.quality >= 2160) ScoldColors.Gold else if (isUltra) ScoldColors.CrimsonBright else Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stream.name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildString {
-                        append(stream.source)
-                        append(" • ")
-                        when {
-                            stream.isM3u8 -> append("HLS Stream")
-                            stream.isDash -> append("DASH Stream")
-                            else -> append("Direct Video")
-                        }
-                        stream.sizeLabel?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (!downloadMode) {
-                GlassCircleButton(
-                    icon = Icons.Rounded.Download,
-                    contentDescription = "Download",
-                    onClick = onDownloadClick,
-                    size = 36.dp,
-                    iconSize = 17.dp,
-                    containerColor = ScoldColors.SurfaceBright
-                )
-            } else {
-                Icon(
-                    Icons.Rounded.Download,
-                    contentDescription = "Download",
-                    tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(22.dp)
                 )
             }
         }
