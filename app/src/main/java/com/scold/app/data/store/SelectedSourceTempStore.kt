@@ -259,7 +259,10 @@ class SelectedSourceTempStore(context: Context) {
         resizeMode: Int? = null
     ) = synchronized(lock) {
         val db = readDbLocked()
-        val prev = db.records[mediaId] ?: return@synchronized
+        val prev = db.records[mediaId] ?: SelectedSourceRecord(
+            mediaId = mediaId,
+            updatedAt = System.currentTimeMillis()
+        )
         val next = prev.copy(
             subtitleLang = if (clearSubtitle) null else (subtitleLang ?: prev.subtitleLang),
             subtitleUrl = if (clearSubtitle) null else (subtitleUrl ?: prev.subtitleUrl),

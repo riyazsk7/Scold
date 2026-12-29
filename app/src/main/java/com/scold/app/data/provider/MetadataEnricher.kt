@@ -43,17 +43,21 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     )
 
     private val metaCache = ConcurrentHashMap<String, EnrichedMeta>()
+    private val metaMissCache = ConcurrentHashMap<String, Long>()
     private val logoCache = ConcurrentHashMap<String, String>()
     private val profileCache = ConcurrentHashMap<String, CastProfileState>()
+    private val clientCache = ConcurrentHashMap<Long, OkHttpClient>()
 
-    private val userAgent = "Scold/3.2 (Android; https://github.com/riyazsk7/Scold)"
+    private val userAgent = "Scold/3.15 (Android; https://github.com/riyazsk7/Scold)"
 
-    private fun client(timeoutSec: Long = 6L): OkHttpClient =
-        clientProvider().newBuilder()
-            .connectTimeout(timeoutSec, TimeUnit.SECONDS)
-            .readTimeout(timeoutSec, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+    private fun client(timeoutSec: Long = 5L): OkHttpClient =
+        clientCache.getOrPut(timeoutSec) {
+            clientProvider().newBuilder()
+                .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+                .readTimeout(timeoutSec, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
 
     private fun getJson(url: String, timeoutSec: Long = 6L, accept: String = "application/json"): JsonElement? {
         return runCatching {
@@ -105,17 +109,30 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         val cleanTitle = cleanSearchTitle(item.title)
         if (cleanTitle.isBlank()) return@withContext null
         val kind = if (isSeriesType(item.type)) "series" else "movie"
+        val otherKind = if (kind == "series") "movie" else "series"
         val keyTitle = normalizeKey(cleanTitle).ifBlank { cleanTitle.trim().lowercase(Locale.US) }
         val cacheKey = "$kind::$keyTitle::${item.year ?: 0}"
         logoCache[cacheKey]?.let { return@withContext it.takeIf { s -> s.isNotBlank() } }
 
-        val imdb = resolveImdbId(cleanTitle, kind, item.year)
-            ?: resolveImdbId(cleanTitle, if (kind == "series") "movie" else "series", item.year)
+        val match = coroutineScope {
+            val primary = async { resolveImdbCandidate(cleanTitle, kind, item.year) }
+            val secondary = async { resolveImdbCandidate(cleanTitle, otherKind, item.year) }
+            val p = primary.await()
+            val sec = secondary.await()
+            when {
+                p == null -> sec
+                sec == null -> p
+                sec.score > p.score + 10 -> sec
+                else -> p
+            }
+        }
+        val imdb = match?.id
         if (imdb.isNullOrBlank()) {
             logoCache[cacheKey] = ""
             return@withContext null
         }
-        val logoUrl = fetchCinemetaMeta(imdb, kind)?.logoUrl?.takeIf { it.isNotBlank() }
+        val resolvedKind = match.kind
+        val logoUrl = fetchCinemetaMeta(imdb, resolvedKind)?.logoUrl?.takeIf { it.isNotBlank() }
             ?: "https://images.metahub.space/logo/medium/$imdb/img"
         logoCache[cacheKey] = logoUrl
         logoUrl
@@ -137,12 +154,28 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
 
         if (!needsMeta) return@withContext details
 
+        val kindKey = if (isSeriesType(details.type)) "series" else "movie"
         val keyTitle = normalizeKey(cleanTitle).ifBlank { cleanTitle.trim().lowercase(Locale.US) }
-        val cacheKey = "${if (isSeriesType(details.type)) "series" else "movie"}::$keyTitle::${details.year ?: 0}::${details.imdbId.orEmpty()}"
-        val cached = metaCache[cacheKey]
+        val baseKey = "$kindKey::$keyTitle"
+        val cacheKey = details.imdbId?.takeIf { it.startsWith("tt") }?.let { "imdb::$it" }
+            ?: "$baseKey::${details.year ?: 0}"
+
+        val now = System.currentTimeMillis()
+        val cached = metaCache[cacheKey] ?: metaCache[baseKey]
+        if (cached == null) {
+            val missedAt = metaMissCache[cacheKey] ?: 0L
+            if (now - missedAt < 300_000L) return@withContext details
+        }
+
         val enriched = cached ?: run {
             val fetched = fetchEnrichedMeta(details, cleanTitle)
-            if (fetched != null) metaCache[cacheKey] = fetched
+            if (fetched != null) {
+                metaCache[cacheKey] = fetched
+                metaCache[baseKey] = fetched
+                fetched.imdbId?.takeIf { it.startsWith("tt") }?.let { metaCache["imdb::$it"] = fetched }
+            } else {
+                metaMissCache[cacheKey] = now
+            }
             fetched
         } ?: return@withContext details
 
@@ -171,25 +204,37 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
 
     private suspend fun fetchEnrichedMeta(details: MediaDetails, cleanTitle: String): EnrichedMeta? = coroutineScope {
         val kind = if (isSeriesType(details.type)) "series" else "movie"
-        val resolvedImdb = details.imdbId?.takeIf { it.startsWith("tt") }
-            ?: resolveImdbId(cleanTitle, kind, details.year)
-            ?: resolveImdbId(cleanTitle, if (kind == "series") "movie" else "series", details.year)
+        val otherKind = if (kind == "series") "movie" else "series"
+        val directImdb = details.imdbId?.takeIf { it.startsWith("tt") }
 
-        if (resolvedImdb == null) {
-            // Fallback: try TVmaze show search directly for TV series cast portraits
-            if (kind == "series") {
-                val tvCast = fetchTvMazeCastByName(cleanTitle)
-                if (tvCast.isNotEmpty()) return@coroutineScope EnrichedMeta(castMembers = tvCast)
+        val match = if (directImdb != null) {
+            ImdbMatch(directImdb, kind, 200)
+        } else {
+            val primaryDef = async { resolveImdbCandidate(cleanTitle, kind, details.year) }
+            val secondaryDef = async { resolveImdbCandidate(cleanTitle, otherKind, details.year) }
+            val p = primaryDef.await()
+            val sec = secondaryDef.await()
+            when {
+                p == null -> sec
+                sec == null -> p
+                sec.score > p.score + 10 -> sec
+                else -> p
             }
-            return@coroutineScope null
         }
 
+        val resolvedImdb = match?.id
+        if (resolvedImdb == null) {
+            val tvCast = if (kind == "series") fetchTvMazeCastByName(cleanTitle) else emptyList()
+            return@coroutineScope if (tvCast.isNotEmpty()) EnrichedMeta(castMembers = tvCast) else null
+        }
+
+        val resolvedKind = match.kind
         val cinemetaDeferred = async {
-            fetchCinemetaMeta(resolvedImdb, kind)
-                ?: fetchCinemetaMeta(resolvedImdb, if (kind == "series") "movie" else "series")
+            fetchCinemetaMeta(resolvedImdb, resolvedKind)
+                ?: fetchCinemetaMeta(resolvedImdb, if (resolvedKind == "series") "movie" else "series")
         }
         val tvMazeDeferred = async {
-            if (kind == "series") fetchTvMazeCastByImdb(resolvedImdb) else emptyList()
+            if (resolvedKind == "series" || kind == "series") fetchTvMazeCastByImdb(resolvedImdb) else emptyList()
         }
 
         val cm = cinemetaDeferred.await()
@@ -221,14 +266,19 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         )
     }
 
-    private fun resolveImdbId(cleanTitle: String, kind: String, targetYear: Int?): String? {
+    private data class ImdbMatch(val id: String, val kind: String, val score: Int)
+
+    private fun resolveImdbCandidate(cleanTitle: String, kind: String, targetYear: Int?): ImdbMatch? {
         val encodedQuery = encode(cleanTitle).replace("+", "%20")
         val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=$encodedQuery.json"
-        val json = getJson(url, timeoutSec = 5L)?.asJsonObjectOrNull() ?: return null
+        val json = getJson(url, timeoutSec = 4L)?.asJsonObjectOrNull() ?: return null
         val metas = json.getAsJsonArray("metas") ?: return null
         if (metas.size() == 0) return null
 
         val targetNorm = normalizeKey(cleanTitle)
+        val targetWords = cleanTitle.lowercase(Locale.US)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotBlank() }
         var bestId: String? = null
         var bestScore = Int.MIN_VALUE
 
@@ -236,28 +286,43 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
             val obj = el.asJsonObjectOrNull() ?: continue
             val id = obj.str("id") ?: continue
             if (!id.startsWith("tt")) continue
-            val name = obj.str("name").orEmpty()
+            val name = obj.str("name").orEmpty().trim()
             val norm = normalizeKey(name)
+            val candWords = name.lowercase(Locale.US)
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.isNotBlank() }
             val year = obj.str("releaseInfo")?.let { Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull() }
                 ?: obj.str("year")?.toIntOrNull()
 
             var score = 0
             if (targetNorm.isNotEmpty() && norm.isNotEmpty()) {
+                val lenRatio = minOf(norm.length, targetNorm.length).toFloat() /
+                    maxOf(norm.length, targetNorm.length).toFloat().coerceAtLeast(1f)
+                val sharedWords = targetWords.count { it in candWords }
                 when {
-                    norm == targetNorm -> score += 100
-                    norm.startsWith(targetNorm) || targetNorm.startsWith(norm) -> score += 55
-                    norm.contains(targetNorm) || targetNorm.contains(norm) -> score += 30
+                    // Exact match wins overwhelmingly (fixes "Dark" vs "Darkest Hour"!)
+                    norm == targetNorm -> score += 150
+                    // Exact title with subtitle separated by colon/dash (e.g. "Spider-Man: Brand New Day")
+                    candWords.size >= targetWords.size &&
+                        targetWords.isNotEmpty() &&
+                        candWords.take(targetWords.size) == targetWords &&
+                        lenRatio >= 0.55f -> score += 75 + (lenRatio * 35).toInt()
+                    // Reject partial-word prefix like "dark" -> "darkest" completely!
+                    sharedWords == targetWords.size && targetWords.isNotEmpty() && lenRatio >= 0.65f ->
+                        score += 65 + (lenRatio * 20).toInt()
+                    else -> score -= 40
                 }
-            } else if (name.trim().equals(cleanTitle.trim(), ignoreCase = true)) {
-                score += 100
+            } else if (name.equals(cleanTitle.trim(), ignoreCase = true)) {
+                score += 150
             }
+
             if (targetYear != null && year != null) {
                 val diff = kotlin.math.abs(targetYear - year)
                 score += when {
-                    diff == 0 -> 45
+                    diff == 0 -> 50
                     diff == 1 -> 25
-                    diff <= 2 -> 10
-                    else -> -25
+                    diff <= 2 -> 8
+                    else -> -45
                 }
             }
             if (score > bestScore) {
@@ -265,7 +330,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
                 bestId = id
             }
         }
-        return if (bestScore >= 30) bestId else null
+        return if (bestId != null && bestScore >= 75) ImdbMatch(bestId, kind, bestScore) else null
     }
 
     private fun fetchCinemetaMeta(imdbId: String, kind: String): EnrichedMeta? {
@@ -411,99 +476,187 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     suspend fun fetchCastProfile(
         actor: CastMember,
         localCatalog: List<MediaItem>,
-        searchExtensions: suspend (String) -> List<MediaItem>
+        tmdbApiKey: String = "",
+        searchExtensions: suspend (String) -> List<MediaItem>,
+        onProgress: ((CastProfileState) -> Unit)? = null
     ): CastProfileState = withContext(Dispatchers.IO) {
         val name = actor.name.trim()
-        val key = name.lowercase(Locale.US)
+        val key = "${name.lowercase(Locale.US)}::${tmdbApiKey.isNotBlank()}"
         profileCache[key]?.let { if (!it.isLoading) return@withContext it }
 
         coroutineScope {
-            val wikiDef = async { fetchWikipediaPerson(name) }
-            val tvMazeDef = async { fetchTvMazePersonAndCredits(name) }
-            val wikidataDef = async { fetchWikidataFilmography(name) }
-            val extSearchDef = async {
-                runCatching { searchExtensions(name) }.getOrDefault(emptyList())
-            }
+            var wiki: WikiPerson? = null
+            var tv: TvMazePersonData? = null
+            var tmdbCredits: List<CastCredit> = emptyList()
+            var wdCredits: List<CastCredit> = emptyList()
+            var extMatches: List<MediaItem> = emptyList()
 
-            val wiki = wikiDef.await()
-            val tv = tvMazeDef.await()
-            val wdCredits = wikidataDef.await()
-            val extMatches = extSearchDef.await()
-
-            val combinedPlayable = (extMatches + localCatalog)
-                .distinctBy { it.id }
-            val playableByNorm = mutableMapOf<String, MediaItem>()
-            combinedPlayable.forEach { item ->
-                val norm = normalizeKey(item.title)
-                if (norm.isNotBlank() && !playableByNorm.containsKey(norm)) {
-                    playableByNorm[norm] = item
+            fun assemble(loading: Boolean): CastProfileState {
+                val combinedPlayable = (extMatches + localCatalog).distinctBy { it.id }
+                val playableByNorm = mutableMapOf<String, MediaItem>()
+                combinedPlayable.forEach { item ->
+                    val norm = normalizeKey(item.title)
+                    if (norm.isNotBlank() && !playableByNorm.containsKey(norm)) {
+                        playableByNorm[norm] = item
+                    }
                 }
-            }
 
-            val mergedCredits = linkedMapOf<String, CastCredit>()
+                val mergedCredits = linkedMapOf<String, CastCredit>()
+                // TMDB combined credits first when key provided (most complete movies + series!)
+                tmdbCredits.forEach { c ->
+                    val norm = normalizeKey(c.title)
+                    if (norm.isBlank()) return@forEach
+                    val cKey = "$norm::${c.type}"
+                    mergedCredits[cKey] = c.copy(matchedItem = playableByNorm[norm])
+                }
+                // TVmaze rich series credits
+                tv?.credits?.forEach { c ->
+                    val norm = normalizeKey(c.title)
+                    if (norm.isBlank()) return@forEach
+                    val cKey = "$norm::${c.type}"
+                    val existing = mergedCredits[cKey]
+                    val match = playableByNorm[norm]
+                    mergedCredits[cKey] = if (existing == null) {
+                        c.copy(matchedItem = match)
+                    } else {
+                        existing.copy(
+                            posterUrl = existing.posterUrl ?: c.posterUrl,
+                            imdbId = existing.imdbId ?: c.imdbId,
+                            rating = existing.rating ?: c.rating,
+                            year = existing.year ?: c.year,
+                            role = if (existing.role.isNullOrBlank() || existing.role == "Cast") c.role else existing.role,
+                            matchedItem = existing.matchedItem ?: match
+                        )
+                    }
+                }
+                // Wikidata ALL movies & series (even without IMDb ID or installed source!)
+                wdCredits.forEach { c ->
+                    val norm = normalizeKey(c.title)
+                    if (norm.isBlank()) return@forEach
+                    val cKey = "$norm::${c.type}"
+                    val existing = mergedCredits[cKey]
+                    val match = playableByNorm[norm]
+                    if (existing == null) {
+                        mergedCredits[cKey] = c.copy(matchedItem = match)
+                    } else {
+                        mergedCredits[cKey] = existing.copy(
+                            posterUrl = existing.posterUrl ?: c.posterUrl,
+                            imdbId = existing.imdbId ?: c.imdbId,
+                            year = existing.year ?: c.year,
+                            matchedItem = existing.matchedItem ?: match
+                        )
+                    }
+                }
 
-            // TVmaze credits first (rich posters, ratings, character names)
-            tv?.credits?.forEach { c ->
-                val cKey = "${normalizeKey(c.title)}::${c.type}"
-                if (cKey.startsWith("::")) return@forEach
-                val match = playableByNorm[normalizeKey(c.title)]
-                mergedCredits[cKey] = c.copy(matchedItem = match)
-            }
-
-            // Wikidata filmography (all Movies & Series with IMDb IDs -> MetaHub posters)
-            wdCredits.forEach { c ->
-                val norm = normalizeKey(c.title)
-                if (norm.isBlank()) return@forEach
-                val cKey = "$norm::${c.type}"
-                val existing = mergedCredits[cKey] ?: mergedCredits.values.firstOrNull { normalizeKey(it.title) == norm }
-                val match = playableByNorm[norm]
-                if (existing == null) {
-                    mergedCredits[cKey] = c.copy(matchedItem = match)
-                } else {
-                    val existingKey = mergedCredits.entries.firstOrNull { it.value === existing }?.key ?: cKey
-                    mergedCredits[existingKey] = existing.copy(
-                        posterUrl = existing.posterUrl ?: c.posterUrl,
-                        imdbId = existing.imdbId ?: c.imdbId,
-                        year = existing.year ?: c.year,
-                        matchedItem = existing.matchedItem ?: match
+                val finalCredits = mergedCredits.values
+                    .sortedWith(
+                        compareByDescending<CastCredit> { it.year ?: 0 }
+                            .thenByDescending { !it.posterUrl.isNullOrBlank() }
+                            .thenBy { it.title }
                     )
+                    .take(200)
+
+                val highResPhoto = wiki?.imageUrl
+                    ?: tv?.imageUrl
+                    ?: actor.imageUrl
+
+                return CastProfileState(
+                    actor = actor.copy(imageUrl = actor.imageUrl ?: highResPhoto),
+                    isLoading = loading,
+                    biography = wiki?.biography,
+                    birthDate = tv?.birthDate,
+                    birthPlace = tv?.birthPlace,
+                    deathDate = tv?.deathDate,
+                    knownFor = wiki?.description ?: actor.role?.takeIf { it.isNotBlank() } ?: "Actor",
+                    highResImageUrl = highResPhoto,
+                    wikipediaUrl = wiki?.wikipediaUrl,
+                    credits = finalCredits,
+                    playableItems = emptyList(),
+                    error = if (!loading && wiki == null && tv == null && finalCredits.isEmpty()) {
+                        "No detailed profile found for $name"
+                    } else null
+                )
+            }
+
+            val wikiDef = async {
+                fetchWikipediaPerson(name).also {
+                    wiki = it
+                    onProgress?.invoke(assemble(loading = true))
+                }
+            }
+            val tvMazeDef = async {
+                fetchTvMazePersonAndCredits(name).also {
+                    tv = it
+                    onProgress?.invoke(assemble(loading = true))
+                }
+            }
+            val tmdbDef = async {
+                if (tmdbApiKey.isNotBlank()) {
+                    fetchTmdbCombinedCredits(name, tmdbApiKey).also {
+                        tmdbCredits = it
+                        onProgress?.invoke(assemble(loading = true))
+                    }
+                } else emptyList()
+            }
+            val wikidataDef = async {
+                fetchWikidataFilmography(name).also {
+                    wdCredits = it
+                    onProgress?.invoke(assemble(loading = true))
+                }
+            }
+            val extSearchDef = async {
+                runCatching { searchExtensions(name) }.getOrDefault(emptyList()).also {
+                    extMatches = it
                 }
             }
 
-            // Also include any direct extension search hits that look like movies/shows with this actor
-            val finalCredits = mergedCredits.values
-                .sortedWith(
-                    compareByDescending<CastCredit> { it.matchedItem != null }
-                        .thenByDescending { it.year ?: 0 }
-                        .thenBy { it.title }
-                )
-                .take(120)
+            wikiDef.await()
+            tvMazeDef.await()
+            tmdbDef.await()
+            wikidataDef.await()
+            extSearchDef.await()
 
-            val highResPhoto = wiki?.imageUrl
-                ?: tv?.imageUrl
-                ?: actor.imageUrl
-
-            val state = CastProfileState(
-                actor = actor.copy(imageUrl = actor.imageUrl ?: highResPhoto),
-                isLoading = false,
-                biography = wiki?.biography,
-                birthDate = tv?.birthDate,
-                birthPlace = tv?.birthPlace,
-                deathDate = tv?.deathDate,
-                knownFor = wiki?.description ?: actor.role?.takeIf { it.isNotBlank() } ?: "Actor",
-                highResImageUrl = highResPhoto,
-                wikipediaUrl = wiki?.wikipediaUrl,
-                credits = finalCredits,
-                playableItems = extMatches.distinctBy { it.id }.take(30),
-                error = if (wiki == null && tv == null && finalCredits.isEmpty() && extMatches.isEmpty()) {
-                    "No detailed profile found for $name"
-                } else null
-            )
-
-            profileCache[key] = state
-            state
+            val finalState = assemble(loading = false)
+            profileCache[key] = finalState
+            finalState
         }
     }
+
+    private fun fetchTmdbCombinedCredits(name: String, apiKey: String): List<CastCredit> = runCatching {
+        val searchUrl = "https://api.themoviedb.org/3/search/person?api_key=${encode(apiKey)}&query=${encode(name)}"
+        val sJson = getJson(searchUrl, timeoutSec = 4L)?.asJsonObjectOrNull() ?: return@runCatching emptyList()
+        val first = sJson.getAsJsonArray("results")?.firstOrNull()?.asJsonObjectOrNull() ?: return@runCatching emptyList()
+        val personId = first.get("id")?.asInt ?: return@runCatching emptyList()
+
+        val creditsUrl = "https://api.themoviedb.org/3/person/$personId/combined_credits?api_key=${encode(apiKey)}"
+        val cJson = getJson(creditsUrl, timeoutSec = 5L)?.asJsonObjectOrNull() ?: return@runCatching emptyList()
+        val castArr = cJson.getAsJsonArray("cast") ?: return@runCatching emptyList()
+        val out = mutableListOf<CastCredit>()
+        for (el in castArr) {
+            val obj = el.asJsonObjectOrNull() ?: continue
+            val mediaType = obj.str("media_type") ?: continue
+            if (mediaType != "movie" && mediaType != "tv") continue
+            val title = (obj.str("title") ?: obj.str("name")).orEmpty().trim()
+            if (title.isBlank()) continue
+            val date = obj.str("release_date") ?: obj.str("first_air_date")
+            val year = date?.take(4)?.toIntOrNull()
+            val poster = obj.str("poster_path")?.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w500$it" }
+            val role = obj.str("character")?.takeIf { it.isNotBlank() } ?: "Cast"
+            val vote = obj.get("vote_average")?.takeIf { !it.isJsonNull }?.asDouble
+                ?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "%.1f", it) }
+            out.add(
+                CastCredit(
+                    title = title,
+                    year = year,
+                    type = if (mediaType == "tv") "Series" else "Movie",
+                    role = role,
+                    posterUrl = poster,
+                    rating = vote
+                )
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
 
     private data class WikiPerson(
         val biography: String?,
@@ -620,31 +773,45 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     }
 
     private fun fetchWikidataFilmography(name: String): List<CastCredit> {
-        val safeName = name
-            .replace("\\", "")
-            .replace("\"", "")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        val safeName = name.replace(Regex("""\s+"""), " ").trim()
         if (safeName.isBlank()) return emptyList()
+
+        // Step 1: Fast entity search to resolve exact Wikidata Q-ID for the actor
+        val searchUrl = "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encode(safeName)}&language=en&format=json&limit=5"
+        val searchJson = getJson(searchUrl, timeoutSec = 4L)?.asJsonObjectOrNull() ?: return emptyList()
+        val hits = searchJson.getAsJsonArray("search") ?: return emptyList()
+        val qId = hits.mapNotNull { it.asJsonObjectOrNull() }.firstOrNull { obj ->
+            val desc = obj.str("description").orEmpty().lowercase(Locale.US)
+            desc.contains("actor") || desc.contains("actress") || desc.contains("film") || desc.contains("director") || desc.contains("comedian")
+        }?.str("id") ?: hits.firstOrNull()?.asJsonObjectOrNull()?.str("id") ?: return emptyList()
+
+        if (!qId.matches(Regex("""Q\d+"""))) return emptyList()
+
+        // Step 2: Direct indexed Q-ID query returning ALL movies & series (even without IMDb ID!)
         val sparql = """
             SELECT DISTINCT ?item ?itemLabel ?imdb ?finalYear ?isSeries WHERE {
-              ?person rdfs:label "$safeName"@en ;
-                      wdt:P31 wd:Q5 .
-              ?item wdt:P161 ?person .
-              ?item wdt:P345 ?imdb .
+              ?item wdt:P161 wd:$qId .
+              OPTIONAL { ?item wdt:P345 ?imdb . }
               OPTIONAL { ?item wdt:P577 ?date . BIND(YEAR(?date) AS ?year) }
               OPTIONAL { ?item wdt:P580 ?start . BIND(YEAR(?start) AS ?sYear) }
-              BIND(IF(EXISTS { ?item wdt:P31/wdt:P279* wd:Q5398426 }, "Series", "Movie") AS ?isSeries)
+              BIND(IF(EXISTS { ?item wdt:P31 wd:Q5398426 } || EXISTS { ?item wdt:P31 wd:Q581714 } || EXISTS { ?item wdt:P31 wd:Q117467246 }, "Series", "Movie") AS ?isSeries)
               BIND(COALESCE(?year, ?sYear) AS ?finalYear)
-              FILTER(EXISTS { ?item wdt:P31/wdt:P279* wd:Q11424 } || EXISTS { ?item wdt:P31/wdt:P279* wd:Q5398426 })
+              FILTER(
+                EXISTS { ?item wdt:P31 wd:Q11424 } ||
+                EXISTS { ?item wdt:P31 wd:Q5398426 } ||
+                EXISTS { ?item wdt:P31 wd:Q24856 } ||
+                EXISTS { ?item wdt:P31 wd:Q581714 } ||
+                EXISTS { ?item wdt:P31 wd:Q117467246 } ||
+                EXISTS { ?item wdt:P31 wd:Q1259759 }
+              )
               SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
             }
             ORDER BY DESC(?finalYear)
-            LIMIT 100
+            LIMIT 200
         """.trimIndent()
 
         val url = "https://query.wikidata.org/sparql?format=json&query=${encode(sparql)}"
-        val json = getJson(url, timeoutSec = 7L, accept = "application/sparql-results+json")
+        val json = getJson(url, timeoutSec = 6L, accept = "application/sparql-results+json")
             ?.asJsonObjectOrNull() ?: return emptyList()
         val bindings = json.getAsJsonObject("results")?.getAsJsonArray("bindings") ?: return emptyList()
 
@@ -652,7 +819,6 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         for (el in bindings) {
             val row = el.asJsonObjectOrNull() ?: continue
             val title = row.getAsJsonObject("itemLabel")?.str("value")?.trim() ?: continue
-            // Skip raw Q-ID labels
             if (title.matches(Regex("""Q\d+"""))) continue
             val imdb = row.getAsJsonObject("imdb")?.str("value")?.trim()?.takeIf { it.startsWith("tt") }
             val year = row.getAsJsonObject("finalYear")?.str("value")?.toIntOrNull()
@@ -663,7 +829,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
                     year = year,
                     type = if (type.equals("Series", ignoreCase = true)) "Series" else "Movie",
                     role = "Cast",
-                    posterUrl = imdb?.let { "https://images.metahub.space/poster/small/$it/img" },
+                    posterUrl = imdb?.let { "https://images.metahub.space/poster/medium/$it/img" },
                     imdbId = imdb
                 )
             )

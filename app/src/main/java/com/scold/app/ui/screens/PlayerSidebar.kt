@@ -17,6 +17,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -228,6 +237,7 @@ internal fun PlayerSidebarOverlay(
     activeStreamIndex: Int,
     autoQualityMode: Boolean,
     selectedSubtitleUrl: String?,
+    textTracks: List<AudioTrackOption> = emptyList(),
     audioTracks: List<AudioTrackOption>,
     playbackSpeed: Float,
     resizeMode: Int,
@@ -238,6 +248,7 @@ internal fun PlayerSidebarOverlay(
     onSelectSource: (Int, StreamSource) -> Unit,
     onSelectEpisode: (EpisodeItem) -> Unit,
     onSelectSubtitle: (String?) -> Unit,
+    onSelectTextTrack: (AudioTrackOption?) -> Unit = {},
     onSelectAudioTrack: (AudioTrackOption) -> Unit,
     onChangeSpeed: (Float) -> Unit,
     onChangeResizeMode: (Int) -> Unit,
@@ -289,7 +300,7 @@ internal fun PlayerSidebarOverlay(
         }
     }
 
-    val scrimColor = if (isLight) Color(0x661A1512) else Color(0x9E080605)
+    val scrimColor = if (isLight) Color(0x66101218) else Color(0x9E06070A)
 
     AnimatedVisibility(
         visible = activeTab != null,
@@ -346,7 +357,29 @@ internal fun PlayerSidebarOverlay(
                     ) {},
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Floating Theme-Adaptive Glass Tab Bar
+                // 1. Floating Theme-Adaptive Glass Tab Bar with iOS Finger-Slide Capsule
+                val selectedIdx = visibleTabs.indexOf(tab).coerceAtLeast(0)
+                var isDraggingTab by remember { mutableStateOf(false) }
+                var dragTabPos by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
+                val haptics = LocalHapticFeedback.current
+                val animTabPos by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isDraggingTab) dragTabPos else selectedIdx.toFloat(),
+                    animationSpec = if (isDraggingTab) {
+                        androidx.compose.animation.core.spring(dampingRatio = 0.95f, stiffness = 1200f)
+                    } else {
+                        com.scold.app.ui.components.LiquidMotion.SpringDockStretch
+                    },
+                    label = "sidebar_ios_slide_pos"
+                )
+                val slideStretch = kotlin.math.abs(animTabPos - (if (isDraggingTab) dragTabPos else selectedIdx.toFloat())).coerceIn(0f, 1f)
+                val pillScaleX = 1f + slideStretch * 0.22f + (if (isDraggingTab) 0.08f else 0f)
+                val pillScaleY = 1f - slideStretch * 0.08f
+                val activeBrush = if (gradOn) {
+                    Brush.linearGradient(listOf(accent, accentEnd))
+                } else {
+                    Brush.verticalGradient(listOf(accent, accent))
+                }
+
                 LiquidGlassPanel(
                     shape = RoundedCornerShape(24.dp),
                     cornerRadiusForSheen = 24.dp,
@@ -354,60 +387,96 @@ internal fun PlayerSidebarOverlay(
                     borderWidth = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        visibleTabs.forEach { item ->
-                            val selected = item == tab
-                            val activeBrush = if (gradOn) {
-                                Brush.linearGradient(listOf(accent, accentEnd))
-                            } else {
-                                Brush.verticalGradient(listOf(accent, accent))
-                            }
-                            val tabTint by animateColorAsState(
-                                targetValue = if (selected) activeInk else textSecondary,
-                                animationSpec = tween(160),
-                                label = "sidebar_tab_tint"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .let { m ->
-                                        if (selected) {
-                                            m.background(activeBrush, RoundedCornerShape(18.dp))
-                                                .border(
-                                                    0.7.dp,
-                                                    Color.White.copy(alpha = if (gradOn) 0.40f else 0.14f),
-                                                    RoundedCornerShape(18.dp)
-                                                )
-                                        } else m
+                            .height(54.dp)
+                            .padding(5.dp)
+                            .pointerInput(visibleTabs) {
+                                if (visibleTabs.isEmpty()) return@pointerInput
+                                val slotPx = (size.width / visibleTabs.size.toFloat()).coerceAtLeast(1f)
+                                detectHorizontalDragGestures(
+                                    onDragStart = { off ->
+                                        isDraggingTab = true
+                                        dragTabPos = ((off.x / slotPx) - 0.5f).coerceIn(0f, (visibleTabs.size - 1).toFloat())
+                                    },
+                                    onDragEnd = {
+                                        val target = kotlin.math.round(dragTabPos).toInt().coerceIn(0, visibleTabs.lastIndex)
+                                        isDraggingTab = false
+                                        onSelectTab(visibleTabs[target])
+                                    },
+                                    onDragCancel = { isDraggingTab = false },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        val nextPos = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (visibleTabs.size - 1).toFloat())
+                                        val prevNearest = kotlin.math.round(dragTabPos).toInt().coerceIn(0, visibleTabs.lastIndex)
+                                        val nearest = kotlin.math.round(nextPos).toInt().coerceIn(0, visibleTabs.lastIndex)
+                                        dragTabPos = nextPos
+                                        if (nearest != prevNearest) {
+                                            runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                            onSelectTab(visibleTabs[nearest])
+                                        }
                                     }
-                                    .liquidClickable(pressedScale = 0.93f, haptic = true) { onSelectTab(item) }
-                                    .padding(vertical = 8.dp, horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                )
+                            }
+                    ) {
+                        val slotW = if (visibleTabs.isNotEmpty()) maxWidth / visibleTabs.size else maxWidth
+                        Box(
+                            modifier = Modifier
+                                .offset(x = slotW * animTabPos)
+                                .width(slotW)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = pillScaleX
+                                    scaleY = pillScaleY
+                                }
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(activeBrush, RoundedCornerShape(18.dp))
+                                .border(
+                                    0.75.dp,
+                                    Color.White.copy(alpha = if (gradOn) 0.44f else 0.18f),
+                                    RoundedCornerShape(18.dp)
+                                )
+                        )
+                        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            visibleTabs.forEachIndexed { idx, item ->
+                                val visualSelected = if (isDraggingTab) {
+                                    kotlin.math.round(dragTabPos).toInt().coerceIn(0, visibleTabs.lastIndex) == idx
+                                } else {
+                                    item == tab
+                                }
+                                val tabTint by animateColorAsState(
+                                    targetValue = if (visualSelected) activeInk else textSecondary,
+                                    animationSpec = tween(150),
+                                    label = "sidebar_tab_tint_$idx"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .liquidClickable(pressedScale = 0.93f, haptic = true) { onSelectTab(item) },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = tabTint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = item.label,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                        color = tabTint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = item.icon,
+                                            contentDescription = item.label,
+                                            tint = tabTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = if (visualSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                            color = tabTint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -765,6 +834,7 @@ internal fun PlayerSidebarOverlay(
                             }
 
                             PlayerMenuTab.Subtitles -> {
+                                val anySelected = selectedSubtitleUrl != null || textTracks.any { it.selected }
                                 LazyColumn(
                                     contentPadding = PaddingValues(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -773,19 +843,55 @@ internal fun PlayerSidebarOverlay(
                                     item(key = "sub_off") {
                                         SidebarOptionCard(
                                             title = "Off",
-                                            subtitle = "Disable external subtitles",
-                                            selected = selectedSubtitleUrl == null,
-                                            onClick = { onSelectSubtitle(null) }
+                                            subtitle = "Disable subtitles",
+                                            selected = !anySelected,
+                                            onClick = {
+                                                onSelectTextTrack(null)
+                                                onSelectSubtitle(null)
+                                            }
                                         )
                                     }
-                                    itemsIndexed(request.preloadedSubtitles) { _, sub ->
-                                        SidebarOptionCard(
-                                            title = sub.lang,
-                                            subtitle = sub.url.substringAfterLast("/").substringBefore("?").take(42),
-                                            badgeText = "CC",
-                                            selected = selectedSubtitleUrl == sub.url,
-                                            onClick = { onSelectSubtitle(sub.url) }
-                                        )
+                                    if (textTracks.isNotEmpty()) {
+                                        item(key = "emb_hdr") {
+                                            Text(
+                                                "EMBEDDED TRACKS",
+                                                color = accentBright,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.8.sp,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        itemsIndexed(textTracks, key = { idx, t -> "emb_${idx}_${t.id}" }) { _, track ->
+                                            SidebarOptionCard(
+                                                title = track.label,
+                                                subtitle = track.subtitle,
+                                                badgeText = "CC",
+                                                selected = track.selected,
+                                                onClick = { onSelectTextTrack(track) }
+                                            )
+                                        }
+                                    }
+                                    if (request.preloadedSubtitles.isNotEmpty()) {
+                                        item(key = "ext_hdr") {
+                                            Text(
+                                                "EXTERNAL SUBTITLES",
+                                                color = accentBright,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.8.sp,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        itemsIndexed(request.preloadedSubtitles, key = { idx, sub -> "ext_${idx}_${sub.url}" }) { _, sub ->
+                                            SidebarOptionCard(
+                                                title = sub.lang,
+                                                subtitle = sub.url.substringAfterLast("/").substringBefore("?").take(42),
+                                                badgeText = "EXT",
+                                                selected = selectedSubtitleUrl == sub.url,
+                                                onClick = { onSelectSubtitle(sub.url) }
+                                            )
+                                        }
                                     }
                                 }
                             }

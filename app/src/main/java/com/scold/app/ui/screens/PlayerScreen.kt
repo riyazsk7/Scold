@@ -239,6 +239,8 @@ fun PlayerOverlay(
     onPlayNextEpisode: (PlayerLaunchRequest) -> Unit,
     onSelectEpisode: (PlayerLaunchRequest, EpisodeItem) -> Unit,
     onSourceSelected: (PlayerLaunchRequest, StreamSource) -> Unit,
+    onRememberSubtitleLanguage: (String) -> Unit = {},
+    onRememberAudioLanguage: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -250,18 +252,13 @@ fun PlayerOverlay(
     var autoQualityMode by remember(request.episodeData, request.preloadedStreams) { mutableStateOf(true) }
     val activeStream = request.preloadedStreams.getOrNull(activeStreamIndex)
 
-    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles, request.savedSubtitleLang) {
-        val savedLang = request.savedSubtitleLang?.lowercase()?.takeIf { it.isNotBlank() }
+    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
+        val savedLang = request.savedSubtitleLang?.takeIf { it.isNotBlank() }
         val match = when {
-            savedLang != null -> request.preloadedSubtitles.firstOrNull {
-                it.lang.lowercase().contains(savedLang) || savedLang.contains(it.lang.lowercase())
+            savedLang != null -> request.preloadedSubtitles.firstOrNull { matchesPreferredLanguage(it.lang, savedLang) }?.url
+            settings.autoSubtitles -> request.preloadedSubtitles.firstOrNull {
+                matchesPreferredLanguage(it.lang, settings.preferredSubtitleLanguage)
             }?.url
-            settings.autoSubtitles -> {
-                val pref = settings.preferredSubtitleLanguage.lowercase()
-                request.preloadedSubtitles.firstOrNull {
-                    it.lang.lowercase().contains(pref)
-                }?.url
-            }
             else -> null
         }
         mutableStateOf(match)
@@ -318,6 +315,7 @@ fun PlayerOverlay(
     var playerError by remember { mutableStateOf<String?>(null) }
     var activeMenuTab by remember { mutableStateOf<PlayerMenuTab?>(null) }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
+    var textTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var pendingResumeSeekMs by remember(request.episodeData) {
         mutableStateOf(
             if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
@@ -381,25 +379,23 @@ fun PlayerOverlay(
         else -> "Fit"
     }
 
-    val trackSelector = remember(settings.preferredAudioLanguage) {
+    val trackSelector = remember {
         DefaultTrackSelector(context).apply {
-            val langCode = when (settings.preferredAudioLanguage.lowercase()) {
-                "hindi" -> "hi"
-                "japanese" -> "ja"
-                "spanish" -> "es"
-                "french" -> "fr"
-                "korean" -> "ko"
-                "tamil" -> "ta"
-                "telugu" -> "te"
-                else -> "en"
-            }
             setParameters(
                 buildUponParameters()
-                    .setPreferredAudioLanguage(langCode)
                     .setAllowVideoMixedMimeTypeAdaptiveness(true)
                     .setAllowVideoNonSeamlessAdaptiveness(true)
             )
         }
+    }
+    LaunchedEffect(trackSelector, settings.preferredAudioLanguage, settings.preferredSubtitleLanguage, settings.autoSubtitles) {
+        val audioIso = langNameToIso(settings.preferredAudioLanguage)
+        val subIso = if (settings.autoSubtitles) langNameToIso(settings.preferredSubtitleLanguage) else null
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .setPreferredAudioLanguage(audioIso)
+                .setPreferredTextLanguage(subIso)
+        )
     }
 
     val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, trackSelector) {
@@ -493,19 +489,25 @@ fun PlayerOverlay(
         } else {
             val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
             val videoHeaders = buildVideoHeaders(stream, ua, headerFallbackMode)
-            val subObj = request.preloadedSubtitles.firstOrNull { it.url == selectedSubtitleUrl }
             val subHeaders = linkedMapOf<String, String>()
-            subObj?.headers?.forEach { (k, v) ->
-                val clean = v.replace("\r", "").replace("\n", "").trim()
-                if (k.isNotBlank() && clean.isNotBlank()) subHeaders[k.trim()] = clean
+            request.preloadedSubtitles.forEach { sItem ->
+                sItem.headers.forEach { (k, v) ->
+                    val clean = v.replace("\r", "").replace("\n", "").trim()
+                    if (k.isNotBlank() && clean.isNotBlank() && subHeaders.keys.none { it.equals(k.trim(), ignoreCase = true) }) {
+                        subHeaders[k.trim()] = clean
+                    }
+                }
+            }
+            if (stream.referer.isNotBlank() && subHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                subHeaders["Referer"] = stream.referer.trim()
             }
             if (subHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 subHeaders["User-Agent"] = ua
             }
             val subUrls = buildSet {
-                selectedSubtitleUrl?.let { raw ->
-                    add(raw)
-                    runCatching { add(Uri.parse(raw).toString()) }
+                request.preloadedSubtitles.forEach { sItem ->
+                    add(sItem.url)
+                    runCatching { add(Uri.parse(sItem.url).toString()) }
                 }
             }
             val videoFactory: DataSource.Factory = when (headerFallbackMode) {
@@ -522,7 +524,7 @@ fun PlayerOverlay(
                 else -> OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
                     .setDefaultRequestProperties(videoHeaders)
             }
-            val subFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerFallbackHttpClient)
+            val subFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
                 .setDefaultRequestProperties(subHeaders)
 
             DataSource.Factory {
@@ -608,7 +610,37 @@ fun PlayerOverlay(
                         }
                     }
                 }
+                val parsedText = mutableListOf<AudioTrackOption>()
+                var tIdx = 0
+                tracks.groups.forEach { group ->
+                    if (group.type == C.TRACK_TYPE_TEXT) {
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val lang = fmt.language?.takeIf { it.isNotBlank() && it != "und" }
+                            val label = fmt.label?.takeIf { it.isNotBlank() }
+                                ?: lang?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+                                ?: "Subtitle ${tIdx + 1}"
+                            val mime = fmt.sampleMimeType?.substringAfter("/")?.uppercase().orEmpty()
+                            val sub = listOfNotNull(
+                                lang?.uppercase(),
+                                mime.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            parsedText.add(
+                                AudioTrackOption(
+                                    id = "txt_${tIdx}_${lang}_${fmt.id}",
+                                    label = label,
+                                    subtitle = sub.ifBlank { "Embedded caption" },
+                                    selected = group.isTrackSelected(i),
+                                    group = group,
+                                    trackIndex = i
+                                )
+                            )
+                            tIdx++
+                        }
+                    }
+                }
                 audioTracks = parsed
+                textTracks = parsedText
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1368,7 +1400,7 @@ fun PlayerOverlay(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp)
                                     ) {
-                                        Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                         Text(episodeSubtitle, color = Color.White.copy(alpha = 0.78f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
@@ -1408,7 +1440,7 @@ fun PlayerOverlay(
                                     }
                                     if (settings.playerShowTitleLogo) {
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
-                                            Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                             Text(episodeSubtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -1457,7 +1489,7 @@ fun PlayerOverlay(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.weight(1f, fill = false).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                                 if (settings.playerShowQualityBadge && activeStream != null) {
                                                     Text(activeStream.qualityLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                                 }
@@ -1500,7 +1532,7 @@ fun PlayerOverlay(
                                     }
                                     if (settings.playerShowTitleLogo) {
                                         Column {
-                                            Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                             Text(episodeSubtitle, color = Color(0xFFA78BFA), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -1541,7 +1573,7 @@ fun PlayerOverlay(
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White.copy(0.88f), modifier = Modifier.size(20.dp))
                                     }
                                     if (settings.playerShowTitleLogo) {
-                                        Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.Center, modifier = Modifier.widthIn(max = 180.dp).height(26.dp)) { Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2251,6 +2283,7 @@ fun PlayerOverlay(
             activeStreamIndex = activeStreamIndex,
             autoQualityMode = autoQualityMode,
             selectedSubtitleUrl = selectedSubtitleUrl,
+            textTracks = textTracks,
             audioTracks = audioTracks,
             playbackSpeed = playbackSpeed,
             resizeMode = resizeMode,
@@ -2285,12 +2318,55 @@ fun PlayerOverlay(
             onSelectSubtitle = { url ->
                 selectedSubtitleUrl = url
                 val subLang = request.preloadedSubtitles.firstOrNull { it.url == url }?.lang
+                if (!subLang.isNullOrBlank()) {
+                    onRememberSubtitleLanguage(subLang)
+                    val iso = langNameToIso(subLang)
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setPreferredTextLanguage(iso)
+                    )
+                } else {
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    )
+                }
                 ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
                     mediaId = request.mediaId,
                     subtitleLang = subLang,
                     subtitleUrl = url,
                     clearSubtitle = url == null
                 )
+                activeMenuTab = null
+            },
+            onSelectTextTrack = { track ->
+                if (track == null) {
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    )
+                } else {
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(
+                                TrackSelectionOverride(
+                                    track.group.mediaTrackGroup,
+                                    track.trackIndex
+                                )
+                            )
+                    )
+                    onRememberSubtitleLanguage(track.label)
+                    ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
+                        mediaId = request.mediaId,
+                        subtitleLang = track.label,
+                        clearSubtitle = false
+                    )
+                }
                 activeMenuTab = null
             },
             onSelectAudioTrack = { track ->
@@ -2303,6 +2379,7 @@ fun PlayerOverlay(
                             )
                         )
                 )
+                onRememberAudioLanguage(track.label)
                 ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
                     mediaId = request.mediaId,
                     audioLabel = track.label
@@ -2594,19 +2671,27 @@ private fun buildMediaItem(
                 builder.setMimeType(MimeTypes.APPLICATION_MPD)
         }
     }
-    val sub = request.preloadedSubtitles.firstOrNull { it.url == selectedSubtitleUrl }
-    if (sub != null) {
-        val mime = when {
-            sub.url.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-            sub.url.contains(".ass", ignoreCase = true) || sub.url.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
-            else -> MimeTypes.APPLICATION_SUBRIP
+    if (request.preloadedSubtitles.isNotEmpty()) {
+        val configs = request.preloadedSubtitles.mapNotNull { sub ->
+            val clean = sub.url.trim()
+            if (clean.isBlank()) return@mapNotNull null
+            val mime = when {
+                clean.contains(".vtt", ignoreCase = true) || clean.contains("format=vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                clean.contains(".ass", ignoreCase = true) || clean.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                clean.contains(".ttml", ignoreCase = true) || clean.contains(".xml", ignoreCase = true) -> MimeTypes.APPLICATION_TTML
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val iso = langNameToIso(sub.lang)
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(clean))
+                .setMimeType(mime)
+                .setLanguage(iso)
+                .setLabel(sub.lang)
+                .setSelectionFlags(if (sub.url == selectedSubtitleUrl) C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
         }
-        val config = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-            .setMimeType(mime)
-            .setLanguage(sub.lang)
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
-        builder.setSubtitleConfigurations(listOf(config))
+        if (configs.isNotEmpty()) {
+            builder.setSubtitleConfigurations(configs)
+        }
     }
     return builder.build()
 }
@@ -2678,4 +2763,41 @@ private fun formatTime(ms: Long): String {
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+}
+
+private val LANGUAGE_ALIASES = mapOf(
+    "en" to listOf("en", "eng", "english", "en-us", "en-gb"),
+    "hi" to listOf("hi", "hin", "hindi"),
+    "ja" to listOf("ja", "jpn", "japanese"),
+    "es" to listOf("es", "spa", "spanish", "español"),
+    "fr" to listOf("fr", "fra", "fre", "french", "français"),
+    "ko" to listOf("ko", "kor", "korean"),
+    "ta" to listOf("ta", "tam", "tamil"),
+    "te" to listOf("te", "tel", "telugu"),
+    "de" to listOf("de", "deu", "ger", "german"),
+    "it" to listOf("it", "ita", "italian"),
+    "pt" to listOf("pt", "por", "portuguese"),
+    "ru" to listOf("ru", "rus", "russian"),
+    "zh" to listOf("zh", "zho", "chi", "chinese"),
+    "ar" to listOf("ar", "ara", "arabic")
+)
+
+private fun langNameToIso(raw: String): String {
+    val norm = raw.trim().lowercase()
+    LANGUAGE_ALIASES.forEach { (iso, aliases) ->
+        if (aliases.any { norm == it || norm.startsWith("$it ") || norm.startsWith("$it-") || norm.contains(it) }) {
+            return iso
+        }
+    }
+    return norm.take(2).ifBlank { "en" }
+}
+
+private fun matchesPreferredLanguage(candidate: String, preferred: String): Boolean {
+    val c = candidate.trim().lowercase()
+    val p = preferred.trim().lowercase()
+    if (c.isBlank() || p.isBlank()) return false
+    if (c == p || c.contains(p) || p.contains(c)) return true
+    val pIso = langNameToIso(p)
+    val cIso = langNameToIso(c)
+    return pIso == cIso
 }

@@ -181,7 +181,8 @@ fun DetailsOverlay(
     onRecommendationClick: (MediaItem) -> Unit,
     onCastClick: (CastMember) -> Unit,
     onScanEpisodeStreams: suspend (MediaDetails, EpisodeItem) -> Result<List<StreamSource>> = { _, _ -> Result.success(emptyList()) },
-    onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> }
+    onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> },
+    onGenreClick: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
@@ -350,24 +351,35 @@ fun DetailsOverlay(
                             url = heroBackdrop,
                             headers = details.posterHeaders,
                             contentDescription = null,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(620.dp)
                                 .alpha(backdropAlpha)
+                                .liquidBlur(42.dp)
                                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                 .drawWithContent {
                                     drawContent()
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             0.00f to Color.White,
-                                            0.45f to Color.White.copy(alpha = 0.55f),
-                                            0.80f to Color.White.copy(alpha = 0.14f),
+                                            0.36f to Color.White.copy(alpha = 0.72f),
+                                            0.64f to Color.White.copy(alpha = 0.24f),
+                                            0.84f to Color.Transparent,
                                             1.00f to Color.Transparent
                                         ),
                                         blendMode = BlendMode.DstIn
                                     )
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            0.00f to Color.White.copy(alpha = 0.65f),
+                                            0.12f to Color.White,
+                                            0.88f to Color.White,
+                                            1.00f to Color.White.copy(alpha = 0.65f)
+                                        ),
+                                        blendMode = BlendMode.DstIn
+                                    )
                                 }
-                                .liquidBlur(42.dp)
                         )
                         Canvas(
                             modifier = Modifier
@@ -438,7 +450,7 @@ fun DetailsOverlay(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(344.dp)
+                                    .height(356.dp)
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
@@ -447,16 +459,25 @@ fun DetailsOverlay(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0.00f to Color.White,
-                                                0.44f to Color.White,
-                                                0.68f to Color.White.copy(alpha = 0.45f),
-                                                0.88f to Color.White.copy(alpha = 0.08f),
+                                                0.38f to Color.White,
+                                                0.62f to Color.White.copy(alpha = 0.44f),
+                                                0.82f to Color.Transparent,
                                                 1.00f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                0.00f to Color.White.copy(alpha = 0.72f),
+                                                0.10f to Color.White,
+                                                0.90f to Color.White,
+                                                1.00f to Color.White.copy(alpha = 0.72f)
                                             ),
                                             blendMode = BlendMode.DstIn
                                         )
                                     }
                             )
-                            // Feathered Gaussian-blurred continuation fading smoothly to 0% alpha (zero hard seam!)
+                            // Feathered Gaussian-blurred continuation (blur BEFORE mask so edges never clip hard!)
                             ScoldImage(
                                 url = heroBackdrop,
                                 headers = details.posterHeaders,
@@ -464,7 +485,8 @@ fun DetailsOverlay(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(348.dp)
+                                    .height(360.dp)
+                                    .liquidBlur(32.dp)
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
@@ -473,29 +495,28 @@ fun DetailsOverlay(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 0.00f to Color.Transparent,
-                                                0.36f to Color.Transparent,
-                                                0.58f to Color.White.copy(alpha = 0.72f),
-                                                0.78f to Color.White.copy(alpha = 0.36f),
-                                                0.94f to Color.White.copy(alpha = 0.06f),
+                                                0.30f to Color.Transparent,
+                                                0.52f to Color.White.copy(alpha = 0.68f),
+                                                0.72f to Color.White.copy(alpha = 0.28f),
+                                                0.86f to Color.Transparent,
                                                 1.00f to Color.Transparent
                                             ),
                                             blendMode = BlendMode.DstIn
                                         )
                                     }
-                                    .liquidBlur(30.dp)
                             )
-                            // Always-smooth vertical fade scrim (never a flat rectangle cutoff!)
+                            // Always-smooth vertical fade scrim (guarantees zero hard seam even on API < 31)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(348.dp)
+                                    .height(372.dp)
                                     .background(
                                         Brush.verticalGradient(
                                             0.00f to ScoldColors.Background.copy(alpha = 0.50f),
-                                            0.28f to ScoldColors.Background.copy(alpha = 0.08f),
-                                            0.56f to ScoldColors.Background.copy(alpha = 0.28f),
-                                            0.78f to ScoldColors.Background.copy(alpha = 0.74f),
-                                            0.95f to ScoldColors.Background.copy(alpha = 0.96f),
+                                            0.26f to ScoldColors.Background.copy(alpha = 0.08f),
+                                            0.52f to ScoldColors.Background.copy(alpha = 0.30f),
+                                            0.74f to ScoldColors.Background.copy(alpha = 0.78f),
+                                            0.90f to ScoldColors.Background.copy(alpha = 0.97f),
                                             1.00f to ScoldColors.Background
                                         )
                                     )
@@ -537,7 +558,15 @@ fun DetailsOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        LiquidGlassPill(selected = true, accentColor = ScoldColors.Crimson) {
+                                        LiquidGlassPill(
+                                            selected = true,
+                                            accentColor = ScoldColors.Crimson,
+                                            modifier = Modifier.clickable(enabled = !primaryData.isNullOrBlank()) {
+                                                if (!primaryData.isNullOrBlank()) {
+                                                    onPlayClicked(details, primaryData, primaryEp, false, true)
+                                                }
+                                            }
+                                        ) {
                                             Text(
                                                 text = details.providerName.ifBlank { "Source" },
                                                 fontSize = 10.sp,
@@ -1082,7 +1111,9 @@ fun DetailsOverlay(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             details.tags.take(12).forEach { tag ->
-                                                LiquidGlassPill {
+                                                LiquidGlassPill(
+                                                    modifier = Modifier.clickable { onGenreClick(tag) }
+                                                ) {
                                                     Text(
                                                         text = tag,
                                                         fontSize = 11.5.sp,
@@ -1145,8 +1176,10 @@ fun DetailsOverlay(
                                 }
                             }
 
-                            // Source Information Card
+                            // Upgraded Source Information Card
                             item(key = "source_info") {
+                                val foundCount = state.foundStreams.size
+                                val activeKey = state.mediaSources[mediaId]?.takeIf { it.isNotBlank() }
                                 LiquidGlassPanel(
                                     shape = RoundedCornerShape(22.dp),
                                     cornerRadiusForSheen = 22.dp,
@@ -1156,48 +1189,179 @@ fun DetailsOverlay(
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Icon(
-                                                Icons.Rounded.Layers,
-                                                contentDescription = null,
-                                                tint = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Text(
-                                                text = "Source Information",
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = ScoldColors.TextPrimary
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                val providerIconUrl = state.installedPlugins
+                                                    .firstOrNull { it.name.equals(details.providerName, ignoreCase = true) || it.internalName.equals(details.providerName, ignoreCase = true) }
+                                                    ?.iconUrl
+                                                com.scold.app.ui.components.ProviderPngIcon(
+                                                    iconUrl = providerIconUrl,
+                                                    contentDescription = details.providerName,
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(ScoldColors.Crimson.copy(alpha = 0.18f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Layers,
+                                                            contentDescription = null,
+                                                            tint = ScoldColors.CrimsonBright,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                    Text(
+                                                        text = "Source Information",
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontSize = 14.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = ScoldColors.TextPrimary
+                                                        )
+                                                    )
+                                                    Text(
+                                                        text = details.providerName.ifBlank { "Unknown Extension" },
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = ScoldColors.CrimsonBright,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (foundCount > 0) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = ScoldColors.Crimson.copy(alpha = 0.16f),
+                                                    border = BorderStroke(0.7.dp, ScoldColors.Crimson.copy(alpha = 0.45f))
+                                                ) {
+                                                    Text(
+                                                        text = "$foundCount Stream${if (foundCount == 1) "" else "s"}",
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ScoldColors.CrimsonBright,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Metadata Pills Row
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color.White.copy(alpha = 0.06f),
+                                                border = BorderStroke(0.6.dp, ScoldColors.Border)
+                                            ) {
+                                                Text(
+                                                    text = "Type: ${details.type}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = ScoldColors.TextSecondary,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                                 )
-                                            )
+                                            }
+                                            if (hasEpisodes) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = Color.White.copy(alpha = 0.06f),
+                                                    border = BorderStroke(0.6.dp, ScoldColors.Border)
+                                                ) {
+                                                    Text(
+                                                        text = "${seasons.size} Season${if (seasons.size == 1) "" else "s"} • ${details.episodes.size} Ep${if (details.episodes.size == 1) "" else "s"}",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = ScoldColors.TextSecondary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                            details.imdbId?.takeIf { it.isNotBlank() }?.let { id ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = Color.White.copy(alpha = 0.06f),
+                                                    border = BorderStroke(0.6.dp, ScoldColors.Border)
+                                                ) {
+                                                    Text(
+                                                        text = "IMDb: $id",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = ScoldColors.TextSecondary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                            activeKey?.let { key ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = Color.White.copy(alpha = 0.06f),
+                                                    border = BorderStroke(0.6.dp, ScoldColors.Border)
+                                                ) {
+                                                    Text(
+                                                        text = "Server: $key",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = ScoldColors.TextPrimary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = "Extension: ${details.providerName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ScoldColors.TextSecondary
-                                        )
-                                        Text(
-                                            text = "Format: ${details.type}${if (hasEpisodes) " • ${seasons.size} season(s), ${details.episodes.size} episode(s)" else ""}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ScoldColors.TextSecondary
-                                        )
-                                        details.imdbId?.let { id ->
-                                            Text(
-                                                text = "IMDb ID: $id",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ScoldColors.TextSecondary
-                                            )
+
+                                        if (!primaryData.isNullOrBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = Color.White.copy(alpha = 0.10f),
+                                                border = BorderStroke(0.8.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.32f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        onPlayClicked(details, primaryData, primaryEp, false, true)
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Tune,
+                                                        contentDescription = null,
+                                                        tint = ScoldColors.TextPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        text = "Select Source & Server",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ScoldColors.TextPrimary
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = "Tip: Tap the sliders icon beside Watch Now to pick a server (4K / 1080p / HLS).",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ScoldColors.TextMuted
-                                        )
                                     }
                                 }
                             }

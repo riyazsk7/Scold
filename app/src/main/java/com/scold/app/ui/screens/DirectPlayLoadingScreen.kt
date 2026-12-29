@@ -502,7 +502,7 @@ fun DirectPlayLoadingScreen(
 
                         // Hero Logo OR Classic Cinematic Serif Title (exact reference look)
                         ScoldLogoImage(
-                            url = overlay.details?.logoUrl,
+                            url = overlay.logoUrl ?: overlay.details?.logoUrl,
                             title = overlay.title,
                             alignment = Alignment.Center,
                             modifier = Modifier
@@ -576,15 +576,22 @@ fun DirectPlayLoadingScreen(
                                             modifier = Modifier.size(28.dp)
                                         )
                                     }
-                                    Text(
-                                        text = overlay.title,
-                                        color = ScoldColors.TextPrimary,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Black,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ScoldLogoImage(
+                                        url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                        title = overlay.title,
+                                        alignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxWidth(0.8f).heightIn(max = 58.dp)
+                                    ) {
+                                        Text(
+                                            text = overlay.title,
+                                            color = ScoldColors.TextPrimary,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Black,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Text(
                                         text = "$displaySource · $displayQualityRaw · $displaySize",
                                         color = accentBright,
@@ -599,15 +606,22 @@ fun DirectPlayLoadingScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                Text(
-                                    text = overlay.title.uppercase(),
-                                    color = Color.White.copy(alpha = pulseAlpha),
-                                    fontSize = if (isWide) 30.sp else 24.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 2.6.sp,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
+                                ScoldLogoImage(
+                                    url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                    title = overlay.title,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxWidth(0.65f).heightIn(max = 72.dp).graphicsLayer { alpha = pulseAlpha }
+                                ) {
+                                    Text(
+                                        text = overlay.title.uppercase(),
+                                        color = Color.White.copy(alpha = pulseAlpha),
+                                        fontSize = if (isWide) 30.sp else 24.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 2.6.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .widthIn(max = 260.dp)
@@ -666,15 +680,22 @@ fun DirectPlayLoadingScreen(
                                         Text(displaySize, color = Color.White.copy(alpha = 0.7f), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
-                                Text(
-                                    text = overlay.title,
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                ScoldLogoImage(
+                                    url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                    title = overlay.title,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxWidth(0.55f).heightIn(max = 54.dp)
+                                ) {
+                                    Text(
+                                        text = overlay.title,
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                         "Spotlight Split" -> {
@@ -696,14 +717,21 @@ fun DirectPlayLoadingScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 1.6.sp
                                     )
-                                    Text(
-                                        text = overlay.title,
-                                        color = Color.White,
-                                        fontSize = if (isWide) 28.sp else 22.sp,
-                                        fontWeight = FontWeight.Black,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ScoldLogoImage(
+                                        url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                        title = overlay.title,
+                                        alignment = Alignment.CenterStart,
+                                        modifier = Modifier.fillMaxWidth(0.75f).heightIn(max = 62.dp)
+                                    ) {
+                                        Text(
+                                            text = overlay.title,
+                                            color = Color.White,
+                                            fontSize = if (isWide) 28.sp else 22.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Text(
                                         text = "$displaySource · $displayQualityRaw · $displaySize",
                                         color = Color.White.copy(alpha = 0.78f),
@@ -755,14 +783,21 @@ fun DirectPlayLoadingScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = overlay.title,
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                ScoldLogoImage(
+                                    url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                    title = overlay.title,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxWidth(0.55f).heightIn(max = 54.dp)
+                                ) {
+                                    Text(
+                                        text = overlay.title,
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = "Syncing $displaySource · $displayQualityRaw",
                                     color = Color.White.copy(alpha = 0.72f),
@@ -792,14 +827,21 @@ fun DirectPlayLoadingScreen(
                                         modifier = Modifier.size(38.dp)
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = overlay.title,
-                                            color = Color.White,
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.Black,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        ScoldLogoImage(
+                                            url = overlay.logoUrl ?: overlay.details?.logoUrl,
+                                            title = overlay.title,
+                                            alignment = Alignment.CenterStart,
+                                            modifier = Modifier.widthIn(max = 200.dp).heightIn(max = 42.dp)
+                                        ) {
+                                            Text(
+                                                text = overlay.title,
+                                                color = Color.White,
+                                                fontSize = 17.sp,
+                                                fontWeight = FontWeight.Black,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         Text(
                                             text = "$displayQualityRaw · $displaySource · $displaySize",
                                             color = Color(0xFF4CD3FF),
@@ -1037,6 +1079,7 @@ fun DirectPlayLoadingScreen(
                         }
                         Text(
                             text = when {
+                                overlay.isFetching && overlay.streams.isNotEmpty() -> "${overlay.streams.size} Found…"
                                 overlay.isFetching -> "Checking..."
                                 overlay.streams.isNotEmpty() -> "${overlay.streams.size} Ready"
                                 else -> "No Sources"

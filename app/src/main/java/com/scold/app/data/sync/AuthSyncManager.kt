@@ -378,9 +378,11 @@ class AuthSyncManager(
             .sortedByDescending { it.updatedAt }
             .take(80)
 
-        val mergedSearches = (a.recentSearches + b.recentSearches)
-            .distinctBy { it.lowercase() }
-            .take(20)
+        val mergedSearches = when {
+            a.recentSearchesUpdatedAt > b.recentSearchesUpdatedAt -> a.recentSearches.distinctBy { it.lowercase() }.take(20)
+            b.recentSearchesUpdatedAt > a.recentSearchesUpdatedAt -> b.recentSearches.distinctBy { it.lowercase() }.take(20)
+            else -> (a.recentSearches + b.recentSearches).distinctBy { it.lowercase() }.take(20)
+        }
 
         val mergedRepos = (a.repos + b.repos)
             .groupBy { it.url.trimEnd('/').lowercase() }
@@ -419,6 +421,7 @@ class AuthSyncManager(
             sourceRecords = mergedSourceRecords,
             installedPlugins = mergedPlugins,
             settingsUpdatedAt = newestSettingsTs,
+            recentSearchesUpdatedAt = maxOf(a.recentSearchesUpdatedAt, b.recentSearchesUpdatedAt),
             updatedAt = maxOf(a.updatedAt, b.updatedAt)
         )
     }

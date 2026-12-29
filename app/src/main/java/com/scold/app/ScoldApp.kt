@@ -148,6 +148,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         com.lagradost.cloudstream3.CloudStreamApp.setAppContext(this)
+        com.scold.app.data.download.DownloadForegroundService.ensureNotificationChannels(this)
         store = ScoldStore(this)
         selectedSourceTempStore = com.scold.app.data.store.SelectedSourceTempStore(this)
         val initialSettings = store.loadSettings()

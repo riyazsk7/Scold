@@ -1,12 +1,18 @@
 package com.scold.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -262,10 +268,42 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     val snackbarHostState = remember { SnackbarHostState() }
     val reducedMotion = rememberReducedMotion()
 
-    var showLaunchSplash by remember {
-        mutableStateOf(!reducedMotion && state.settings.startupAnimationEnabled)
-    }
+    var showLaunchSplash by remember { mutableStateOf(false) }
+    var splashChecked by remember { mutableStateOf(false) }
     var previewingStartupAnim by remember { mutableStateOf(false) }
+
+    var libraryInitialTab by remember { mutableStateOf(0) }
+    var libraryTabToken by remember { mutableStateOf(0) }
+    var pendingSearchGenre by remember { mutableStateOf<String?>(null) }
+    var searchGenreToken by remember { mutableStateOf(0) }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runCatching { notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
+
+    LaunchedEffect(state.settingsLoaded, reducedMotion) {
+        if (state.settingsLoaded && !splashChecked) {
+            splashChecked = true
+            showLaunchSplash = !reducedMotion && state.settings.startupAnimationEnabled
+        }
+    }
+    LaunchedEffect(state.settings.startupAnimationEnabled) {
+        if (!state.settings.startupAnimationEnabled && showLaunchSplash) {
+            showLaunchSplash = false
+        }
+    }
 
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
@@ -377,7 +415,16 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onRefresh = { viewModel.refreshHome() },
                     onNavigateToSearch = { currentTab = ScoldTab.Search },
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
-                    onNavigateToLibrary = { currentTab = ScoldTab.Library },
+                    onNavigateToLibrary = {
+                        libraryInitialTab = 0
+                        libraryTabToken++
+                        currentTab = ScoldTab.Library
+                    },
+                    onNavigateToHistory = {
+                        libraryInitialTab = 1
+                        libraryTabToken++
+                        currentTab = ScoldTab.Library
+                    },
                     onNavigateToProfile = { subOverlay = SubOverlay.Profile },
                     onNavigateToDiscover = { currentTab = ScoldTab.Search },
                     onSectionViewMore = viewModel::openHomeSectionPage,
@@ -413,7 +460,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onRemoveRecent = viewModel::removeRecentSearch,
                     onClearRecent = viewModel::clearRecentSearches,
                     onItemClick = viewModel::openDetails,
-                    onNavigateToRepos = { subOverlay = SubOverlay.Repos }
+                    onNavigateToRepos = { subOverlay = SubOverlay.Repos },
+                    initialGenre = pendingSearchGenre,
+                    genreRequestToken = searchGenreToken
                 )
 
                 ScoldTab.Library -> MyListScreen(
@@ -425,7 +474,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onResumeDownload = viewModel::resumeDownload,
                     onDeleteDownload = viewModel::deleteDownload,
                     onPlayOffline = viewModel::playOfflineDownload,
-                    onClearAllDownloads = viewModel::clearAllDownloads
+                    onClearAllDownloads = viewModel::clearAllDownloads,
+                    initialTab = libraryInitialTab,
+                    tabRequestToken = libraryTabToken,
+                    onRemoveSavedItems = viewModel::removeSavedItems,
+                    onUpdateSortOrder = { order ->
+                        viewModel.updateSettings { it.copy(savedSortOrder = order) }
+                    }
                 )
             }
         }
@@ -593,7 +648,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onClearTempFiles = viewModel::clearTempFiles,
                     onResetSettings = viewModel::resetSettingsToDefault,
                     onRefreshStorageStats = viewModel::refreshStorageStats,
-                    onPreviewStartupAnimation = { previewingStartupAnim = true }
+                    onPreviewStartupAnimation = { previewingStartupAnim = true },
+                    onOpenRepos = { subOverlay = SubOverlay.Repos }
                 )
             }
         }
@@ -682,7 +738,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onRecommendationClick = viewModel::openDetails,
                 onCastClick = viewModel::openCastProfile,
                 onScanEpisodeStreams = viewModel::scanEpisodeStreamsForBatch,
-                onBatchDownload = viewModel::startBatchDownload
+                onBatchDownload = viewModel::startBatchDownload,
+                onGenreClick = { genre ->
+                    viewModel.dismissDetails()
+                    pendingSearchGenre = genre
+                    searchGenreToken++
+                    currentTab = ScoldTab.Search
+                }
             )
         }
 
@@ -717,7 +779,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onPlayNextEpisode = viewModel::playNextEpisode,
                 onSelectEpisode = viewModel::playEpisodeFromPlayer,
                 onSourceSelected = viewModel::onPlayerSourceSelected,
-                onClose = viewModel::closePlayer
+                onClose = viewModel::closePlayer,
+                onRememberSubtitleLanguage = viewModel::rememberSubtitleLanguage,
+                onRememberAudioLanguage = viewModel::rememberAudioLanguage
             )
         }
 

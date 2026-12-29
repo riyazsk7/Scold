@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -186,6 +187,27 @@ fun GlassCircleButton(
     }
 }
 
+/**
+ * Upgrades known low-resolution poster/backdrop thumbnail URLs (TMDB, MetaHub, TVmaze)
+ * to crisp high-definition variants without altering custom provider URLs.
+ */
+fun upgradeArtworkUrl(raw: String?): String? {
+    val url = raw?.trim().orEmpty()
+    if (url.isBlank()) return null
+    return when {
+        url.contains("image.tmdb.org/t/p/") ->
+            url.replace(Regex("/t/p/(w92|w154|w185|w300|w342|w500|w780)/"), "/t/p/original/")
+        url.contains("images.metahub.space/poster/small/") ->
+            url.replace("/poster/small/", "/poster/medium/")
+        url.contains("images.metahub.space/background/small/") ->
+            url.replace("/background/small/", "/background/large/")
+        url.contains("images.metahub.space/background/medium/") ->
+            url.replace("/background/medium/", "/background/large/")
+        url.startsWith("//") -> "https:$url"
+        else -> url
+    }
+}
+
 @Composable
 fun ScoldImage(
     url: String?,
@@ -196,7 +218,8 @@ fun ScoldImage(
     sizePx: Int? = null
 ) {
     val context = LocalContext.current
-    if (url.isNullOrBlank()) {
+    val resolvedUrl = remember(url) { upgradeArtworkUrl(url) }
+    if (resolvedUrl.isNullOrBlank()) {
         Box(
             modifier = modifier.background(ScoldColors.SurfaceElevated),
             contentAlignment = Alignment.Center
@@ -209,9 +232,9 @@ fun ScoldImage(
             )
         }
     } else {
-        val request = remember(url, headers, sizePx) {
+        val request = remember(resolvedUrl, headers, sizePx) {
             ImageRequest.Builder(context)
-                .data(url)
+                .data(resolvedUrl)
                 .crossfade(false)
                 .precision(coil.size.Precision.INEXACT)
                 .allowHardware(true)
@@ -536,7 +559,10 @@ fun HeroCarousel(
                         SmallPill(text = item.type, forceDarkGlass = true)
                         item.year?.let { SmallPill(text = it.toString(), forceDarkGlass = true) }
                         item.rating?.let { r -> SmallPill(text = "★ $r", isRating = true, forceDarkGlass = true) }
-                        item.quality?.let { q -> SmallPill(text = q, forceDarkGlass = true) }
+                        item.quality?.let { q ->
+                            val cleanQ = if (q.equals("FourK", true) || q.equals("2160p", true)) "4K" else q
+                            SmallPill(text = cleanQ, forceDarkGlass = true)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1211,19 +1237,19 @@ fun KeepWatchingOptionsModal(
         onDismiss = onDismiss
     ) { animateDismiss ->
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Header: Poster thumbnail + Title/Meta/Glowing Progress Bar + X button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(62.dp)
-                        .height(90.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .width(46.dp)
+                        .height(66.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
                 ) {
                     ScoldImage(
@@ -1249,9 +1275,9 @@ fun KeepWatchingOptionsModal(
                             Text(
                                 text = item.title,
                                 color = Color.White,
-                                fontSize = 19.sp,
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -1289,7 +1315,7 @@ fun KeepWatchingOptionsModal(
             Spacer(Modifier.height(2.dp))
 
             // Stacked Image 4 Action Buttons
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 QuickActionOptionRow(
                     icon = Icons.Rounded.PlayArrow,
                     title = "Resume Watching",
@@ -1336,18 +1362,18 @@ fun PosterQuickActionsModal(
         onDismiss = onDismiss
     ) { animateDismiss ->
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(60.dp)
-                        .height(86.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .width(46.dp)
+                        .height(66.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
                 ) {
                     ScoldImage(
@@ -1374,9 +1400,9 @@ fun PosterQuickActionsModal(
                             Text(
                                 text = item.title,
                                 color = Color.White,
-                                fontSize = 18.5.sp,
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val meta = listOfNotNull(
@@ -1418,7 +1444,7 @@ fun PosterQuickActionsModal(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 val hasResume = keepWatchingItem != null && onResume != null
                 if (hasResume && keepWatchingItem != null) {
                     val resumeSub = listOfNotNull(
@@ -1503,7 +1529,7 @@ private fun SmoothPosterModalHost(
     }
 
     val p = progress.value.coerceIn(0f, 1f)
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = RoundedCornerShape(22.dp)
 
     Box(
         modifier = Modifier
@@ -1518,7 +1544,8 @@ private fun SmoothPosterModalHost(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .widthIn(max = 318.dp)
+                .padding(horizontal = 24.dp)
                 .graphicsLayer {
                     val s = 0.94f + 0.06f * p
                     scaleX = s
@@ -1613,7 +1640,7 @@ private fun QuickActionOptionRow(
     showChevron: Boolean = false,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(14.dp)
     val bgBrush = when (style) {
         QuickActionCardStyle.PrimaryAmber -> Brush.verticalGradient(
             listOf(Color(0xFFF2B644), Color(0xFFE39B28), Color(0xFFD68D20))
@@ -1674,13 +1701,13 @@ private fun QuickActionOptionRow(
             .background(bgBrush, shape)
             .border(0.95.dp, borderBrush, shape)
             .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(badgeBg)
                 .border(0.8.dp, badgeBorder, CircleShape),
@@ -1690,13 +1717,13 @@ private fun QuickActionOptionRow(
                 imageVector = icon,
                 contentDescription = title,
                 tint = iconTint,
-                modifier = Modifier.size(if (style == QuickActionCardStyle.PrimaryAmber) 24.dp else 21.dp)
+                modifier = Modifier.size(if (style == QuickActionCardStyle.PrimaryAmber) 19.dp else 17.dp)
             )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = title,
-                fontSize = 15.5.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 1,
@@ -1704,7 +1731,7 @@ private fun QuickActionOptionRow(
             )
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
+                fontSize = 10.5.sp,
                 color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -451,63 +451,7 @@ fun CastProfileOverlay(
                 }
             }
 
-            // 4. Available to Watch Now (from installed extensions)
-            if (profile.playableItems.isNotEmpty()) {
-                item(key = "cast_playable_rail") {
-                    Column(
-                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.5.dp)
-                                        .height(18.dp)
-                                        .clip(CircleShape)
-                                        .background(ScoldColors.AccentBrush)
-                                )
-                                Text(
-                                    text = "Watch Now on Scold",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = ScoldColors.TextPrimary
-                                    )
-                                )
-                            }
-                            Text(
-                                text = "${profile.playableItems.size} found",
-                                fontSize = 11.sp,
-                                color = ScoldColors.TextMuted
-                            )
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(profile.playableItems, key = { it.id }) { item ->
-                                MediaPosterCard(
-                                    item = item,
-                                    showRatingBadge = showRatingBadges,
-                                    onClick = { onPlayableItemClick(item) },
-                                    modifier = Modifier.width(116.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Complete Filmography Header + Filters
+            // 4. Complete Filmography Header + Filters
             item(key = "filmography_header") {
                 Column(
                     modifier = Modifier

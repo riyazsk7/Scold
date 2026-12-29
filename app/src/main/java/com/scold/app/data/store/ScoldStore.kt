@@ -96,6 +96,14 @@ class ScoldStore(context: Context) {
     fun saveRecentSearches(searches: List<String>) =
         writeJsonFile(file("recent_searches.json"), searches.distinct().take(20))
 
+    fun loadRecentSearchesUpdatedAt(): Long =
+        runCatching { file("recent_searches_ts.txt").takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L }
+            .getOrDefault(0L)
+
+    fun saveRecentSearchesUpdatedAt(ts: Long) = synchronized(ioLock) {
+        runCatching { file("recent_searches_ts.txt").writeText(ts.toString()) }
+    }
+
     fun loadDownloads(): List<DownloadItem> =
         readJsonFile(file("downloads.json"), emptyList())
 
@@ -223,7 +231,11 @@ class ScoldStore(context: Context) {
             homeContentSort = raw.homeContentSort?.ifBlank { def.homeContentSort } ?: def.homeContentSort,
             defaultHomeSection = raw.defaultHomeSection?.ifBlank { def.defaultHomeSection } ?: def.defaultHomeSection,
             homeHeroStyle = raw.homeHeroStyle?.takeIf {
-                it in setOf("Cinematic", "Editorial Card", "Minimal")
+                it in setOf(
+                    "Cinematic", "Editorial Card", "Minimal", "Spotlight Fade",
+                    "Poster Split", "Glass Card", "Immersive Full", "Magazine Banner",
+                    "Edge Blur", "Neon Frame"
+                )
             } ?: def.homeHeroStyle,
             homeHeroHeight = raw.homeHeroHeight?.takeIf {
                 it in setOf("Compact", "Standard", "Immersive", "Full")
@@ -260,6 +272,9 @@ class ScoldStore(context: Context) {
             homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
                 it in setOf("Portrait", "Wide Backdrop")
             } ?: def.homeKeepWatchingStyle,
+            savedSortOrder = raw.savedSortOrder?.takeIf {
+                it in setOf("Newest", "Oldest")
+            } ?: def.savedSortOrder,
             preferredSubtitleLanguage = raw.preferredSubtitleLanguage?.ifBlank { def.preferredSubtitleLanguage } ?: def.preferredSubtitleLanguage,
             preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
             subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,

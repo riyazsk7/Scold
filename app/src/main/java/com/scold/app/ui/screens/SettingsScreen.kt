@@ -230,12 +230,19 @@ private enum class SettingsSection(
         Icons.Rounded.Speed,
         "storage cache size 120hz refresh rate fps performance battery optimization background activity"
     ),
-    App(
+    Extensions(
         "System & Data",
-        "About & Extensions",
-        "Scold info, updates, licenses, repos & reset",
+        "Extensions",
+        "Repositories, sources, mirror & .cs3 plugins",
+        Icons.Rounded.Extension,
+        "extensions plugins cs3 repo repository sources manage mirror autoload"
+    ),
+    About(
+        "System & Data",
+        "About",
+        "Scold info, updates, licenses, logs & reset",
         Icons.Rounded.Info,
-        "app version update licenses terms privacy policy about scold github reset default extensions repo mirror"
+        "app version update licenses terms privacy policy about scold github reset default diagnostics logs"
     )
 }
 
@@ -275,7 +282,8 @@ fun SettingsScreen(
     onClearTempFiles: () -> Unit,
     onResetSettings: () -> Unit,
     onRefreshStorageStats: () -> Unit,
-    onPreviewStartupAnimation: () -> Unit = {}
+    onPreviewStartupAnimation: () -> Unit = {},
+    onOpenRepos: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -691,7 +699,8 @@ fun SettingsScreen(
                                             SettingsSection.Downloads -> state.settings.downloadQuality
                                             SettingsSection.SubtitlesAudio -> state.settings.preferredSubtitleLanguage
                                             SettingsSection.StoragePerformance -> formatBytes(state.cacheSizeBytes)
-                                            SettingsSection.App -> "v${BuildConfig.VERSION_NAME}"
+                                            SettingsSection.Extensions -> "${state.installedPlugins.size} installed"
+                                            SettingsSection.About -> "v${BuildConfig.VERSION_NAME}"
                                             else -> null
                                         }
                                         Row(
@@ -945,11 +954,17 @@ fun SettingsScreen(
                                 }
                             )
                         }
-                        SettingsSection.App -> item {
-                            AppAndExtensionsSectionContent(
+                        SettingsSection.Extensions -> item {
+                            ExtensionsSectionContent(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
                                 onReloadAllPlugins = onReloadAllPlugins,
+                                onOpenRepos = onOpenRepos
+                            )
+                        }
+                        SettingsSection.About -> item {
+                            AboutSectionContent(
+                                state = state,
                                 onShowErrorLogs = { showErrorLogDialog = true },
                                 onCheckUpdates = {
                                     runCatching {
@@ -2375,7 +2390,7 @@ private fun StreamingSectionContent(
                 onUpdate { it.copy(wifiQuality = q) }
             }
             Spacer(Modifier.height(8.dp))
-            DropdownSettingRow("Mobile Data Quality", listOf("Auto", "1080p", "720p", "480p"), s.mobileDataQuality) { q ->
+            DropdownSettingRow("Mobile Data Quality", listOf("Auto", "4K", "1080p", "720p", "480p"), s.mobileDataQuality) { q ->
                 onUpdate { it.copy(mobileDataQuality = q) }
             }
             Spacer(Modifier.height(6.dp))
@@ -2508,7 +2523,22 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeShowHero = v) }
             }
             Spacer(Modifier.height(8.dp))
-            ChipSelector("Hero Style", listOf("Cinematic", "Editorial Card", "Minimal"), s.homeHeroStyle) { v ->
+            ChipSelector(
+                "Hero Style",
+                listOf(
+                    "Cinematic",
+                    "Editorial Card",
+                    "Minimal",
+                    "Spotlight Fade",
+                    "Poster Split",
+                    "Glass Card",
+                    "Immersive Full",
+                    "Magazine Banner",
+                    "Edge Blur",
+                    "Neon Frame"
+                ),
+                s.homeHeroStyle
+            ) { v ->
                 onUpdate { it.copy(homeHeroStyle = v) }
             }
             Spacer(Modifier.height(10.dp))
@@ -2529,7 +2559,7 @@ private fun HomeScreenSectionContent(
             ToggleRow("Show Action Buttons", "Display Watch Now, Watchlist & Info buttons", s.homeHeroShowButtons) { v ->
                 onUpdate { it.copy(homeHeroShowButtons = v) }
             }
-            ToggleRow("Show Metadata Chips", "Display 4K / Type / Year / Rating chips", s.homeHeroShowMeta) { v ->
+            ToggleRow("Show Metadata Chips", "Display Type / Year / Rating chips", s.homeHeroShowMeta) { v ->
                 onUpdate { it.copy(homeHeroShowMeta = v) }
             }
             ToggleRow("Show Plot Synopsis", "Display 2-line description on hero", s.homeHeroShowSynopsis) { v ->
@@ -2808,57 +2838,13 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                 val pAmoled = ScoldColors.isAmoledMode
                 val pLightTone = ScoldColors.glassColorTone == "Light Translucent"
                 val pDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
-                val miniPillBg = when (pStyle) {
-                    "Solid" -> if (pGrad && !pAmoled) {
-                        ScoldColors.buildGradientBrush(listOf(ScoldColors.SurfaceElevated, ScoldColors.Surface))
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-                    }
-                    "Smoky Glass" -> when {
-                        pLight && !pDarkTone -> Brush.verticalGradient(listOf(Color(0xDDF4F6FA), Color(0xCCDFE4ED)))
-                        pAmoled && !pLightTone -> Brush.verticalGradient(listOf(Color(0xD407070A), Color(0xE0020203)))
-                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x36DDE5F0)))
-                        else -> ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.SurfaceElevated.copy(alpha = 0.80f),
-                                ScoldColors.GlassWarmTint.copy(alpha = 0.86f),
-                                if (pGrad && pGlow) ScoldColors.Crimson.copy(alpha = 0.16f) else ScoldColors.Background.copy(alpha = 0.88f)
-                            )
-                        )
-                    }
-                    "Frosted Glass" -> when {
-                        pAmoled && !pLightTone -> Brush.verticalGradient(listOf(Color(0xE6050507), Color(0xF0000000)))
-                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x4CFFFFFF), Color(0x30E4EBF5)))
-                        pGrad -> ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.SurfaceElevated.copy(alpha = 0.84f),
-                                ScoldColors.GlassWarmTint.copy(alpha = 0.78f),
-                                if (pGlow) ScoldColors.Crimson.copy(alpha = 0.18f) else ScoldColors.Surface.copy(alpha = 0.76f)
-                            )
-                        )
-                        else -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.84f), ScoldColors.SurfaceElevated.copy(alpha = 0.84f)))
-                    }
-                    else -> when {
-                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x4EFFFFFF), Color(0x32E4EBF5)))
-                        pAmoled -> ScoldColors.buildGradientBrush(
-                            listOf(Color(0xD8040406), if (pGrad && pGlow) ScoldColors.Crimson.copy(alpha = 0.24f) else Color(0xE6000000))
-                        )
-                        pGrad -> ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.GlassFillElevated.copy(alpha = 0.80f),
-                                ScoldColors.GlassWarmTint.copy(alpha = 0.72f),
-                                ScoldColors.Crimson.copy(alpha = 0.24f)
-                            )
-                        )
-                        else -> Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.80f), ScoldColors.GlassFill.copy(alpha = 0.74f)))
-                    }
-                }
-                val miniPillBorder = if (pGlow && pGrad) {
-                    ScoldColors.buildGradientBrush(
-                        listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.48f), ScoldColors.Crimson.copy(alpha = 0.36f))
+                val miniPillBg = Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                val miniPillBorder = when {
+                    pGlow && pGrad -> ScoldColors.buildGradientBrush(
+                        listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.65f), ScoldColors.Crimson.copy(alpha = 0.55f))
                     )
-                } else {
-                    Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f), ScoldColors.Border))
+                    pLight -> Brush.verticalGradient(listOf(ScoldColors.TextPrimary.copy(alpha = 0.45f), ScoldColors.Border))
+                    else -> Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.62f), ScoldColors.Border.copy(alpha = 0.72f)))
                 }
                 val miniPillInk = if (pLight && !pDarkTone) ScoldColors.TextPrimary else Color.White
                 val miniPill: @Composable () -> Unit = {
@@ -3327,25 +3313,35 @@ private fun StoragePerformanceSectionContent(
     }
 }
 
-// --- 10. App & Extensions ---
+// --- 10. Extensions & Repositories ---
 @Composable
-private fun AppAndExtensionsSectionContent(
+private fun ExtensionsSectionContent(
     state: ScoldUiState,
     onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onReloadAllPlugins: () -> Unit,
-    onShowErrorLogs: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onShowLicenses: () -> Unit,
-    onShowTerms: () -> Unit,
-    onShowPrivacyPolicy: () -> Unit,
-    onShowAbout: () -> Unit,
-    onResetSettings: () -> Unit
+    onOpenRepos: () -> Unit
 ) {
     val s = state.settings
     var dirUrl by remember(s.repoDirectoryUrl) { mutableStateOf(s.repoDirectoryUrl) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsCard("Extensions & Repositories") {
+        SettingsCard("Manage Sources & Repositories") {
+            AboutIconRow(
+                icon = Icons.Rounded.Extension,
+                title = "Manage Sources & Repositories",
+                subtitle = "${state.repos.size} repo(s) • ${state.installedPlugins.size} plugin(s) • ${state.activeProviders.size} active",
+                onClick = onOpenRepos
+            )
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 2.dp))
+            AboutIconRow(
+                icon = Icons.Rounded.Refresh,
+                title = "Reload All Installed Plugins",
+                subtitle = "Re-initialize all enabled .cs3 sources now",
+                onClick = onReloadAllPlugins
+            )
+        }
+
+        SettingsCard("Extension Settings") {
             ToggleRow("Auto-load extensions on launch", "Load enabled .cs3 plugins on startup", s.autoLoadPluginsOnStart) { v ->
                 onUpdateSettings { it.copy(autoLoadPluginsOnStart = v) }
             }
@@ -3395,7 +3391,22 @@ private fun AppAndExtensionsSectionContent(
                 }
             }
         }
+    }
+}
 
+// --- 11. About ---
+@Composable
+private fun AboutSectionContent(
+    state: ScoldUiState,
+    onShowErrorLogs: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onShowLicenses: () -> Unit,
+    onShowTerms: () -> Unit,
+    onShowPrivacyPolicy: () -> Unit,
+    onShowAbout: () -> Unit,
+    onResetSettings: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // --- ULTRA-PREMIUM ABOUT SCOLD HERO CARD ---
         val context = LocalContext.current
         com.scold.app.ui.components.LiquidGlassPanel(

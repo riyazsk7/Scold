@@ -325,6 +325,7 @@ data class SyncPayload(
     val sourceRecords: Map<String, com.scold.app.data.store.SelectedSourceRecord> = emptyMap(),
     val installedPlugins: List<InstalledPlugin> = emptyList(),
     val settingsUpdatedAt: Long = 0L,
+    val recentSearchesUpdatedAt: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -429,7 +430,7 @@ data class ScoldSettings(
     val playerEdgeIcons: List<String> = emptyList(),
     // 3. Streaming & Network
     val wifiQuality: String = "Auto", // Auto, 4K, 1080p, 720p, 480p
-    val mobileDataQuality: String = "720p", // Auto, 1080p, 720p, 480p
+    val mobileDataQuality: String = "720p", // Auto, 4K, 1080p, 720p, 480p
     val dataSaverMode: Boolean = false,
     val autoAdjustQuality: Boolean = true,
     val bufferingProfile: String = "Balanced", // Low Latency, Balanced, Smooth
@@ -452,7 +453,7 @@ data class ScoldSettings(
     val homeContentSort: String = "Default", // Default, Rating, Title, Year
     val defaultHomeSection: String = "All", // All, Movies, Series, Anime, Live
     val homeShowHero: Boolean = true,
-    val homeHeroStyle: String = "Cinematic", // Cinematic, Editorial Card, Minimal
+    val homeHeroStyle: String = "Cinematic", // 10 hero styles
     val homeHeroHeight: String = "Immersive", // Compact, Standard, Immersive, Full
     val homeHeroIndicator: String = "Pill", // Pill, Dash, Dots, Hidden
     val homeHeroAutoSlide: Boolean = true,
@@ -480,6 +481,7 @@ data class ScoldSettings(
     val homeSourcePillScale: Float = 1.0f, // 0.75..1.35
     val homeShowSearchShortcut: Boolean = true,
     val homeKeepWatchingStyle: String = "Wide Backdrop", // Portrait, Wide Backdrop
+    val savedSortOrder: String = "Newest", // Newest, Oldest
     // 6. Subtitles & Audio
     val autoSubtitles: Boolean = true,
     val preferredSubtitleLanguage: String = "English",

@@ -13,9 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,10 +25,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -72,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,6 +89,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontStyle
@@ -101,6 +107,7 @@ import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.HomeShimmerPlaceholder
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidModalBackdrop
+import com.scold.app.ui.components.LiquidMotion
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.adaptiveShadow
@@ -137,6 +144,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToRepos: () -> Unit,
     onNavigateToLibrary: () -> Unit = {},
+    onNavigateToHistory: () -> Unit = onNavigateToLibrary,
     onNavigateToProfile: () -> Unit = {},
     onNavigateToDiscover: () -> Unit = {},
     onSectionViewMore: (HomeSection) -> Unit = {},
@@ -263,7 +271,7 @@ fun HomeScreen(
                             showViewMore = s.homeShowViewMore,
                             textColor = primaryTextColor,
                             secondaryColor = secondaryTextColor,
-                            onViewMore = onNavigateToLibrary
+                            onViewMore = onNavigateToHistory
                         )
                         Spacer(Modifier.height(12.dp))
                         LazyRow(
@@ -375,9 +383,55 @@ fun HomeScreen(
                 }
             }
 
+            // 2c. Categories 3-Section Sliding Pill (Movies | Series | Anime) matching Image 8
+            if (state.homeSections.isNotEmpty()) {
+                item(key = "home_category_pills", contentType = "cat_pills") {
+                    HomeCategorySlidingPill(
+                        selectedCategory = state.selectedHomeCategory,
+                        onSelectCategory = { cat ->
+                            if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) {
+                                onSelectCategory("All")
+                            } else {
+                                onSelectCategory(cat)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
             // 3. Curated & Provider Rails with Full Card/Header/Rank/Badge Customization
+            val activeCat = state.selectedHomeCategory
+            val filteredSections = if (activeCat.equals("All", ignoreCase = true) || activeCat.isBlank()) {
+                state.homeSections
+            } else {
+                state.homeSections.mapNotNull { sec ->
+                    val titleMatches = when (activeCat.lowercase()) {
+                        "movies" -> sec.title.contains("movie", true) || sec.title.contains("film", true)
+                        "series" -> sec.title.contains("series", true) || sec.title.contains("tv", true) || sec.title.contains("show", true) || sec.title.contains("drama", true)
+                        "anime" -> sec.title.contains("anime", true) || sec.title.contains("manga", true) || sec.title.contains("ova", true)
+                        else -> true
+                    }
+                    val matchingItems = sec.items.filter { item ->
+                        val t = item.type.lowercase()
+                        when (activeCat.lowercase()) {
+                            "movies" -> t.contains("movie")
+                            "series" -> t.contains("tv") || t.contains("series") || t.contains("drama")
+                            "anime" -> t.contains("anime") || t.contains("ova")
+                            else -> true
+                        }
+                    }
+                    when {
+                        matchingItems.isNotEmpty() -> sec.copy(items = matchingItems)
+                        titleMatches -> sec
+                        else -> null
+                    }
+                }.ifEmpty { state.homeSections }
+            }
             itemsIndexed(
-                items = state.homeSections,
+                items = filteredSections,
                 key = { idx, sec -> "ref_sec_${idx}_${sec.providerName}_${sec.title}" },
                 contentType = { _, _ -> "ref_poster_row" }
             ) { _, section ->
@@ -505,84 +559,8 @@ fun HomeScreen(
                     }
                 }
 
-                val pillTintOverlay = when (surfaceStyle) {
-                    "Solid" -> if (gradOn && !isAmoled) {
-                        ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.SurfaceElevated,
-                                ScoldColors.Surface.copy(alpha = 0.96f)
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-                    }
-                    "Smoky Glass" -> when {
-                        isLight && !isDarkTone -> Brush.verticalGradient(listOf(Color(0xDDF4F6FA), Color(0xCCDFE4ED)))
-                        isAmoled && !isLightTone -> Brush.verticalGradient(listOf(Color(0xD407070A), Color(0xE0020203)))
-                        isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x36DDE5F0)))
-                        else -> ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.SurfaceElevated.copy(alpha = 0.78f),
-                                toneTint.copy(alpha = 0.84f),
-                                if (gradOn && glowOn) accentStart.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.32f))
-                                else ScoldColors.Background.copy(alpha = 0.88f)
-                            )
-                        )
-                    }
-                    "Frosted Glass" -> when {
-                        isAmoled && !isLightTone -> Brush.verticalGradient(listOf(Color(0xE6050507), Color(0xF0000000)))
-                        isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x4CFFFFFF), Color(0x30E4EBF5)))
-                        gradOn -> ScoldColors.buildGradientBrush(
-                            listOf(
-                                ScoldColors.SurfaceElevated.copy(alpha = 0.82f),
-                                toneTint.copy(alpha = 0.76f),
-                                if (glowOn) accentStart.copy(alpha = (0.16f * glowAmt).coerceAtMost(0.34f))
-                                else ScoldColors.Surface.copy(alpha = 0.74f)
-                            )
-                        )
-                        else -> {
-                            val c = ScoldColors.SurfaceElevated.copy(alpha = 0.82f)
-                            Brush.verticalGradient(listOf(c, c))
-                        }
-                    }
-                    else -> { // Liquid Glass — obeys ALL Appearance themes, glass tones, gradients, glow & AMOLED
-                        when {
-                            isLightTone && !isLight -> ScoldColors.buildGradientBrush(
-                                listOf(
-                                    Color(0x4EFFFFFF),
-                                    Color(0x32E4EBF5),
-                                    if (gradOn) accentStart.copy(alpha = 0.14f) else Color(0x28DCE4F0)
-                                )
-                            )
-                            isAmoled -> ScoldColors.buildGradientBrush(
-                                listOf(
-                                    Color(0xD8040406),
-                                    if (gradOn && glowOn) accentStart.copy(alpha = (0.22f * glowAmt).coerceAtMost(0.42f))
-                                    else Color(0xE0020203),
-                                    if (gradOn && glowOn) accentEnd.copy(alpha = (0.16f * glowAmt).coerceAtMost(0.32f))
-                                    else Color(0xE8000000)
-                                )
-                            )
-                            isLight -> ScoldColors.buildGradientBrush(
-                                listOf(
-                                    ScoldColors.GlassFillElevated.copy(alpha = if (isDarkTone) 0.78f else 0.86f),
-                                    ScoldColors.Surface.copy(alpha = 0.74f),
-                                    if (gradOn) accentStart.copy(alpha = 0.18f) else ScoldColors.SurfaceElevated.copy(alpha = 0.76f)
-                                )
-                            )
-                            else -> ScoldColors.buildGradientBrush(
-                                listOf(
-                                    ScoldColors.GlassFillElevated.copy(alpha = 0.72f),
-                                    toneTint.copy(alpha = 0.68f),
-                                    if (gradOn) accentStart.copy(alpha = (0.22f * glowAmt.coerceAtLeast(0.5f)).coerceAtMost(0.42f))
-                                    else ScoldColors.GlassFill.copy(alpha = 0.68f),
-                                    if (gradOn) accentMid.copy(alpha = (0.14f * glowAmt.coerceAtLeast(0.5f)).coerceAtMost(0.30f))
-                                    else ScoldColors.GlassFill.copy(alpha = 0.68f)
-                                )
-                            )
-                        }
-                    }
-                }
+                // Image 7: Completely transparent clean blur — NO color fill, outline ONLY from Appearance settings!
+                val pillTintOverlay = Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
 
                 val pillElev = when (surfaceStyle) {
                     "Solid" -> 4.dp
@@ -658,23 +636,18 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
-                                            alpha = 0.65f * heroBlurVisibility
-                                            scaleX = 1.35f
-                                            scaleY = 1.35f
+                                            alpha = 0.78f * heroBlurVisibility
+                                            scaleX = 1.45f
+                                            scaleY = 1.45f
                                         }
-                                        .liquidBlur(22.dp)
+                                        .liquidBlur(26.dp)
                                 )
                             }
-                            // Layer 2: Appearance-themed glass tint & specular rim
+                            // Layer 2: Pure outline ONLY (themed by Settings Appearance) — zero fill color!
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .background(pillTintOverlay, CircleShape)
-                                    .border(1.dp, pillBorderBrush, CircleShape)
-                                    .let { m ->
-                                        if (surfaceStyle == "Liquid Glass" && sheenOn) m.adaptiveGlassSheen(cornerRadius = pillHeight / 2, topAlpha = 0.16f, isLight = isLight)
-                                        else m
-                                    }
+                                    .border(1.25.dp, pillBorderBrush, CircleShape)
                             )
                             // Layer 3: Foreground icon + label + chevron
                             Row(
@@ -769,12 +742,7 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .background(pillTintOverlay, CircleShape)
-                                    .border(1.dp, pillBorderBrush, CircleShape)
-                                    .let { m ->
-                                        if (surfaceStyle == "Liquid Glass" && sheenOn) m.adaptiveGlassSheen(cornerRadius = 21.dp, topAlpha = 0.14f, isLight = isLight)
-                                        else m
-                                    }
+                                    .border(1.25.dp, pillBorderBrush, CircleShape)
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -1039,29 +1007,62 @@ private fun ReferenceHeroCarousel(
         "Full" -> 600.dp
         else -> 530.dp // Immersive
     }
-    val isEditorial = settings.homeHeroStyle == "Editorial Card"
-    val isMinimal = settings.homeHeroStyle == "Minimal"
+    val heroStyle = settings.homeHeroStyle
+    val isEditorial = heroStyle in setOf("Editorial Card", "Glass Card", "Magazine Banner", "Neon Frame")
+    val isMinimal = heroStyle == "Minimal"
+    val isSpotlight = heroStyle == "Spotlight Fade"
+    val isPosterSplit = heroStyle == "Poster Split"
+    val isEdgeBlur = heroStyle == "Edge Blur"
+    val isNeonFrame = heroStyle == "Neon Frame"
+    val isGlassCard = heroStyle == "Glass Card"
+    val effectiveHeroHeight = if (heroStyle == "Immersive Full") (heroHeight + 48.dp) else heroHeight
     val vig = settings.homeHeroVignette.coerceIn(0.40f, 1.0f)
 
     val topScrim = remember(vig) {
         Brush.verticalGradient(listOf(Color.Black.copy(alpha = (0.62f * vig).coerceAtMost(0.85f)), Color.Transparent))
     }
-    val bottomScrim = remember(canvasBg, vig, isEditorial) {
-        val edgeColor = if (isEditorial) Color(0xFF100C09) else canvasBg
+    val bottomScrim = remember(canvasBg, vig, isEditorial, isSpotlight) {
+        val edgeColor = if (isEditorial) Color(0xFF0A0B0E) else canvasBg
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.28f to edgeColor.copy(alpha = (0.28f * vig).coerceAtMost(0.45f)),
-            0.66f to edgeColor.copy(alpha = (0.82f * vig).coerceAtMost(0.95f)),
+            0.28f to edgeColor.copy(alpha = ((if (isSpotlight) 0.40f else 0.28f) * vig).coerceAtMost(0.55f)),
+            0.66f to edgeColor.copy(alpha = (0.84f * vig).coerceAtMost(0.95f)),
             1.0f to edgeColor
         )
     }
 
-    val outerMod = if (isEditorial) {
-        Modifier
+    val outerMod = when {
+        isNeonFrame -> Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(top = 56.dp, start = 16.dp, end = 16.dp)
-            .height(heroHeight - 48.dp)
+            .height(effectiveHeroHeight - 44.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .border(
+                1.6.dp,
+                ScoldColors.buildGradientBrush(listOf(ScoldColors.CrimsonBright, ScoldColors.AccentEnd, Color.White.copy(alpha = 0.7f), ScoldColors.Crimson)),
+                RoundedCornerShape(28.dp)
+            )
+        isGlassCard -> Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+            .height(effectiveHeroHeight - 44.dp)
+            .adaptiveShadow(elevation = 18.dp, shape = RoundedCornerShape(30.dp))
+            .clip(RoundedCornerShape(30.dp))
+            .border(1.1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.14f))), RoundedCornerShape(30.dp))
+        heroStyle == "Magazine Banner" -> Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 56.dp, start = 14.dp, end = 14.dp)
+            .height(effectiveHeroHeight - 52.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .border(0.9.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+        heroStyle == "Editorial Card" -> Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+            .height(effectiveHeroHeight - 48.dp)
             .clip(RoundedCornerShape(28.dp))
             .border(
                 1.dp,
@@ -1069,10 +1070,9 @@ private fun ReferenceHeroCarousel(
                 RoundedCornerShape(28.dp)
             )
             .adaptiveGlassSheen(cornerRadius = 28.dp, topAlpha = 0.16f)
-    } else {
-        Modifier
+        else -> Modifier
             .fillMaxWidth()
-            .height(heroHeight)
+            .height(effectiveHeroHeight)
             .clipToBounds()
     }
 
@@ -1091,8 +1091,7 @@ private fun ReferenceHeroCarousel(
                 } else {
                     listOfNotNull(
                         item.type.takeIf { it.isNotBlank() },
-                        item.year?.toString(),
-                        item.quality?.takeIf { it.isNotBlank() }
+                        item.year?.toString()
                     ).joinToString("  ·  ")
                 }
             }
@@ -1107,13 +1106,38 @@ private fun ReferenceHeroCarousel(
                     headers = item.posterHeaders,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    sizePx = 1080,
+                    sizePx = 1440,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             translationY = scrollParallaxPx * 0.35f
                         }
+                        .let { m -> if (isEdgeBlur) m.liquidBlur(16.dp) else m }
                 )
+                if (isEdgeBlur || isPosterSplit) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(top = 48.dp, bottom = 140.dp)
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ScoldImage(
+                            url = item.posterUrl ?: item.backgroundUrl,
+                            headers = item.posterHeaders,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            sizePx = 720,
+                            modifier = Modifier
+                                .width(if (isPosterSplit) 142.dp else 156.dp)
+                                .aspectRatio(2f / 3f)
+                                .adaptiveShadow(elevation = 20.dp, shape = RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1155,9 +1179,6 @@ private fun ReferenceHeroCarousel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            normalizeQualityBadge(item.quality)?.let { q ->
-                                HeroMetaChip(text = q, accent = true)
-                            }
                             if (item.type.isNotBlank()) HeroMetaChip(text = item.type)
                             item.year?.let { HeroMetaChip(text = it.toString()) }
                             item.rating?.let { r -> HeroMetaChip(text = "★ $r", gold = true) }
@@ -1571,25 +1592,7 @@ private fun ReferenceKeepWatchingCard(
                     .align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             )
-            if (wideBackdrop) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x8810141E), CircleShape)
-                        .border(0.9.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                        .adaptiveGlassSheen(cornerRadius = 20.dp, topAlpha = 0.22f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        contentDescription = "Resume",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
+
             if (remainingLine != null) {
                 Box(
                     modifier = Modifier
@@ -2150,6 +2153,151 @@ private fun HomeOnboardingHero(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sleek 3-section sliding capsule pill matching Image 8 (`Movies | Series | Anime`),
+ * supporting both tap and iOS-style horizontal finger-drag scrubbing, dynamically themed
+ * from ALL Settings Appearance options.
+ */
+@Composable
+private fun HomeCategorySlidingPill(
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = remember { listOf("Movies", "Series", "Anime") }
+    val selectedIndex = options.indexOfFirst { it.equals(selectedCategory, ignoreCase = true) }
+    val hasSelection = selectedIndex >= 0
+    val safeTarget = if (hasSelection) selectedIndex.toFloat() else 0f
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragPos by remember { mutableFloatStateOf(safeTarget) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+
+    val animatedPos by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isDragging) dragPos else safeTarget,
+        animationSpec = if (isDragging) {
+            androidx.compose.animation.core.spring(dampingRatio = 0.95f, stiffness = 1200f)
+        } else {
+            LiquidMotion.SpringDockStretch
+        },
+        label = "home_cat_pos"
+    )
+
+    val isLight = ScoldColors.isLightMode
+    val surfaceStyle = ScoldColors.surfaceStyle
+    val gradOn = ScoldColors.gradientsEnabled
+    val glowOn = ScoldColors.glowEnabled
+    val isAmoled = ScoldColors.isAmoledMode
+
+    val trackFill = when (surfaceStyle) {
+        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+        "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
+        "Frosted Glass" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(0.84f), ScoldColors.Surface.copy(0.80f)))
+        else -> if (isAmoled) Brush.verticalGradient(listOf(Color(0xE0050507), Color(0xEB000000)))
+        else Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(0.80f), ScoldColors.GlassWarmTint.copy(0.86f)))
+    }
+    val trackBorder = if (gradOn && glowOn) {
+        ScoldColors.buildGradientBrush(listOf(Color.White.copy(0.32f), ScoldColors.Crimson.copy(0.28f), Color.White.copy(0.18f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(0.24f), Color.White.copy(0.10f)))
+    }
+
+    val activePillFill = when {
+        surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+        isLight -> Brush.verticalGradient(listOf(Color(0xFF14161C), Color(0xFF0A0C10)))
+        gradOn && glowOn -> ScoldColors.buildGradientBrush(listOf(Color.White, Color(0xFFE6EAF2)))
+        else -> Brush.verticalGradient(listOf(Color.White, Color(0xFFECEFF4)))
+    }
+    val activeTextInk = when {
+        surfaceStyle == "Solid" -> Color.White
+        isLight -> Color.White
+        else -> Color(0xFF111318)
+    }
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.50f)
+            .clip(CircleShape)
+            .background(trackFill, CircleShape)
+            .border(0.95.dp, trackBorder, CircleShape)
+            .padding(4.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(options) {
+                    val slotW = (size.width / options.size.toFloat()).coerceAtLeast(1f)
+                    detectHorizontalDragGestures(
+                        onDragStart = { off ->
+                            isDragging = true
+                            dragPos = ((off.x / slotW) - 0.5f).coerceIn(0f, (options.size - 1).toFloat())
+                        },
+                        onDragEnd = {
+                            val idx = kotlin.math.round(dragPos).toInt().coerceIn(0, options.lastIndex)
+                            isDragging = false
+                            onSelectCategory(options[idx])
+                        },
+                        onDragCancel = { isDragging = false },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val nextPos = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (options.size - 1).toFloat())
+                            if (kotlin.math.round(nextPos).toInt() != kotlin.math.round(dragPos).toInt()) {
+                                runCatching { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                            }
+                            dragPos = nextPos
+                        }
+                    )
+                }
+        ) {
+            val slotW = maxWidth / options.size
+            if (hasSelection || isDragging) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = slotW * animatedPos)
+                        .width(slotW)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(activePillFill, CircleShape)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                )
+            }
+            Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                options.forEachIndexed { idx, label ->
+                    val isSelected = if (isDragging) kotlin.math.round(dragPos).toInt() == idx else idx == selectedIndex
+                    val ink by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFD0D5DD),
+                        animationSpec = tween(150),
+                        label = "cat_pill_ink_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                runCatching { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                                onSelectCategory(label)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = ink,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }

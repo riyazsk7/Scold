@@ -118,6 +118,7 @@ class DownloadManager(
     fun pause(id: String) {
         activeJobs.remove(id)?.cancel()
         update(id) { it.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L) }
+        DownloadForegroundService.syncServiceState(context, _downloads.value)
     }
 
     fun resume(id: String, wifiOnly: Boolean = true): Result<Unit> {
@@ -152,6 +153,7 @@ class DownloadManager(
             store.saveDownloads(remaining)
             remaining
         }
+        DownloadForegroundService.syncServiceState(context, _downloads.value)
     }
 
     fun clearAll() {
@@ -160,6 +162,7 @@ class DownloadManager(
         runCatching { downloadsRoot.deleteRecursively(); downloadsRoot.mkdirs() }
         _downloads.value = emptyList()
         store.saveDownloads(emptyList())
+        DownloadForegroundService.syncServiceState(context, emptyList())
     }
 
     fun getTotalStorageBytes(): Long = runCatching {
@@ -173,10 +176,14 @@ class DownloadManager(
             val item = _downloads.value.firstOrNull { it.id == id } ?: return@launch
             try {
                 update(id) { it.copy(status = DownloadStatus.DOWNLOADING, errorMessage = null) }
+                DownloadForegroundService.syncServiceState(context, _downloads.value)
                 if (item.isM3u8) {
                     downloadHls(item)
                 } else {
                     downloadDirect(item)
+                }
+                _downloads.value.firstOrNull { it.id == id && it.status == DownloadStatus.COMPLETED }?.let { done ->
+                    DownloadForegroundService.notifyDownloadFinished(context, done, success = true)
                 }
             } catch (_: CancellationException) {
                 // Paused or deleted
@@ -192,8 +199,12 @@ class DownloadManager(
                         )
                     }
                 }
+                _downloads.value.firstOrNull { it.id == id && it.status == DownloadStatus.FAILED }?.let { failed ->
+                    DownloadForegroundService.notifyDownloadFinished(context, failed, success = false)
+                }
             } finally {
                 activeJobs.remove(id, job)
+                DownloadForegroundService.syncServiceState(context, _downloads.value)
             }
         }
         activeJobs[id] = job
@@ -629,6 +640,9 @@ class DownloadManager(
     @Volatile
     private var lastPersistMs = 0L
 
+    @Volatile
+    private var lastNotifSyncMs = 0L
+
     private fun update(
         id: String,
         persist: Boolean = true,
@@ -640,6 +654,10 @@ class DownloadManager(
             if (persist || now - lastPersistMs >= 4_000L) {
                 lastPersistMs = now
                 store.saveDownloads(next)
+            }
+            if (persist || now - lastNotifSyncMs >= 1_200L) {
+                lastNotifSyncMs = now
+                DownloadForegroundService.syncServiceState(context, next)
             }
             next
         }

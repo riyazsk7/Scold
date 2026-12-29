@@ -148,7 +148,9 @@ fun SearchScreen(
     onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onItemClick: (MediaItem) -> Unit,
-    onNavigateToRepos: () -> Unit = {}
+    onNavigateToRepos: () -> Unit = {},
+    initialGenre: String? = null,
+    genreRequestToken: Int = 0
 ) {
     val providers = remember(state.activeProviders) { listOf("All") + state.activeProviders }
     val feedOptions = remember(state.catalogFeeds) {
@@ -165,6 +167,15 @@ fun SearchScreen(
     var ratingFilter by remember { mutableStateOf("Any") }
     var yearFilter by remember { mutableStateOf("Any") }
     var genreFilter by remember { mutableStateOf("All") }
+
+    LaunchedEffect(initialGenre, genreRequestToken) {
+        val g = initialGenre?.trim().orEmpty()
+        if (g.isNotBlank()) {
+            genreFilter = g
+            onQueryChange(g)
+            onSubmitSearch()
+        }
+    }
 
     val activeFilterCount = remember(
         sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter,

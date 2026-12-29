@@ -378,7 +378,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             runCatching {
                 val api = pluginEngine.findProvider(providerName)
                     ?: error("Provider \"$providerName\" is not currently loaded.")
-                val response = withTimeoutOrNull(20_000L) {
+                val response = withTimeoutOrNull(12_000L) {
                     api.load(url)
                 } ?: error("Provider \"$providerName\" timed out or returned no details.")
                 response.toMediaDetails(api.name)
@@ -390,7 +390,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         providerName: String,
         fastMode: Boolean = false,
         preferredSourceKey: String? = null,
-        onStreamFound: ((StreamSource) -> Unit)? = null
+        onStreamFound: ((StreamSource) -> Unit)? = null,
+        onSubtitleFound: ((SubtitleItem) -> Unit)? = null
     ): Result<Pair<List<StreamSource>, List<SubtitleItem>>> = withContext(Dispatchers.IO) {
         runCatching {
             val api = pluginEngine.findProvider(providerName)
@@ -400,124 +401,146 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             val subtitles = mutableListOf<SubtitleItem>()
             val normalizedPref = preferredSourceKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
+            fun normalizeSubUrl(raw: String): String? {
+                val t = raw.trim()
+                return when {
+                    t.isBlank() -> null
+                    t.startsWith("http://", true) || t.startsWith("https://", true) -> t
+                    t.startsWith("//") -> "https:$t"
+                    else -> null
+                }
+            }
+
+            fun recordSub(lang: String, rawUrl: String, headers: Map<String, String>) {
+                val url = normalizeSubUrl(rawUrl) ?: return
+                val item = SubtitleItem(
+                    lang = lang.ifBlank { "Subtitle" },
+                    url = url,
+                    headers = sanitizeHeaders(headers)
+                )
+                val isNew = synchronized(subtitles) {
+                    if (subtitles.none { it.url == url }) {
+                        subtitles.add(item)
+                        true
+                    } else false
+                }
+                if (isNew) {
+                    onSubtitleFound?.invoke(item)
+                }
+            }
+
             if (!fastMode) {
-                withTimeoutOrNull(25_000L) {
-                    api.loadLinks(
-                        data = data,
-                        isCasting = false,
-                        subtitleCallback = { sub ->
-                            synchronized(subtitles) {
-                                if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
-                                    subtitles.add(
-                                        SubtitleItem(
-                                            lang = sub.lang.ifBlank { "Subtitle" },
-                                            url = sub.url.trim(),
-                                            headers = sanitizeHeaders(sub.headers.orEmpty())
-                                        )
-                                    )
+                val detachedScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+                val doneSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val job = detachedScope.launch {
+                    try {
+                        api.loadLinks(
+                            data = data,
+                            isCasting = false,
+                            subtitleCallback = { sub ->
+                                recordSub(sub.lang, sub.url, sub.headers.orEmpty())
+                            },
+                            callback = { link ->
+                                val cleanUrl = link.url.trim()
+                                if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                                    val mapped = link.toStreamSource()
+                                    val isNew = synchronized(streams) {
+                                        if (streams.none { it.url == mapped.url }) {
+                                            streams.add(mapped)
+                                            true
+                                        } else false
+                                    }
+                                    if (isNew) {
+                                        onStreamFound?.invoke(mapped)
+                                    }
                                 }
                             }
-                        },
-                        callback = { link ->
-                            val cleanUrl = link.url.trim()
-                            if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
-                                val mapped = link.toStreamSource()
-                                val isNew = synchronized(streams) {
-                                    if (streams.none { it.url == mapped.url }) {
-                                        streams.add(mapped)
-                                        true
-                                    } else false
-                                }
-                                if (isNew) {
-                                    onStreamFound?.invoke(mapped)
-                                }
-                            }
-                        }
-                    )
+                        )
+                    } catch (_: Throwable) {
+                        // Individual extractor failure should not abort sibling servers
+                    } finally {
+                        if (!doneSignal.isCompleted) doneSignal.complete(Unit)
+                    }
+                }
+                withTimeoutOrNull(14_000L) {
+                    doneSignal.await()
+                }
+                if (!job.isCompleted) {
+                    job.cancel()
                 }
             } else {
                 val firstFoundSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
                 val preferredFoundSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val doneSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val detachedScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
-                kotlinx.coroutines.coroutineScope {
-                    val job = this.launch(Dispatchers.IO) {
-                        try {
-                            api.loadLinks(
-                                data = data,
-                                isCasting = false,
-                                subtitleCallback = { sub ->
-                                    synchronized(subtitles) {
-                                        if (sub.url.isNotBlank() && sub.url.startsWith("http")) {
-                                            subtitles.add(
-                                                SubtitleItem(
-                                                    lang = sub.lang.ifBlank { "Subtitle" },
-                                                    url = sub.url.trim(),
-                                                    headers = sanitizeHeaders(sub.headers.orEmpty())
-                                                )
-                                            )
-                                        }
+                val job = detachedScope.launch {
+                    try {
+                        api.loadLinks(
+                            data = data,
+                            isCasting = false,
+                            subtitleCallback = { sub ->
+                                recordSub(sub.lang, sub.url, sub.headers.orEmpty())
+                            },
+                            callback = { link ->
+                                val cleanUrl = link.url.trim()
+                                if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                                    val mapped = link.toStreamSource()
+                                    val isNew = synchronized(streams) {
+                                        if (streams.none { it.url == mapped.url }) {
+                                            streams.add(mapped)
+                                            true
+                                        } else false
                                     }
-                                },
-                                callback = { link ->
-                                    val cleanUrl = link.url.trim()
-                                    if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
-                                        val mapped = link.toStreamSource()
-                                        val isNew = synchronized(streams) {
-                                            if (streams.none { it.url == mapped.url }) {
-                                                streams.add(mapped)
-                                                true
-                                            } else false
-                                        }
-                                        if (isNew) {
-                                            onStreamFound?.invoke(mapped)
-                                        }
-                                        if (!firstFoundSignal.isCompleted) {
-                                            firstFoundSignal.complete(Unit)
-                                        }
-                                        if (normalizedPref != null && !preferredFoundSignal.isCompleted) {
-                                            val score = com.scold.app.data.store.SelectedSourceTempStore.matchScore(
-                                                stream = mapped,
-                                                targetKey = preferredSourceKey.orEmpty()
-                                            )
-                                            if (score >= 640) {
-                                                preferredFoundSignal.complete(Unit)
-                                            }
+                                    if (isNew) {
+                                        onStreamFound?.invoke(mapped)
+                                    }
+                                    if (!firstFoundSignal.isCompleted) {
+                                        firstFoundSignal.complete(Unit)
+                                    }
+                                    if (normalizedPref != null && !preferredFoundSignal.isCompleted) {
+                                        val score = com.scold.app.data.store.SelectedSourceTempStore.matchScore(
+                                            stream = mapped,
+                                            targetKey = preferredSourceKey.orEmpty()
+                                        )
+                                        if (score >= 640) {
+                                            preferredFoundSignal.complete(Unit)
                                         }
                                     }
                                 }
-                            )
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {
-                            // Individual provider link error should not crash entire fetch
-                        }
-                    }
-                    job.invokeOnCompletion {
+                            }
+                        )
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // Individual provider link error should not crash entire fetch
+                    } finally {
                         if (!firstFoundSignal.isCompleted) firstFoundSignal.complete(Unit)
                         if (!preferredFoundSignal.isCompleted) preferredFoundSignal.complete(Unit)
+                        if (!doneSignal.isCompleted) doneSignal.complete(Unit)
                     }
+                }
 
-                    // Wait up to 14s for at least one stream (returns immediately if job completes)
-                    withTimeoutOrNull(14_000L) {
-                        firstFoundSignal.await()
-                    }
-                    val hasAny = synchronized(streams) { streams.isNotEmpty() }
-                    if (hasAny && !job.isCompleted) {
-                        if (normalizedPref != null) {
-                            // Give the previously selected source ample time to arrive before falling back
-                            withTimeoutOrNull(6_500L) {
-                                preferredFoundSignal.await()
-                            }
-                        } else {
-                            // Gather other fast servers for 1.6s so best quality wins instantly
-                            withTimeoutOrNull(1_600L) {
-                                job.join()
-                            }
+                // Wait up to 8s for at least one stream (returns immediately on first match)
+                withTimeoutOrNull(8_000L) {
+                    firstFoundSignal.await()
+                }
+                val hasAny = synchronized(streams) { streams.isNotEmpty() }
+                if (hasAny && !doneSignal.isCompleted) {
+                    if (normalizedPref != null) {
+                        // Short wait for previously locked source before launching best available
+                        withTimeoutOrNull(2_500L) {
+                            preferredFoundSignal.await()
+                        }
+                    } else {
+                        // Brief gather window so better quality servers can arrive instantly
+                        withTimeoutOrNull(700L) {
+                            doneSignal.await()
                         }
                     }
-                    if (!job.isCompleted) {
-                        job.cancel()
-                    }
+                }
+                if (!job.isCompleted) {
+                    job.cancel()
                 }
             }
 
@@ -536,6 +559,14 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         fallbackProvider: String,
         isHorizontal: Boolean = false
     ): MediaItem {
+        val rawQ = this.quality?.name?.replace("Quality", "")?.trim()
+        val normalizedQ = when (rawQ?.lowercase(Locale.US)) {
+            "fourk", "4k", "uhd", "2160", "2160p" -> "4K"
+            "hd", "1080p", "fhd" -> "1080p"
+            "blueRay", "bluray" -> "BluRay"
+            null, "" -> null
+            else -> rawQ
+        }
         return MediaItem(
             title = this.name.trim(),
             url = this.url,
@@ -544,7 +575,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             posterHeaders = sanitizeHeaders(this.posterHeaders.orEmpty()),
             type = this.type?.name ?: "Movie",
             rating = formatScore(this.score),
-            quality = this.quality?.name?.replace("Quality", "")?.takeIf { it.isNotBlank() },
+            quality = normalizedQ,
             isHorizontal = isHorizontal
         )
     }
@@ -655,6 +686,25 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         )
     }
 
+    @Volatile
+    private var cachedProbeClient: OkHttpClient? = null
+
+    @Volatile
+    private var lastProbeBase: OkHttpClient? = null
+
+    private fun getProbeClient(baseClient: OkHttpClient): OkHttpClient {
+        val cached = cachedProbeClient
+        if (cached != null && lastProbeBase === baseClient) return cached
+        val built = baseClient.newBuilder()
+            .connectTimeout(2000L, TimeUnit.MILLISECONDS)
+            .readTimeout(2000L, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .build()
+        lastProbeBase = baseClient
+        cachedProbeClient = built
+        return built
+    }
+
     suspend fun probeStreamSize(
         stream: StreamSource,
         baseClient: OkHttpClient
@@ -662,11 +712,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         if (!stream.sizeLabel.isNullOrBlank() || stream.isM3u8 || stream.isDash) return@withContext null
         if (!stream.url.startsWith("http", ignoreCase = true)) return@withContext null
         runCatching {
-            val client = baseClient.newBuilder()
-                .connectTimeout(2500L, TimeUnit.MILLISECONDS)
-                .readTimeout(2500L, TimeUnit.MILLISECONDS)
-                .followRedirects(true)
-                .build()
+            val client = getProbeClient(baseClient)
             val reqBuilder = Request.Builder()
                 .url(stream.url)
                 .head()

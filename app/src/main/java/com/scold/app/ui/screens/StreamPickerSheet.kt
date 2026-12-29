@@ -585,7 +585,7 @@ internal fun StreamPickerBottomSheet(
 
             // 3. Body Content
             when {
-                isLoading -> {
+                isLoading && streams.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -660,6 +660,32 @@ internal fun StreamPickerBottomSheet(
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 460.dp)
                     ) {
+                        if (isLoading) {
+                            item(key = "live_scanning_banner") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(accent.copy(alpha = 0.10f))
+                                        .border(0.6.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = accentBright,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "${streams.size} found • scanning more sources…",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textPrimary
+                                    )
+                                }
+                            }
+                        }
                         when {
                             hasBothDirectAndAdaptive -> {
                                 val directList = filteredAndSorted.filter { isDirectStream(it) }
