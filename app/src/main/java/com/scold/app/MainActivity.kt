@@ -135,6 +135,11 @@ class MainActivity : ComponentActivity() {
                         s.themeMode != value.themeMode ||
                         s.uiSurfaceStyle != value.uiSurfaceStyle ||
                         s.gradientsEnabled != value.gradientsEnabled ||
+                        s.glowEnabled != value.glowEnabled ||
+                        s.gradientPreset != value.gradientPreset ||
+                        s.glassColorTone != value.glassColorTone ||
+                        s.detailsAmbientEnabled != value.detailsAmbientEnabled ||
+                        s.detailsPosterBlurEnabled != value.detailsPosterBlurEnabled ||
                         s.glassRefractionStrength != value.glassRefractionStrength ||
                         s.dynamicColors != value.dynamicColors ||
                         s.backgroundStyle != value.backgroundStyle ||
@@ -167,6 +172,11 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeConfig.themeMode,
                 uiSurfaceStyle = themeConfig.uiSurfaceStyle,
                 gradientsEnabled = themeConfig.gradientsEnabled,
+                glowEnabled = themeConfig.glowEnabled,
+                gradientPreset = themeConfig.gradientPreset,
+                glassColorTone = themeConfig.glassColorTone,
+                detailsAmbientEnabled = themeConfig.detailsAmbientEnabled,
+                detailsPosterBlurEnabled = themeConfig.detailsPosterBlurEnabled,
                 dynamicColors = themeConfig.dynamicColors,
                 backgroundStyle = themeConfig.backgroundStyle,
                 fontScaleMultiplier = themeConfig.fontScale,

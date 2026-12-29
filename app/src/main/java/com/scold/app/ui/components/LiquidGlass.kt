@@ -141,7 +141,7 @@ fun Modifier.liquidClickable(
         }
         .drawWithContent {
             drawContent()
-            if (pressGlow > 0.01f && ScoldColors.surfaceStyle != "Solid") {
+            if (pressGlow > 0.01f && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
                 val r = minOf(size.width, size.height) * 0.45f
                 drawRoundRect(
                     brush = Brush.radialGradient(
@@ -200,7 +200,7 @@ fun Modifier.liquidCombinedClickable(
         }
         .drawWithContent {
             drawContent()
-            if (pressGlow > 0.01f && ScoldColors.surfaceStyle != "Solid") {
+            if (pressGlow > 0.01f && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
                 val r = minOf(size.width, size.height) * 0.45f
                 drawRoundRect(
                     brush = Brush.radialGradient(
@@ -445,6 +445,7 @@ fun rememberGlassSpec(
     val isLight = ScoldColors.isLightMode
     val style = ScoldColors.surfaceStyle
     val gradOn = ScoldColors.gradientsEnabled
+    val glowOn = ScoldColors.glowEnabled
     val baseSurface = if (elevated) ScoldColors.SurfaceElevated else ScoldColors.Surface
     val baseGlass = if (elevated) ScoldColors.GlassFillElevated else ScoldColors.GlassFill
     val borderColor = ScoldColors.Border
@@ -454,7 +455,7 @@ fun rememberGlassSpec(
     val warmTint = ScoldColors.GlassWarmTint
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
 
-    return remember(isLight, style, gradOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd, refraction) {
+    return remember(isLight, style, gradOn, glowOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd, pearl, amber, warmTint, refraction) {
         val fill = when (style) {
             "Solid" -> when {
                 accentTinted -> {
@@ -597,8 +598,8 @@ fun LiquidGlassPanel(
         accentTinted = accentTinted,
         accentColor = accentColor
     )
-    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled
-    val shadowMod = if (elevated && ScoldColors.surfaceStyle != "Solid") {
+    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.glowEnabled
+    val shadowMod = if (elevated && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
         modifier.shadow(
             elevation = spec.shadowElevation,
             shape = shape,
@@ -741,7 +742,7 @@ fun LiquidAtmosphereBackdrop(
     val isLight = ScoldColors.isLightMode
     val style = ScoldColors.surfaceStyle
     val bg = ScoldColors.Background
-    val showOrbs = ScoldColors.gradientsEnabled && style != "Solid" && (subtleOrbs || isLight)
+    val showOrbs = ScoldColors.glowEnabled && style != "Solid" && (subtleOrbs || isLight)
 
     if (!showOrbs) {
         Box(
@@ -768,10 +769,10 @@ fun LiquidAtmosphereBackdrop(
 
     val orbScale = if (style == "Frosted Glass") 0.52f else 1.0f
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-    // Subtle warm smoky brown, amber, and soft accent ambient orbs for natural glass color blending
-    val warmOrb = ScoldColors.GlassAmberRim.copy(alpha = ((if (isLight) 0.16f else 0.14f) * orbScale * refraction).coerceAtMost(0.26f))
-    val espressoOrb = ScoldColors.GlassWarmTint.copy(alpha = ((if (isLight) 0.14f else 0.36f) * orbScale * refraction).coerceAtMost(0.48f))
-    val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.12f) * orbScale * refraction).coerceAtMost(0.22f))
+    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glass Tone
+    val warmOrb = ScoldColors.ThemeOrbA.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.32f))
+    val espressoOrb = ScoldColors.ThemeOrbB.copy(alpha = ((if (isLight) 0.12f else 0.34f) * orbScale * refraction).coerceAtMost(0.46f))
+    val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.14f) * orbScale * refraction).coerceAtMost(0.24f))
 
     Canvas(
         modifier = modifier
@@ -863,7 +864,7 @@ fun Modifier.adaptiveGlassSheen(
     cornerRadius: Dp = 22.dp,
     topAlpha: Float = 0.16f,
     isLight: Boolean = ScoldColors.isLightMode
-): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled) {
+): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.glowEnabled) {
     this.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = topAlpha, isLight = isLight)
 } else {
     this

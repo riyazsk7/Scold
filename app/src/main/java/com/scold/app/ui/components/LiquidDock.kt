@@ -88,6 +88,7 @@ fun LiquidGlassDock(
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
     val gradOn = ScoldColors.gradientsEnabled
+    val glowOn = ScoldColors.glowEnabled
     val reducedMotion = rememberReducedMotion()
     val haptics = LocalHapticFeedback.current
 
@@ -212,7 +213,7 @@ fun LiquidGlassDock(
         else -> 26.dp
     }
 
-    val showSheen = surfaceStyle == "Liquid Glass" && gradOn && !isMinimal
+    val showSheen = surfaceStyle == "Liquid Glass" && glowOn && !isMinimal
 
     val hMargin = if (isPreview || isFullWidth) 0.dp else settings.dockHorizontalMargin.coerceIn(10, 44).dp
     val bOffset = if (isPreview || isFullWidth) 0.dp else settings.dockBottomOffset.coerceIn(6, 28).dp
@@ -416,7 +417,7 @@ fun LiquidGlassDock(
                                     }
                                     .drawWithContent {
                                         // Soft internal illumination halo beneath active optical glass lens
-                                        if (surfaceStyle != "Solid" && !isLight) {
+                                        if (glowOn && surfaceStyle != "Solid" && !isLight) {
                                             drawCircle(
                                                 brush = Brush.radialGradient(
                                                     colors = listOf(

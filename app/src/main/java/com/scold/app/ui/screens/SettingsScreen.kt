@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1086,23 +1088,232 @@ private fun AppearanceSectionContent(
             ChipSelector("Theme Mode", listOf("Dark", "Light", "System"), s.themeMode) { m ->
                 onUpdate { it.copy(themeMode = m) }
             }
-            Spacer(Modifier.height(10.dp))
-            ChipSelector("Background Style", ScoldColors.backgroundOptions, s.backgroundStyle) { b ->
-                onUpdate { it.copy(backgroundStyle = b) }
+            Spacer(Modifier.height(14.dp))
+            Text("Movie & Background Themes", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${ScoldColors.movieThemes.size} themes · cinema palettes & matching ambient glow",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextMuted
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ScoldColors.movieThemes, key = { it.name }) { theme ->
+                    val selected = s.backgroundStyle == theme.name
+                    Column(
+                        modifier = Modifier
+                            .width(126.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(theme.background, theme.surfaceElevated, theme.orbB.copy(alpha = 0.55f))
+                                ),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .border(
+                                width = if (selected) 1.8.dp else 0.9.dp,
+                                color = if (selected) ScoldColors.Crimson else Color.White.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable { onUpdate { it.copy(backgroundStyle = theme.name) } }
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.orbA)
+                                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.orbB)
+                                        .border(0.6.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                )
+                            }
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(ScoldColors.Crimson),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(10.dp))
+                                }
+                            }
+                        }
+                        Text(
+                            text = theme.name,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFAF6F1),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = theme.tagline,
+                            fontSize = 9.sp,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
+            Text("Liquid Glass Color Tone", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${ScoldColors.glassToneOptions.size} optical tones · tints dock, panels, dialogs & player glass",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextMuted
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ScoldColors.glassToneOptions, key = { it.name }) { tone ->
+                    val selected = s.glassColorTone == tone.name
+                    Column(
+                        modifier = Modifier
+                            .width(108.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(tone.fillElevatedDark, tone.tint.copy(alpha = 0.85f))
+                                ),
+                                RoundedCornerShape(15.dp)
+                            )
+                            .border(
+                                width = if (selected) 1.7.dp else 0.9.dp,
+                                color = if (selected) tone.rim else tone.borderLight,
+                                shape = RoundedCornerShape(15.dp)
+                            )
+                            .clickable { onUpdate { it.copy(glassColorTone = tone.name) } }
+                            .padding(horizontal = 9.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(tone.pearl, tone.rim, tone.tint)))
+                                    .border(0.8.dp, tone.pearl.copy(alpha = 0.7f), CircleShape)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = tone.pearl, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        Text(
+                            text = tone.name,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tone.pearl,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             ToggleRow(
-                "Gradients & Glow",
-                "Enable ambient orbs, glossy sheens, and gradient accents across all screens",
+                "Gradients",
+                "Enable multi-stop gradient accents, buttons, progress bars & fills",
                 s.gradientsEnabled
             ) { v -> onUpdate { it.copy(gradientsEnabled = v) } }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow(
+                "Glow & Optical Sheen",
+                "Enable ambient orbs, specular highlights, refractive rims & press glints",
+                s.glowEnabled
+            ) { v -> onUpdate { it.copy(glowEnabled = v) } }
+            Spacer(Modifier.height(12.dp))
+            Text("Gradient Color Preset", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${ScoldColors.gradientPresets.size} presets · tap any swatch to recolor gradients live",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextMuted
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ScoldColors.gradientPresets, key = { it.name }) { preset ->
+                    val selected = s.gradientPreset == preset.name
+                    val swatchColors = if (preset.name == "Auto") {
+                        listOf(ScoldColors.Crimson, ScoldColors.GradientMid, ScoldColors.AccentEnd)
+                    } else {
+                        listOf(preset.start, preset.mid, preset.end)
+                    }
+                    val isBrightPreset = preset.name == "Arctic Ice" || preset.name == "Champagne"
+                    val presetInk = if (isBrightPreset) Color(0xFF17120E) else Color.White
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(swatchColors),
+                                CircleShape
+                            )
+                            .border(
+                                width = if (selected) 2.dp else 0.9.dp,
+                                color = if (selected) (if (isBrightPreset) Color(0xFF17120E) else Color.White) else Color.White.copy(alpha = 0.28f),
+                                shape = CircleShape
+                            )
+                            .clickable { onUpdate { it.copy(gradientPreset = preset.name) } }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = presetInk, modifier = Modifier.size(13.dp))
+                        }
+                        Text(
+                            text = preset.name,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = presetInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            ToggleRow(
+                "Details Ambient Effect",
+                "Soft breathing ambient glow behind movie & series detail pages",
+                s.detailsAmbientEnabled
+            ) { v -> onUpdate { it.copy(detailsAmbientEnabled = v) } }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow(
+                "Poster Bottom Gaussian Blur",
+                "Feathered Gaussian blur along the bottom edge of the detail hero poster",
+                s.detailsPosterBlurEnabled
+            ) { v -> onUpdate { it.copy(detailsPosterBlurEnabled = v) } }
             Spacer(Modifier.height(10.dp))
             SliderSettingRow(
                 title = "Glass Refraction",
                 valueLabel = "${(s.glassRefractionStrength * 100f).roundToInt()}%",
                 value = s.glassRefractionStrength,
                 valueRange = 0.3f..1.5f,
-                subtitle = "Controls specular meniscus rim, crown sheen & chromatic dispersion"
+                subtitle = "Controls specular meniscus rim, crown sheen & optical dispersion"
             ) { v -> onUpdate { it.copy(glassRefractionStrength = v) } }
             Spacer(Modifier.height(10.dp))
             ToggleRow(
@@ -1127,7 +1338,7 @@ private fun AppearanceSectionContent(
                                 color = if (selected) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.25f),
                                 shape = CircleShape
                             )
-                            .clickable { onUpdate { it.copy(accentTheme = name, dynamicColors = false) } },
+                            .clickable { onUpdate { it.copy(accentTheme = name, dynamicColors = false, gradientPreset = "Auto") } },
                         contentAlignment = Alignment.Center
                     ) {
                         if (selected) {

@@ -8,17 +8,22 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -76,10 +82,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -97,12 +108,15 @@ import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidGlassPill
+import com.scold.app.ui.components.LiquidMotion
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldLogoImage
 import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.liquidBlur
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidCombinedClickable
+import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 
@@ -299,36 +313,90 @@ fun DetailsOverlay(
 
                 val heroBackdrop = details.backgroundUrl ?: details.posterUrl
 
+                val showDetailsAmbient = ScoldColors.detailsAmbientEnabled && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid"
+                val showPosterBottomBlur = ScoldColors.detailsPosterBlurEnabled
+                val reducedMotion = rememberReducedMotion()
+                val ambientPulse = if (showDetailsAmbient && !reducedMotion) {
+                    val ambientTransition = rememberInfiniteTransition(label = "details_ambient")
+                    val p by ambientTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 7200, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "ambient_pulse"
+                    )
+                    p
+                } else 0.5f
+
                 // iOS 26/27 Real-Time Blurred Ambient Backdrop extending smoothly across full screen
                 Box(modifier = Modifier.fillMaxSize()) {
-                    ScoldImage(
-                        url = heroBackdrop,
-                        headers = details.posterHeaders,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(580.dp)
-                            .alpha(0.45f)
-                            .let {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(36.dp) else it
-                            }
-                    )
+                    if (showDetailsAmbient) {
+                        ScoldImage(
+                            url = heroBackdrop,
+                            headers = details.posterHeaders,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(620.dp)
+                                .alpha(0.46f + 0.08f * ambientPulse)
+                                .let {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(42.dp) else it
+                                }
+                        )
+                        // Soft breathing cinematic ambient light aura
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(640.dp)
+                                .liquidBlur(48.dp)
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        ScoldColors.ThemeOrbA.copy(alpha = 0.24f + 0.08f * ambientPulse),
+                                        ScoldColors.ThemeOrbB.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f),
+                                    radius = w * 0.78f
+                                ),
+                                radius = w * 0.78f,
+                                center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f)
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        ScoldColors.Crimson.copy(alpha = 0.18f + 0.07f * (1f - ambientPulse)),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.52f),
+                                    radius = w * 0.68f
+                                ),
+                                radius = w * 0.68f,
+                                center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.52f)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 if (ScoldColors.gradientsEnabled) {
                                     Brush.verticalGradient(
-                                        0f to ScoldColors.Background.copy(alpha = 0.25f),
-                                        0.38f to ScoldColors.Background.copy(alpha = 0.72f),
+                                        0f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.22f else 0.78f),
+                                        0.38f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.68f else 0.92f),
                                         0.72f to ScoldColors.Background.copy(alpha = 0.94f),
                                         1f to ScoldColors.Background
                                     )
                                 } else {
                                     Brush.verticalGradient(
                                         listOf(
-                                            ScoldColors.Background.copy(alpha = 0.80f),
-                                            ScoldColors.Background.copy(alpha = 0.80f)
+                                            ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.76f else 0.92f),
+                                            ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.76f else 0.92f)
                                         )
                                     )
                                 }
@@ -341,7 +409,7 @@ fun DetailsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
-                    // 1. Edge-to-Edge Immersive Hero + Floating Glass Poster + Transparent Title PNG
+                    // 1. Edge-to-Edge Immersive Hero + Progressive Bottom Gaussian Blur + Floating Glass Poster
                     item(key = "details_hero") {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             ScoldImage(
@@ -353,6 +421,35 @@ fun DetailsOverlay(
                                     .fillMaxWidth()
                                     .height(356.dp)
                             )
+                            // Progressive Gaussian Blur melting the bottom edge of the hero poster smoothly
+                            if (showPosterBottomBlur) {
+                                ScoldImage(
+                                    url = heroBackdrop,
+                                    headers = details.posterHeaders,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(356.dp)
+                                        .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Offscreen
+                                        }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    0.00f to Color.Transparent,
+                                                    0.38f to Color.Transparent,
+                                                    0.66f to Color.White.copy(alpha = 0.62f),
+                                                    0.88f to Color.White,
+                                                    1.00f to Color.White
+                                                ),
+                                                blendMode = BlendMode.DstIn
+                                            )
+                                        }
+                                        .liquidBlur(26.dp)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -361,8 +458,9 @@ fun DetailsOverlay(
                                         if (ScoldColors.gradientsEnabled) {
                                             Brush.verticalGradient(
                                                 0f to ScoldColors.Background.copy(alpha = 0.56f),
-                                                0.30f to ScoldColors.Background.copy(alpha = 0.14f),
-                                                0.72f to ScoldColors.Background.copy(alpha = 0.80f),
+                                                0.30f to ScoldColors.Background.copy(alpha = 0.12f),
+                                                0.64f to ScoldColors.Background.copy(alpha = if (showPosterBottomBlur) 0.42f else 0.68f),
+                                                0.86f to ScoldColors.Background.copy(alpha = 0.84f),
                                                 1f to ScoldColors.Background
                                             )
                                         } else {
@@ -755,9 +853,39 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 4. Ultra-Modern Glass Segmented Tab Bar (Overview | Episodes | Related)
+                    // 4. iOS-Style Sliding Liquid Glass Segmented Tab Bar (Overview | Episodes | Related)
                     if (tabs.size > 1) {
                         item(key = "segmented_tabs") {
+                            val reducedMotion = rememberReducedMotion()
+                            val safeIndex = activeTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                            val animatedTabPos by animateFloatAsState(
+                                targetValue = safeIndex.toFloat(),
+                                animationSpec = if (reducedMotion) spring(stiffness = 1400f) else LiquidMotion.SpringDockStretch,
+                                label = "details_tab_slide_pos"
+                            )
+                            val travel = kotlin.math.abs(animatedTabPos - safeIndex.toFloat()).coerceIn(0f, 1.0f)
+                            val stretchX by animateFloatAsState(
+                                targetValue = if (!reducedMotion) 1f + travel * 0.18f else 1f,
+                                animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f),
+                                label = "details_tab_sx"
+                            )
+                            val stretchY by animateFloatAsState(
+                                targetValue = if (!reducedMotion) 1f - travel * 0.08f else 1f,
+                                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                label = "details_tab_sy"
+                            )
+                            val isLight = ScoldColors.isLightMode
+                            val pillFill = if (ScoldColors.gradientsEnabled) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isLight) 0.98f else 0.95f),
+                                        ScoldColors.GlassPearlHighlight.copy(alpha = if (isLight) 0.90f else 0.84f)
+                                    )
+                                )
+                            } else {
+                                Brush.verticalGradient(listOf(Color.White, Color.White))
+                            }
+
                             LiquidGlassPanel(
                                 shape = CircleShape,
                                 cornerRadiusForSheen = 28.dp,
@@ -766,39 +894,80 @@ fun DetailsOverlay(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                Row(
+                                BoxWithConstraints(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        .padding(4.dp)
                                 ) {
-                                    tabs.forEachIndexed { idx, label ->
-                                        val selected = idx == activeTabIndex
-                                        val pillColor by animateColorAsState(
-                                            targetValue = if (selected) Color.White else Color.Transparent,
-                                            label = "tab_pill_bg"
-                                        )
-                                        val textColor by animateColorAsState(
-                                            targetValue = if (selected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
-                                            label = "tab_pill_text"
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = pillColor,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(CircleShape)
-                                                .clickable { activeTabIndex = idx }
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                color = textColor,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(vertical = 9.dp)
+                                    val slotWidth = maxWidth / tabs.size
+                                    val pillOffset = slotWidth * animatedTabPos
+
+                                    // Smoothly sliding iOS active pill indicator
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = pillOffset)
+                                            .width(slotWidth)
+                                            .height(36.dp)
+                                            .graphicsLayer {
+                                                scaleX = stretchX
+                                                scaleY = stretchY
+                                            }
+                                            .shadow(
+                                                elevation = if (ScoldColors.glowEnabled) 8.dp else 2.dp,
+                                                shape = CircleShape,
+                                                clip = false,
+                                                ambientColor = Color.White.copy(alpha = 0.25f),
+                                                spotColor = Color.Black.copy(alpha = 0.45f)
                                             )
+                                            .clip(CircleShape)
+                                            .background(pillFill, CircleShape)
+                                            .border(
+                                                0.8.dp,
+                                                Color.White.copy(alpha = 0.85f),
+                                                CircleShape
+                                            )
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        tabs.forEachIndexed { idx, label ->
+                                            val selected = idx == safeIndex
+                                            val textColor by animateColorAsState(
+                                                targetValue = if (selected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
+                                                animationSpec = tween(180),
+                                                label = "tab_pill_text"
+                                            )
+                                            val labelScale by animateFloatAsState(
+                                                targetValue = if (selected && !reducedMotion) 1.04f else 1f,
+                                                animationSpec = LiquidMotion.SpringSnappy,
+                                                label = "tab_label_scale"
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(36.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null
+                                                    ) { activeTabIndex = idx },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                    color = textColor,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        scaleX = labelScale
+                                                        scaleY = labelScale
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }

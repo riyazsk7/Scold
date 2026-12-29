@@ -335,6 +335,11 @@ data class ScoldSettings(
     val themeMode: String = "Dark", // Dark, Light, System
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Frosted Glass, Solid
     val gradientsEnabled: Boolean = true,
+    val glowEnabled: Boolean = true,
+    val gradientPreset: String = "Auto", // Auto, Sunset Gold, Cyber Neon, Oceanic, Aurora, etc.
+    val glassColorTone: String = "Smoked Amber", // Smoked Amber, Crystal Clear, Obsidian Smoke, etc.
+    val detailsAmbientEnabled: Boolean = true,
+    val detailsPosterBlurEnabled: Boolean = true,
     val glassRefractionStrength: Float = 1.0f, // 0.3..1.5 specular & chromatic rim intensity
     // Dock & Fluid Navigation Customization
     val dockStyle: String = "Floating Pill", // Floating Pill, Unified Bar, Full Width, Minimal
@@ -352,7 +357,7 @@ data class ScoldSettings(
     val dockBorderWidth: Float = 1.0f, // 0.5..2.2 dp
     val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val dynamicColors: Boolean = false,
-    val backgroundStyle: String = "Obsidian", // Obsidian, AMOLED, Midnight, Graphite
+    val backgroundStyle: String = "Obsidian", // Classic + popular movie themes
     val tmdbApiKey: String = "",
     val fontScale: Float = 1.0f, // 0.9, 1.0, 1.1, 1.2
     val uiDensity: String = "Comfortable", // Compact, Comfortable, Spacious

@@ -56,21 +56,49 @@ object ScoldColors {
     var gradientsEnabled by mutableStateOf(true)
         private set
 
+    var glowEnabled by mutableStateOf(true)
+        private set
+
+    var gradientPreset by mutableStateOf("Auto")
+        private set
+
+    var glassColorTone by mutableStateOf("Smoked Amber")
+        private set
+
+    var detailsAmbientEnabled by mutableStateOf(true)
+        private set
+
+    var detailsPosterBlurEnabled by mutableStateOf(true)
+        private set
+
     var glassRefractionStrength by mutableStateOf(1.0f)
         private set
 
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
 
-    val GlassSurface = Color(0xBD181310)
+    var GlassSurface by mutableStateOf(Color(0xBD181310))
+        private set
     val GlassSurfaceLight = Color(0x2EFFF8EE)
-    val GlassBorder = Color(0x2BFFF9F0)
-    val GlassBorderStrong = Color(0x4DFFF9F0)
+    var GlassBorder by mutableStateOf(Color(0x2BFFF9F0))
+        private set
+    var GlassBorderStrong by mutableStateOf(Color(0x4DFFF9F0))
+        private set
 
-    // Warm optical glass reflection accents (smoky brown / champagne / amber)
-    val GlassWarmTint = Color(0xFF3A2A1E)
-    val GlassAmberRim = Color(0xFFD9A773)
-    val GlassPearlHighlight = Color(0xFFFFF8EE)
-    val GlassShadowColor = Color(0xFF140D08)
+    // Optical glass tone accents (updated live by glassColorTone)
+    var GlassWarmTint by mutableStateOf(Color(0xFF3A2A1E))
+        private set
+    var GlassAmberRim by mutableStateOf(Color(0xFFD9A773))
+        private set
+    var GlassPearlHighlight by mutableStateOf(Color(0xFFFFF8EE))
+        private set
+    var GlassShadowColor by mutableStateOf(Color(0xFF140D08))
+        private set
+
+    // Ambient backdrop orb colors (driven by selected movie/background theme)
+    var ThemeOrbA by mutableStateOf(Color(0xFFD9A773))
+        private set
+    var ThemeOrbB by mutableStateOf(Color(0xFF3A2A1E))
+        private set
 
     var Crimson by mutableStateOf(Color(0xFF4DA3FF))
         private set
@@ -80,6 +108,8 @@ object ScoldColors {
         private set
     var AccentEnd by mutableStateOf(Color(0xFF7C6EFF))
         private set
+    var GradientMid by mutableStateOf(Color(0xFF6488FF))
+        private set
 
     private var lastAccent: String = ""
     private var lastUseLight: Boolean? = null
@@ -87,6 +117,11 @@ object ScoldColors {
     private var lastDynamicPrimary: Color? = null
     private var lastSurfaceStyle: String = ""
     private var lastGradientsEnabled: Boolean? = null
+    private var lastGlowEnabled: Boolean? = null
+    private var lastGradientPreset: String = ""
+    private var lastGlassColorTone: String = ""
+    private var lastDetailsAmbient: Boolean? = null
+    private var lastDetailsPosterBlur: Boolean? = null
     private var lastRefraction: Float? = null
 
     var AccentBrush: Brush by mutableStateOf(Brush.linearGradient(listOf(Crimson, AccentEnd)))
@@ -127,7 +162,265 @@ object ScoldColors {
         "Rose" to Color(0xFFF472B6)
     )
 
-    val backgroundOptions = listOf("Obsidian", "AMOLED", "Midnight", "Graphite")
+    data class GradientPreset(
+        val name: String,
+        val start: Color,
+        val mid: Color,
+        val end: Color
+    )
+
+    val gradientPresets = listOf(
+        GradientPreset("Auto", Color(0xFF4DA3FF), Color(0xFF6488FF), Color(0xFF7C6EFF)),
+        GradientPreset("Sunset Gold", Color(0xFFFF6B6B), Color(0xFFFFA94D), Color(0xFFFFD43B)),
+        GradientPreset("Cyber Neon", Color(0xFF00F5D4), Color(0xFF00BBF9), Color(0xFFF15BB5)),
+        GradientPreset("Oceanic", Color(0xFF00B4D8), Color(0xFF0077B6), Color(0xFF48CAE4)),
+        GradientPreset("Aurora", Color(0xFF2DD4BF), Color(0xFF38BDF8), Color(0xFFA855F7)),
+        GradientPreset("Ember", Color(0xFFFF4500), Color(0xFFFF7B29), Color(0xFFFFC145)),
+        GradientPreset("Cosmic Violet", Color(0xFF7C3AED), Color(0xFFC026D3), Color(0xFFEC4899)),
+        GradientPreset("Sakura", Color(0xFFFF8FAB), Color(0xFFFB6F92), Color(0xFFC77DFF)),
+        GradientPreset("Emerald Tide", Color(0xFF059669), Color(0xFF10B981), Color(0xFF34D399)),
+        GradientPreset("Crimson Pulse", Color(0xFFE11D48), Color(0xFFFF4D67), Color(0xFFFF85A1)),
+        GradientPreset("Solar Flare", Color(0xFFF59E0B), Color(0xFFEF4444), Color(0xFFDB2777)),
+        GradientPreset("Arctic Ice", Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF38BDF8)),
+        GradientPreset("Champagne", Color(0xFFFFF3E0), Color(0xFFE8C39E), Color(0xFFB88B58)),
+        GradientPreset("Midnight Rose", Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFF43F5E))
+    )
+
+    data class GlassTonePalette(
+        val name: String,
+        val tint: Color,
+        val rim: Color,
+        val pearl: Color,
+        val shadow: Color,
+        val fillDark: Color,
+        val fillElevatedDark: Color,
+        val borderLight: Color
+    )
+
+    val glassToneOptions = listOf(
+        GlassTonePalette(
+            name = "Smoked Amber",
+            tint = Color(0xFF3A2A1E),
+            rim = Color(0xFFD9A773),
+            pearl = Color(0xFFFFF8EE),
+            shadow = Color(0xFF140D08),
+            fillDark = Color(0xA61D1714),
+            fillElevatedDark = Color(0xC228201B),
+            borderLight = Color(0x2EFFF9F0)
+        ),
+        GlassTonePalette(
+            name = "Crystal Clear",
+            tint = Color(0xFF262A30),
+            rim = Color(0xFFE5EEF7),
+            pearl = Color(0xFFFFFFFF),
+            shadow = Color(0xFF05070A),
+            fillDark = Color(0x8816191E),
+            fillElevatedDark = Color(0xA820252C),
+            borderLight = Color(0x38FFFFFF)
+        ),
+        GlassTonePalette(
+            name = "Obsidian Smoke",
+            tint = Color(0xFF1D1D20),
+            rim = Color(0xFF9EA0A8),
+            pearl = Color(0xFFF2F2F5),
+            shadow = Color(0xFF000000),
+            fillDark = Color(0xB8111113),
+            fillElevatedDark = Color(0xD41B1B1F),
+            borderLight = Color(0x26FFFFFF)
+        ),
+        GlassTonePalette(
+            name = "Arctic Blue",
+            tint = Color(0xFF152942),
+            rim = Color(0xFF7CC4FF),
+            pearl = Color(0xFFF0F8FF),
+            shadow = Color(0xFF06111F),
+            fillDark = Color(0xA6101E30),
+            fillElevatedDark = Color(0xC2182C45),
+            borderLight = Color(0x30CBE6FF)
+        ),
+        GlassTonePalette(
+            name = "Rose Quartz",
+            tint = Color(0xFF3B212A),
+            rim = Color(0xFFF2A7B8),
+            pearl = Color(0xFFFFF1F4),
+            shadow = Color(0xFF190A10),
+            fillDark = Color(0xA624151B),
+            fillElevatedDark = Color(0xC2331E26),
+            borderLight = Color(0x30FFD8E2)
+        ),
+        GlassTonePalette(
+            name = "Emerald Mist",
+            tint = Color(0xFF143129),
+            rim = Color(0xFF66D9B8),
+            pearl = Color(0xFFEEFFF9),
+            shadow = Color(0xFF05140F),
+            fillDark = Color(0xA60F221C),
+            fillElevatedDark = Color(0xC2163028),
+            borderLight = Color(0x30C8FFE9)
+        ),
+        GlassTonePalette(
+            name = "Royal Amethyst",
+            tint = Color(0xFF2B1D42),
+            rim = Color(0xFFC4A1FF),
+            pearl = Color(0xFFF7F0FF),
+            shadow = Color(0xFF110A1E),
+            fillDark = Color(0xA61C142B),
+            fillElevatedDark = Color(0xC2281D3D),
+            borderLight = Color(0x30E4D2FF)
+        ),
+        GlassTonePalette(
+            name = "Bronze Dusk",
+            tint = Color(0xFF42291A),
+            rim = Color(0xFFE09F67),
+            pearl = Color(0xFFFFF3E6),
+            shadow = Color(0xFF180C05),
+            fillDark = Color(0xA6241811),
+            fillElevatedDark = Color(0xC2352218),
+            borderLight = Color(0x30FFDDC2)
+        ),
+        GlassTonePalette(
+            name = "Midnight Teal",
+            tint = Color(0xFF103038),
+            rim = Color(0xFF56CFE1),
+            pearl = Color(0xFFEBFCFF),
+            shadow = Color(0xFF041418),
+            fillDark = Color(0xA60D2126),
+            fillElevatedDark = Color(0xC2142F36),
+            borderLight = Color(0x30C2F4FF)
+        ),
+        GlassTonePalette(
+            name = "Crimson Velvet",
+            tint = Color(0xFF3E1820),
+            rim = Color(0xFFF2798F),
+            pearl = Color(0xFFFFEEF1),
+            shadow = Color(0xFF1A070B),
+            fillDark = Color(0xA6261116),
+            fillElevatedDark = Color(0xC236181F),
+            borderLight = Color(0x30FFD0D9)
+        ),
+        GlassTonePalette(
+            name = "Champagne Gold",
+            tint = Color(0xFF3D3220),
+            rim = Color(0xFFEAD29A),
+            pearl = Color(0xFFFFFBF0),
+            shadow = Color(0xFF171209),
+            fillDark = Color(0xA6241E15),
+            fillElevatedDark = Color(0xC2332A1C),
+            borderLight = Color(0x32FFF0CC)
+        ),
+        GlassTonePalette(
+            name = "Titanium",
+            tint = Color(0xFF2B2F36),
+            rim = Color(0xFFB8C2CE),
+            pearl = Color(0xFFF2F5F8),
+            shadow = Color(0xFF0D0F12),
+            fillDark = Color(0xAD1D2026),
+            fillElevatedDark = Color(0xC9282C33),
+            borderLight = Color(0x32E0E8F0)
+        )
+    )
+
+    data class MovieThemePalette(
+        val name: String,
+        val tagline: String,
+        val background: Color,
+        val surface: Color,
+        val surfaceElevated: Color,
+        val surfaceBright: Color,
+        val orbA: Color,
+        val orbB: Color,
+        val lightBackground: Color,
+        val lightSurface: Color
+    )
+
+    val movieThemes = listOf(
+        MovieThemePalette(
+            "Obsidian", "Classic smoky dark",
+            Color(0xFF0A0807), Color(0xFF161210), Color(0xFF211B17), Color(0xFF2E251F),
+            Color(0xFFD9A773), Color(0xFF3A2A1E),
+            Color(0xFFF0EBE4), Color(0xFFF7F3EE)
+        ),
+        MovieThemePalette(
+            "AMOLED", "Pure pitch black",
+            Color(0xFF000000), Color(0xFF0C0908), Color(0xFF15110E), Color(0xFF211B16),
+            Color(0xFFD9A773), Color(0xFF2A2018),
+            Color(0xFFFAF8F5), Color(0xFFF3EFEA)
+        ),
+        MovieThemePalette(
+            "Midnight", "Deep indigo sky",
+            Color(0xFF071226), Color(0xFF0D1D3B), Color(0xFF14284E), Color(0xFF1E3766),
+            Color(0xFF4DA3FF), Color(0xFF7C6EFF),
+            Color(0xFFE2EBF8), Color(0xFFD9E5F5)
+        ),
+        MovieThemePalette(
+            "Graphite", "Warm gunmetal matte",
+            Color(0xFF1A1715), Color(0xFF24201C), Color(0xFF2F2A25), Color(0xFF3C352E),
+            Color(0xFFC8B6A6), Color(0xFF4A4038),
+            Color(0xFFE8E4DF), Color(0xFFF0ECE7)
+        ),
+        MovieThemePalette(
+            "Interstellar", "Cosmic indigo & gold dust",
+            Color(0xFF060712), Color(0xFF0E1124), Color(0xFF161B36), Color(0xFF22294D),
+            Color(0xFFF4B860), Color(0xFF3C5BA9),
+            Color(0xFFE7ECF6), Color(0xFFF2F5FB)
+        ),
+        MovieThemePalette(
+            "Dune", "Arrakis spice & desert gold",
+            Color(0xFF120A06), Color(0xFF21130C), Color(0xFF301C12), Color(0xFF422719),
+            Color(0xFFE07A3F), Color(0xFFD4A359),
+            Color(0xFFF5ECE3), Color(0xFFFAF4ED)
+        ),
+        MovieThemePalette(
+            "Blade Runner", "Neon-noir teal & amber",
+            Color(0xFF060D12), Color(0xFF0D1B24), Color(0xFF132734), Color(0xFF1C3748),
+            Color(0xFF00D4C8), Color(0xFFFF6B35),
+            Color(0xFFE3F0F2), Color(0xFFF0F8F9)
+        ),
+        MovieThemePalette(
+            "Matrix", "Digital void & phosphor",
+            Color(0xFF030A05), Color(0xFF08160C), Color(0xFF0E2414), Color(0xFF15341E),
+            Color(0xFF00E676), Color(0xFF0B6E3D),
+            Color(0xFFE4F2E8), Color(0xFFF0F8F2)
+        ),
+        MovieThemePalette(
+            "Oppenheimer", "Tungsten fire & ash",
+            Color(0xFF0D0806), Color(0xFF1A100C), Color(0xFF281812), Color(0xFF3B241A),
+            Color(0xFFFF7B29), Color(0xFFFFD166),
+            Color(0xFFF4EAE4), Color(0xFFFAF3EF)
+        ),
+        MovieThemePalette(
+            "Spider-Verse", "Midnight violet & crimson",
+            Color(0xFF0C0618), Color(0xFF170C2B), Color(0xFF241240), Color(0xFF341A59),
+            Color(0xFFFF2E63), Color(0xFF08D9D6),
+            Color(0xFFF0E8FA), Color(0xFFF7F2FD)
+        ),
+        MovieThemePalette(
+            "Batman", "Gotham rain & blood amber",
+            Color(0xFF09090B), Color(0xFF141418), Color(0xFF1F1F26), Color(0xFF2D2D36),
+            Color(0xFFC0392B), Color(0xFF7F8C8D),
+            Color(0xFFE8E9EC), Color(0xFFF2F3F5)
+        ),
+        MovieThemePalette(
+            "Avatar", "Pandora bioluminescence",
+            Color(0xFF040E14), Color(0xFF0A1D28), Color(0xFF112C3B), Color(0xFF193E52),
+            Color(0xFF26E6D4), Color(0xFF7B61FF),
+            Color(0xFFE3F4F5), Color(0xFFEFF9FA)
+        ),
+        MovieThemePalette(
+            "John Wick", "Velvet noir & neon rose",
+            Color(0xFF0A050D), Color(0xFF160B1C), Color(0xFF24122E), Color(0xFF351A42),
+            Color(0xFFFF3864), Color(0xFF7B2CBF),
+            Color(0xFFF3E9F6), Color(0xFFFAF4FC)
+        ),
+        MovieThemePalette(
+            "La La Land", "Twilight sapphire & jazz",
+            Color(0xFF090B1A), Color(0xFF131733), Color(0xFF1E234A), Color(0xFF2C3163),
+            Color(0xFFFFC857), Color(0xFF9B5DE5),
+            Color(0xFFECEAF6), Color(0xFFF4F3FA)
+        )
+    )
+
+    val backgroundOptions: List<String> = movieThemes.map { it.name }
 
     fun applyPalette(
         accentName: String,
@@ -136,6 +429,11 @@ object ScoldColors {
         dynamicPrimary: Color? = null,
         uiSurfaceStyle: String = "Liquid Glass",
         gradientsOn: Boolean = true,
+        glowOn: Boolean = true,
+        gradPresetName: String = "Auto",
+        glassToneName: String = "Smoked Amber",
+        detailsAmbientOn: Boolean = true,
+        detailsPosterBlurOn: Boolean = true,
         refractionStrength: Float = 1.0f
     ) {
         if (lastAccent == accentName &&
@@ -144,6 +442,11 @@ object ScoldColors {
             lastDynamicPrimary == dynamicPrimary &&
             lastSurfaceStyle == uiSurfaceStyle &&
             lastGradientsEnabled == gradientsOn &&
+            lastGlowEnabled == glowOn &&
+            lastGradientPreset == gradPresetName &&
+            lastGlassColorTone == glassToneName &&
+            lastDetailsAmbient == detailsAmbientOn &&
+            lastDetailsPosterBlur == detailsPosterBlurOn &&
             lastRefraction == refractionStrength
         ) return
         lastAccent = accentName
@@ -152,173 +455,147 @@ object ScoldColors {
         lastDynamicPrimary = dynamicPrimary
         lastSurfaceStyle = uiSurfaceStyle
         lastGradientsEnabled = gradientsOn
+        lastGlowEnabled = glowOn
+        lastGradientPreset = gradPresetName
+        lastGlassColorTone = glassToneName
+        lastDetailsAmbient = detailsAmbientOn
+        lastDetailsPosterBlur = detailsPosterBlurOn
         lastRefraction = refractionStrength
+
         surfaceStyle = uiSurfaceStyle
         gradientsEnabled = gradientsOn
+        glowEnabled = glowOn
+        gradientPreset = gradPresetName
+        glassColorTone = glassToneName
+        detailsAmbientEnabled = detailsAmbientOn
+        detailsPosterBlurEnabled = detailsPosterBlurOn
         glassRefractionStrength = refractionStrength.coerceIn(0.3f, 1.5f)
+
+        val tone = glassToneOptions.firstOrNull { it.name == glassToneName } ?: glassToneOptions.first()
+        GlassWarmTint = tone.tint
+        GlassAmberRim = tone.rim
+        GlassPearlHighlight = tone.pearl
+        GlassShadowColor = tone.shadow
+
+        val theme = movieThemes.firstOrNull { it.name == backgroundStyle } ?: movieThemes.first()
+        ThemeOrbA = theme.orbA
+        ThemeOrbB = theme.orbB
 
         isLightMode = useLight
         if (useLight) {
-            when (backgroundStyle) {
-                "AMOLED" -> {
-                    Background = Color(0xFFFAF8F5)
-                    Surface = Color(0xFFF3EFEA)
-                    SurfaceElevated = Color(0xFFFFFDFB)
-                    SurfaceBright = Color(0xFFEBE5DD)
-                    GlassFill = Color(0xE6FFFDF9)
-                    GlassFillElevated = Color(0xF5FFFEFC)
-                }
-                "Midnight" -> {
-                    Background = Color(0xFFE2EBF8)
-                    Surface = Color(0xFFD9E5F5)
-                    SurfaceElevated = Color(0xFFEDF3FC)
-                    SurfaceBright = Color(0xFFD0DEF2)
-                    GlassFill = Color(0xD4EDF3FC)
-                    GlassFillElevated = Color(0xEBF4F8FE)
-                }
-                "Graphite" -> {
-                    Background = Color(0xFFE8E4DF)
-                    Surface = Color(0xFFF0ECE7)
-                    SurfaceElevated = Color(0xFFF9F6F2)
-                    SurfaceBright = Color(0xFFDCD6CE)
-                    GlassFill = Color(0xDBF5F1EC)
-                    GlassFillElevated = Color(0xEFFBF9F6)
-                }
-                else -> {
-                    Background = Color(0xFFF0EBE4)
-                    Surface = Color(0xFFF7F3EE)
-                    SurfaceElevated = Color(0xFFFFFCFA)
-                    SurfaceBright = Color(0xFFE6DED4)
-                    GlassFill = Color(0xD4FFFBF6)
-                    GlassFillElevated = Color(0xEBFFFDFA)
-                }
-            }
+            Background = theme.lightBackground
+            Surface = theme.lightSurface
+            SurfaceElevated = Color(0xFFFFFCFA)
+            SurfaceBright = theme.lightBackground.copy(alpha = 0.85f)
+            GlassFill = Color.White.copy(alpha = 0.82f)
+            GlassFillElevated = Color.White.copy(alpha = 0.92f)
+            GlassSurface = Color.White.copy(alpha = 0.86f)
+            GlassBorder = Color(0x261B140E)
+            GlassBorderStrong = Color(0x401B140E)
             Border = Color(0x241B140E)
             TextPrimary = Color(0xFF17120E)
             TextSecondary = Color(0xFF564A40)
             TextMuted = Color(0xFF817366)
         } else {
-            when (backgroundStyle) {
-                "AMOLED" -> {
-                    Background = Color(0xFF000000)
-                    Surface = Color(0xFF0C0908)
-                    SurfaceElevated = Color(0xFF15110E)
-                    SurfaceBright = Color(0xFF211B16)
-                    Border = Color(0x2BFFF9F0)
-                    GlassFill = Color(0xB8110D0B)
-                    GlassFillElevated = Color(0xD11B1512)
-                }
-                "Midnight" -> {
-                    Background = Color(0xFF071226)
-                    Surface = Color(0xFF0D1D3B)
-                    SurfaceElevated = Color(0xFF14284E)
-                    SurfaceBright = Color(0xFF1E3766)
-                    Border = Color(0x309AC2FF)
-                    GlassFill = Color(0xBD0F2040)
-                    GlassFillElevated = Color(0xDA162B54)
-                }
-                "Graphite" -> {
-                    Background = Color(0xFF1A1715)
-                    Surface = Color(0xFF24201C)
-                    SurfaceElevated = Color(0xFF2F2A25)
-                    SurfaceBright = Color(0xFF3C352E)
-                    Border = Color(0x30FFF9F0)
-                    GlassFill = Color(0xBD26201C)
-                    GlassFillElevated = Color(0xD6322A24)
-                }
-                else -> { // Obsidian — warm smoky charcoal / espresso glass
-                    Background = Color(0xFF0A0807)
-                    Surface = Color(0xFF161210)
-                    SurfaceElevated = Color(0xFF211B17)
-                    SurfaceBright = Color(0xFF2E251F)
-                    Border = Color(0x2EFFF9F0)
-                    GlassFill = Color(0xA61D1714)
-                    GlassFillElevated = Color(0xC228201B)
-                }
-            }
-            TextPrimary = Color(0xFFFAF6F1)
+            Background = theme.background
+            Surface = theme.surface
+            SurfaceElevated = theme.surfaceElevated
+            SurfaceBright = theme.surfaceBright
+            Border = tone.borderLight
+            GlassFill = tone.fillDark
+            GlassFillElevated = tone.fillElevatedDark
+            GlassSurface = tone.fillDark.copy(alpha = 0.78f)
+            GlassBorder = tone.borderLight
+            GlassBorderStrong = tone.pearl.copy(alpha = 0.34f)
+            TextPrimary = tone.pearl.copy(alpha = 0.98f)
             TextSecondary = Color(0xFFC2B7AC)
             TextMuted = Color(0xFF8A7E73)
         }
 
+        // Accent base colors
         if (dynamicPrimary != null) {
             Crimson = dynamicPrimary
             CrimsonBright = dynamicPrimary
             CrimsonSoft = dynamicPrimary.copy(alpha = 0.24f)
             AccentEnd = dynamicPrimary
-            AccentBrush = Brush.linearGradient(listOf(Crimson, AccentEnd))
-            GlassEdgeBrush = if (gradientsOn) {
-                Brush.linearGradient(
-                    listOf(
-                        GlassPearlHighlight.copy(alpha = if (useLight) 0.88f else 0.36f),
-                        GlassAmberRim.copy(alpha = if (useLight) 0.26f else 0.16f),
-                        Color.White.copy(alpha = if (useLight) 0.14f else 0.06f),
-                        dynamicPrimary.copy(alpha = 0.20f)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(listOf(Border, Border))
+            GradientMid = dynamicPrimary
+        } else {
+            when (accentName) {
+                "Crimson" -> {
+                    Crimson = Color(0xFFFF4D67)
+                    CrimsonBright = Color(0xFFFF8698)
+                    CrimsonSoft = Color(0x30FF4D67)
+                    AccentEnd = Color(0xFFE11D48)
+                    GradientMid = Color(0xFFFF6B81)
+                }
+                "Blue", "Arctic" -> {
+                    Crimson = Color(0xFF4DA3FF)
+                    CrimsonBright = Color(0xFF8BC4FF)
+                    CrimsonSoft = Color(0x304DA3FF)
+                    AccentEnd = Color(0xFF7C6EFF)
+                    GradientMid = Color(0xFF6488FF)
+                }
+                "Emerald" -> {
+                    Crimson = Color(0xFF2DD4BF)
+                    CrimsonBright = Color(0xFF7EECE0)
+                    CrimsonSoft = Color(0x302DD4BF)
+                    AccentEnd = Color(0xFF38BDF8)
+                    GradientMid = Color(0xFF22D3EE)
+                }
+                "Violet" -> {
+                    Crimson = Color(0xFF8B6CFF)
+                    CrimsonBright = Color(0xFFC0B1FF)
+                    CrimsonSoft = Color(0x308B6CFF)
+                    AccentEnd = Color(0xFFEC4899)
+                    GradientMid = Color(0xFFB56CFF)
+                }
+                "Amber" -> {
+                    Crimson = Color(0xFFFBBF24)
+                    CrimsonBright = Color(0xFFFDE084)
+                    CrimsonSoft = Color(0x30FBBF24)
+                    AccentEnd = Color(0xFFF97316)
+                    GradientMid = Color(0xFFFB923C)
+                }
+                "Rose" -> {
+                    Crimson = Color(0xFFF472B6)
+                    CrimsonBright = Color(0xFFF9B0D6)
+                    CrimsonSoft = Color(0x30F472B6)
+                    AccentEnd = Color(0xFF8B6CFF)
+                    GradientMid = Color(0xFFC084FC)
+                }
+                else -> {
+                    Crimson = Color(0xFF4DA3FF)
+                    CrimsonBright = Color(0xFF8BC4FF)
+                    CrimsonSoft = Color(0x304DA3FF)
+                    AccentEnd = Color(0xFF7C6EFF)
+                    GradientMid = Color(0xFF6488FF)
+                }
             }
-            return
         }
 
-        when (accentName) {
-            "Crimson" -> {
-                Crimson = Color(0xFFFF4D67)
-                CrimsonBright = Color(0xFFFF8698)
-                CrimsonSoft = Color(0x30FF4D67)
-                AccentEnd = Color(0xFFE11D48)
-            }
-            "Blue", "Arctic" -> {
-                Crimson = Color(0xFF4DA3FF)
-                CrimsonBright = Color(0xFF8BC4FF)
-                CrimsonSoft = Color(0x304DA3FF)
-                AccentEnd = Color(0xFF7C6EFF)
-            }
-            "Emerald" -> {
-                Crimson = Color(0xFF2DD4BF)
-                CrimsonBright = Color(0xFF7EECE0)
-                CrimsonSoft = Color(0x302DD4BF)
-                AccentEnd = Color(0xFF38BDF8)
-            }
-            "Violet" -> {
-                Crimson = Color(0xFF8B6CFF)
-                CrimsonBright = Color(0xFFC0B1FF)
-                CrimsonSoft = Color(0x308B6CFF)
-                AccentEnd = Color(0xFFEC4899)
-            }
-            "Amber" -> {
-                Crimson = Color(0xFFFBBF24)
-                CrimsonBright = Color(0xFFFDE084)
-                CrimsonSoft = Color(0x30FBBF24)
-                AccentEnd = Color(0xFFF97316)
-            }
-            "Rose" -> {
-                Crimson = Color(0xFFF472B6)
-                CrimsonBright = Color(0xFFF9B0D6)
-                CrimsonSoft = Color(0x30F472B6)
-                AccentEnd = Color(0xFF8B6CFF)
-            }
-            else -> {
-                Crimson = Color(0xFF4DA3FF)
-                CrimsonBright = Color(0xFF8BC4FF)
-                CrimsonSoft = Color(0x304DA3FF)
-                AccentEnd = Color(0xFF7C6EFF)
-            }
+        // Apply chosen Gradient Color Preset when not "Auto"
+        val preset = gradientPresets.firstOrNull { it.name == gradPresetName && it.name != "Auto" }
+        if (preset != null) {
+            Crimson = preset.start
+            CrimsonBright = preset.mid
+            CrimsonSoft = preset.start.copy(alpha = 0.28f)
+            GradientMid = preset.mid
+            AccentEnd = preset.end
         }
+
         AccentBrush = if (gradientsOn) {
-            Brush.linearGradient(listOf(Crimson, AccentEnd))
+            Brush.linearGradient(listOf(Crimson, GradientMid, AccentEnd))
         } else {
             Brush.verticalGradient(listOf(Crimson, Crimson))
         }
-        GlassEdgeBrush = if (gradientsOn) {
+        GlassEdgeBrush = if (gradientsOn || glowOn) {
             Brush.linearGradient(
                 listOf(
-                    GlassPearlHighlight.copy(alpha = if (useLight) 0.90f else 0.38f),
-                    GlassAmberRim.copy(alpha = if (useLight) 0.24f else 0.16f),
+                    tone.pearl.copy(alpha = if (useLight) 0.90f else 0.40f),
+                    tone.rim.copy(alpha = if (useLight) 0.26f else (if (glowOn) 0.20f else 0.10f)),
                     Color.White.copy(alpha = if (useLight) 0.12f else 0.06f),
-                    GlassAmberRim.copy(alpha = if (useLight) 0.18f else 0.14f),
-                    GlassPearlHighlight.copy(alpha = if (useLight) 0.65f else 0.24f)
+                    tone.rim.copy(alpha = if (useLight) 0.18f else (if (glowOn) 0.16f else 0.08f)),
+                    tone.pearl.copy(alpha = if (useLight) 0.66f else 0.24f)
                 )
             )
         } else {
@@ -389,6 +666,11 @@ fun ScoldTheme(
     uiDensity: String = "Comfortable",
     uiSurfaceStyle: String = "Liquid Glass",
     gradientsEnabled: Boolean = true,
+    glowEnabled: Boolean = true,
+    gradientPreset: String = "Auto",
+    glassColorTone: String = "Smoked Amber",
+    detailsAmbientEnabled: Boolean = true,
+    detailsPosterBlurEnabled: Boolean = true,
     glassRefractionStrength: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
@@ -411,6 +693,11 @@ fun ScoldTheme(
         dynamicPrimary = dynamicScheme?.primary,
         uiSurfaceStyle = uiSurfaceStyle,
         gradientsOn = gradientsEnabled,
+        glowOn = glowEnabled,
+        gradPresetName = gradientPreset,
+        glassToneName = glassColorTone,
+        detailsAmbientOn = detailsAmbientEnabled,
+        detailsPosterBlurOn = detailsPosterBlurEnabled,
         refractionStrength = glassRefractionStrength
     )
 

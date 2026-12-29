@@ -102,8 +102,24 @@ class ScoldStore(context: Context) {
     fun saveDownloads(items: List<DownloadItem>) =
         writeJsonFile(file("downloads.json"), items.sortedByDescending { it.createdAt })
 
-    fun loadSettings(): ScoldSettings =
-        sanitizeSettings(readJsonFile(file("settings.json"), ScoldSettings()))
+    fun loadSettings(): ScoldSettings {
+        val target = file("settings.json")
+        val rawText = synchronized(ioLock) {
+            if (target.exists()) runCatching { target.readText() }.getOrNull() else null
+        }
+        val parsed = if (rawText.isNullOrBlank()) ScoldSettings()
+        else runCatching { gson.fromJson(rawText, ScoldSettings::class.java) }.getOrNull() ?: ScoldSettings()
+        val hasGlowKey = rawText?.contains("\"glowEnabled\"") == true
+        val hasDetailsAmbientKey = rawText?.contains("\"detailsAmbientEnabled\"") == true
+        val hasDetailsBlurKey = rawText?.contains("\"detailsPosterBlurEnabled\"") == true
+        return sanitizeSettings(
+            parsed.copy(
+                glowEnabled = if (hasGlowKey) parsed.glowEnabled else true,
+                detailsAmbientEnabled = if (hasDetailsAmbientKey) parsed.detailsAmbientEnabled else true,
+                detailsPosterBlurEnabled = if (hasDetailsBlurKey) parsed.detailsPosterBlurEnabled else true
+            )
+        )
+    }
 
     fun saveSettings(settings: ScoldSettings) = writeJsonFile(file("settings.json"), settings)
 
@@ -115,6 +131,8 @@ class ScoldStore(context: Context) {
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
                 it == "Liquid Glass" || it == "Frosted Glass" || it == "Solid"
             } ?: def.uiSurfaceStyle,
+            gradientPreset = raw.gradientPreset?.ifBlank { def.gradientPreset } ?: def.gradientPreset,
+            glassColorTone = raw.glassColorTone?.ifBlank { def.glassColorTone } ?: def.glassColorTone,
             glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
                 else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
             dockStyle = raw.dockStyle?.takeIf {
