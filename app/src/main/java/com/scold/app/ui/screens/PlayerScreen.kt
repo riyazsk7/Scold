@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -51,6 +53,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -251,6 +255,8 @@ fun PlayerOverlay(
     }
 
     var forceAutoMime by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
+    var headerFallbackMode by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
+    var audioTrackFallbackAttempted by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
     var retryCounter by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
     var triedServersCount by remember(request.episodeData) { mutableIntStateOf(1) }
     var recoveryNote by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
@@ -389,7 +395,7 @@ fun PlayerOverlay(
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(
                 if (settings.hardwareAcceleration) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             )
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
@@ -432,8 +438,8 @@ fun PlayerOverlay(
         }
     }
 
-    // Build and prepare media source whenever stream/subtitle/retry changes
-    LaunchedEffect(activeStream?.url, selectedSubtitleUrl, forceAutoMime, retryCounter) {
+    // Build and prepare media source whenever stream/subtitle/retry/header mode changes
+    LaunchedEffect(activeStream?.url, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
         val stream = activeStream ?: return@LaunchedEffect
         playerError = null
         isBuffering = true
@@ -443,7 +449,7 @@ fun PlayerOverlay(
             DefaultDataSource.Factory(context)
         } else {
             val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
-            val videoHeaders = buildVideoHeaders(stream, ua)
+            val videoHeaders = buildVideoHeaders(stream, ua, headerFallbackMode)
             val subObj = request.preloadedSubtitles.firstOrNull { it.url == selectedSubtitleUrl }
             val subHeaders = buildMap {
                 put("User-Agent", ua)
@@ -489,7 +495,7 @@ fun PlayerOverlay(
         }
     }
 
-    DisposableEffect(exoPlayer, request, activeStreamIndex, selectedSubtitleUrl, forceAutoMime) {
+    DisposableEffect(exoPlayer, request, activeStreamIndex, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, audioTrackFallbackAttempted) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -561,10 +567,51 @@ fun PlayerOverlay(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val msgBlob = "${error.message.orEmpty()} ${error.cause?.message.orEmpty()}"
                 if (selectedSubtitleUrl != null) {
                     recoveryNote = "Subtitle host failed — retrying without subtitles…"
                     selectedSubtitleUrl = null
                     return
+                }
+                // Auto-recover from HTTP 403 hotlink/Origin rejections by stripping foreign headers, then using self-origin
+                val isHttp403 = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                    msgBlob.contains("403")
+                if (isHttp403 && !request.isOfflineLocal && headerFallbackMode < 2) {
+                    val nextMode = headerFallbackMode + 1
+                    recoveryNote = if (nextMode == 1) {
+                        "Server blocked headers (403) — retrying cleanly…"
+                    } else {
+                        "Retrying with direct host headers…"
+                    }
+                    headerFallbackMode = nextMode
+                    return
+                }
+                // Auto-switch to a supported audio track if current track codec (e.g. EAC3) is unsupported
+                val isAudioCodecUnsupported = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                    msgBlob.contains("MediaCodecAudioRenderer", ignoreCase = true) ||
+                    msgBlob.contains("NO_UNSUPPORTED_TYPE", ignoreCase = true)
+                if (isAudioCodecUnsupported && !audioTrackFallbackAttempted) {
+                    val fallbackTrack = exoPlayer.currentTracks.groups
+                        .filter { it.type == C.TRACK_TYPE_AUDIO }
+                        .firstNotNullOfOrNull { group ->
+                            (0 until group.length).firstOrNull { i ->
+                                !group.isTrackSelected(i) && group.isTrackSupported(i)
+                            }?.let { i -> group to i }
+                        }
+                    if (fallbackTrack != null) {
+                        audioTrackFallbackAttempted = true
+                        recoveryNote = "Audio codec unsupported — switching track…"
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                            .buildUpon()
+                            .setOverrideForType(
+                                TrackSelectionOverride(fallbackTrack.first.mediaTrackGroup, fallbackTrack.second)
+                            )
+                            .build()
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                        return
+                    }
                 }
                 if (!forceAutoMime && (activeStream?.isM3u8 == true || activeStream?.isDash == true)) {
                     recoveryNote = "Retrying with auto-detected stream format…"
@@ -888,64 +935,79 @@ fun PlayerOverlay(
             )
         }
 
-        // Error overlay with recovery actions
+        // Error overlay with recovery actions (scrollable so Close Player never clips in landscape)
         if (playerError != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xD8050608)),
+                    .background(Color(0xD8050608))
+                    .displayCutoutPadding()
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(28.dp)
-                        .widthIn(max = 460.dp)
+                        .widthIn(max = 480.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .background(PanelSurface, RoundedCornerShape(24.dp))
                         .border(0.9.dp, PlayerGlassBorder, RoundedCornerShape(24.dp))
-                        .padding(24.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = ScoldColors.Danger,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                     Text(
                         "Unable to play this source",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 16.5.sp,
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         playerError.orEmpty(),
                         color = ScoldColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        textAlign = TextAlign.Center
+                        fontSize = 12.sp,
+                        lineHeight = 16.5.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         if (request.preloadedStreams.size > 1) {
                             Button(
                                 onClick = {
                                     triedServersCount = 1
+                                    headerFallbackMode = 0
+                                    audioTrackFallbackAttempted = false
                                     activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
                             ) {
-                                Text("Next Server", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text("Next Server", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                         OutlinedButton(
-                            onClick = { retryCounter++ },
+                            onClick = {
+                                headerFallbackMode = 0
+                                audioTrackFallbackAttempted = false
+                                retryCounter++
+                            },
                             shape = CircleShape,
                             border = BorderStroke(0.9.dp, PlayerGlassBorder)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Retry", color = Color.White, fontSize = 12.5.sp)
+                            Text("Retry", color = Color.White, fontSize = 12.sp)
                         }
                         activeStream?.let { s ->
                             OutlinedButton(
@@ -953,21 +1015,21 @@ fun PlayerOverlay(
                                 shape = CircleShape,
                                 border = BorderStroke(0.9.dp, PlayerGlassBorder)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("External", color = Color.White, fontSize = 12.5.sp)
+                                Text("External", color = Color.White, fontSize = 12.sp)
                             }
                         }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                            onClose()
-                        },
-                        shape = CircleShape,
-                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f))
-                    ) {
-                        Text("Close Player", color = ScoldColors.TextSecondary, fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = {
+                                onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                onClose()
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
+                        ) {
+                            Text("Close Player", color = ScoldColors.TextSecondary, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -1784,20 +1846,61 @@ private fun ReferenceSeekBar(
     }
 }
 
-private fun buildVideoHeaders(stream: StreamSource, defaultUa: String): Map<String, String> {
+private fun buildVideoHeaders(
+    stream: StreamSource,
+    defaultUa: String,
+    fallbackMode: Int = 0
+): Map<String, String> {
     val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
+    val streamUri = runCatching { URI(stream.url) }.getOrNull()
+    val streamHost = streamUri?.host?.lowercase().orEmpty()
+    val streamOrigin = if (streamUri?.scheme != null && streamUri.host != null) {
+        "${streamUri.scheme}://${streamUri.host}"
+    } else ""
+
+    val isCdnDirectHost = streamHost.contains("pixeldrain.") ||
+        streamHost.endsWith(".workers.dev") ||
+        streamHost.endsWith(".r2.dev") ||
+        streamHost.endsWith(".googleapis.com") ||
+        streamHost.endsWith(".googleusercontent.com")
+
     val out = linkedMapOf<String, String>()
+    when (fallbackMode) {
+        1 -> {
+            // Mode 1: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
+            out["User-Agent"] = defaultUa
+            out["Accept"] = "*/*"
+            return out
+        }
+        2 -> {
+            // Mode 2: send self-origin Referer + Origin matching the stream host
+            out["User-Agent"] = defaultUa
+            out["Accept"] = "*/*"
+            if (streamOrigin.isNotBlank()) {
+                out["Referer"] = "$streamOrigin/"
+                out["Origin"] = streamOrigin
+            }
+            return out
+        }
+    }
+
     stream.headers.forEach { (k, v) ->
         val key = k.trim()
         val value = v.replace("\r", "").replace("\n", "").trim()
         if (key.isNotEmpty() && value.isNotEmpty() && key.lowercase() !in blocked) {
+            if (isCdnDirectHost && (key.equals("Referer", ignoreCase = true) || key.equals("Origin", ignoreCase = true))) {
+                val refHost = runCatching { URI(value).host?.lowercase().orEmpty() }.getOrDefault("")
+                if (refHost.isNotBlank() && refHost != streamHost) {
+                    return@forEach
+                }
+            }
             out[key] = value
         }
     }
-    if (stream.referer.isNotBlank() && out.keys.none { it.equals("Referer", ignoreCase = true) }) {
+    if (!isCdnDirectHost && stream.referer.isNotBlank() && out.keys.none { it.equals("Referer", ignoreCase = true) }) {
         out["Referer"] = stream.referer.replace("\r", "").replace("\n", "").trim()
     }
-    if (out.keys.none { it.equals("Origin", ignoreCase = true) }) {
+    if (!isCdnDirectHost && out.keys.none { it.equals("Origin", ignoreCase = true) }) {
         val ref = out.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
         if (!ref.isNullOrBlank()) {
             runCatching {
@@ -1807,6 +1910,9 @@ private fun buildVideoHeaders(stream: StreamSource, defaultUa: String): Map<Stri
                 }
             }
         }
+    }
+    if (out.keys.none { it.equals("Accept", ignoreCase = true) }) {
+        out["Accept"] = "*/*"
     }
     if (out.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
         out["User-Agent"] = defaultUa
@@ -1848,15 +1954,24 @@ private fun buildMediaItem(
 
 private fun formatPlaybackError(error: PlaybackException, stream: StreamSource?): String {
     val causeMsg = error.cause?.message.orEmpty()
+    val fullMsg = "${error.message.orEmpty()} $causeMsg"
     val host = stream?.url?.let { runCatching { URI(it).host }.getOrNull() }.orEmpty()
-    val codeLabel = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Server blocked request (${causeMsg.take(60)})"
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Cannot connect to $host"
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Connection timed out ($host)"
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "Unsupported stream format"
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Invalid playlist / HLS manifest"
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Stream URL expired or not found (404)"
-        else -> error.localizedMessage ?: "Source error"
+    val codeLabel = when {
+        fullMsg.contains("audio/eac3", ignoreCase = true) || fullMsg.contains("eac3", ignoreCase = true) ->
+            "Unsupported Dolby Digital Plus (EAC3) audio codec. Try Next Server or External player."
+        fullMsg.contains("audio/ac3", ignoreCase = true) ->
+            "Unsupported Dolby Digital (AC3) audio codec. Try Next Server or External player."
+        fullMsg.contains("audio/vnd.dts", ignoreCase = true) || fullMsg.contains("true-hd", ignoreCase = true) ->
+            "Unsupported surround audio codec. Try Next Server or External player."
+        fullMsg.contains("NO_UNSUPPORTED_TYPE", ignoreCase = true) || fullMsg.contains("MediaCodecAudioRenderer", ignoreCase = true) ->
+            "Audio format is not supported by this device. Try Next Server or External player."
+        error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Server blocked request (${causeMsg.take(60)})"
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Cannot connect to $host"
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Connection timed out ($host)"
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "Unsupported stream format"
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Invalid playlist / HLS manifest"
+        error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Stream URL expired or not found (404)"
+        else -> error.localizedMessage?.take(140) ?: "Source error"
     }
     return if (host.isNotBlank() && !codeLabel.contains(host)) "$codeLabel\nHost: $host" else codeLabel
 }

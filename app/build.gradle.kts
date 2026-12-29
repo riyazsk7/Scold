@@ -12,8 +12,8 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 25
-        versionName = "3.6.0"
+        versionCode = 26
+        versionName = "3.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -123,6 +123,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    // Software audio decoding for EAC3 / AC3 / DTS / TrueHD when device MediaCodec lacks support
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

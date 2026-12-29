@@ -48,6 +48,7 @@ class ScoldStore(context: Context) {
     private fun writeJsonFile(target: File, value: Any) {
         synchronized(ioLock) {
             try {
+                target.parentFile?.mkdirs()
                 val payload = gson.toJson(value)
                 val tmp = File(target.parentFile, "${target.name}.tmp")
                 tmp.writeText(payload)
@@ -214,7 +215,12 @@ class ScoldStore(context: Context) {
 
     // --- Accounts & Sync ---
 
-    fun loadActiveAccount(): UserAccount? = readJsonFile<UserAccount?>(file("active_account.json"), null)
+    fun loadActiveAccount(): UserAccount? = synchronized(ioLock) {
+        val target = file("active_account.json")
+        if (!target.exists()) return@synchronized null
+        runCatching { gson.fromJson(target.readText(), UserAccount::class.java) }.getOrNull()
+    }
+
     fun saveActiveAccount(account: UserAccount?) {
         val target = file("active_account.json")
         if (account == null) {
@@ -224,14 +230,36 @@ class ScoldStore(context: Context) {
         }
     }
 
-    fun loadLocalAccounts(): List<LocalAccountRecord> =
-        readJsonFile(file("local_accounts.json"), emptyList())
+    fun loadLocalAccounts(): List<LocalAccountRecord> = synchronized(ioLock) {
+        val target = file("local_accounts.json")
+        if (!target.exists()) return@synchronized emptyList()
+        runCatching {
+            val type = object : TypeToken<List<LocalAccountRecord>>() {}.type
+            gson.fromJson<List<LocalAccountRecord>>(target.readText(), type).orEmpty()
+        }.getOrDefault(emptyList())
+    }
 
     fun saveLocalAccounts(records: List<LocalAccountRecord>) =
         writeJsonFile(file("local_accounts.json"), records)
 
-    fun loadProfileSnapshot(email: String): SyncPayload? =
-        readJsonFile<SyncPayload?>(profileFile(email), null)
+    @Suppress("USELESS_ELVIS")
+    fun loadProfileSnapshot(email: String): SyncPayload? = synchronized(ioLock) {
+        val target = profileFile(email)
+        if (!target.exists()) return@synchronized null
+        runCatching {
+            val parsed = gson.fromJson(target.readText(), SyncPayload::class.java) ?: return@runCatching null
+            parsed.copy(
+                myList = parsed.myList ?: emptyList(),
+                continueWatching = parsed.continueWatching ?: emptyList(),
+                recentSearches = parsed.recentSearches ?: emptyList(),
+                settings = sanitizeSettings(parsed.settings ?: ScoldSettings()),
+                repos = parsed.repos ?: emptyList(),
+                mediaSources = parsed.mediaSources ?: emptyMap(),
+                sourceRecords = parsed.sourceRecords ?: emptyMap(),
+                installedPlugins = parsed.installedPlugins ?: emptyList()
+            )
+        }.getOrNull()
+    }
 
     fun saveProfileSnapshot(email: String, payload: SyncPayload) =
         writeJsonFile(profileFile(email), payload)

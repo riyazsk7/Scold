@@ -173,19 +173,22 @@ class AuthSyncManager(
     }
 
     /**
-     * Two-way sync of History (Continue Watching), My List, Recent Searches, and Settings.
+     * Two-way sync of ALL user data: History (Continue Watching), My List, Recent Searches,
+     * Repositories, Saved Per-Title Sources & Preferences, Installed Plugin Metadata, and Settings.
+     *
      * Always saves the merged snapshot locally for the signed-in email, and also pushes/pulls
      * from Firestore REST when `account.isCloudBacked && cloudConfig.isConfigured`.
      */
     suspend fun syncNow(
         account: UserAccount,
         localPayload: SyncPayload,
-        cloudConfig: CloudSyncConfig
+        cloudConfig: CloudSyncConfig,
+        preferSavedSettings: Boolean = false
     ): Result<Pair<UserAccount, SyncPayload>> = withContext(Dispatchers.IO) {
         runCatching {
             val savedLocalProfile = store.loadProfileSnapshot(account.email)
             var merged = if (savedLocalProfile != null) {
-                mergePayloads(localPayload, savedLocalProfile)
+                mergePayloads(localPayload, savedLocalProfile, preferSecondSettings = preferSavedSettings)
             } else {
                 localPayload
             }
@@ -195,7 +198,7 @@ class AuthSyncManager(
                 updatedAccount = ensureFreshToken(account, cloudConfig)
                 val remote = fetchCloudPayload(updatedAccount, cloudConfig)
                 if (remote != null) {
-                    merged = mergePayloads(merged, remote)
+                    merged = mergePayloads(merged, remote, preferSecondSettings = preferSavedSettings)
                 }
                 pushCloudPayload(updatedAccount, cloudConfig, merged)
             }
@@ -208,20 +211,74 @@ class AuthSyncManager(
         }
     }
 
-    private fun mergePayloads(a: SyncPayload, b: SyncPayload): SyncPayload {
-        val mergedList = (a.myList + b.myList).distinctBy { it.id }
+    @Suppress("USELESS_ELVIS")
+    private fun sanitizePayload(raw: SyncPayload): SyncPayload = raw.copy(
+        myList = raw.myList ?: emptyList(),
+        continueWatching = raw.continueWatching ?: emptyList(),
+        recentSearches = raw.recentSearches ?: emptyList(),
+        settings = raw.settings ?: ScoldSettings(),
+        repos = raw.repos ?: emptyList(),
+        mediaSources = raw.mediaSources ?: emptyMap(),
+        sourceRecords = raw.sourceRecords ?: emptyMap(),
+        installedPlugins = raw.installedPlugins ?: emptyList()
+    )
+
+    private fun mergePayloads(
+        aRaw: SyncPayload,
+        bRaw: SyncPayload,
+        preferSecondSettings: Boolean = false
+    ): SyncPayload {
+        val a = sanitizePayload(aRaw)
+        val b = sanitizePayload(bRaw)
+
+        val mergedList = (b.myList + a.myList)
+            .distinctBy { it.id }
+
         val mergedCw = (a.continueWatching + b.continueWatching)
             .groupBy { it.id }
             .map { (_, items) -> items.maxBy { it.updatedAt } }
             .sortedByDescending { it.updatedAt }
             .take(80)
+
         val mergedSearches = (a.recentSearches + b.recentSearches).distinct().take(20)
-        val newestSettings = if (a.updatedAt >= b.updatedAt) a.settings else b.settings
+
+        val mergedRepos = (b.repos + a.repos)
+            .groupBy { it.url.trimEnd('/').lowercase() }
+            .map { (_, entries) -> entries.maxBy { it.lastSyncedAt } }
+
+        val mergedMediaSources = buildMap {
+            putAll(b.mediaSources)
+            putAll(a.mediaSources)
+        }
+
+        val mergedSourceRecords = (b.sourceRecords.entries + a.sourceRecords.entries)
+            .groupBy({ it.key }, { it.value })
+            .mapValues { (_, list) -> list.maxBy { it.updatedAt } }
+
+        val mergedPlugins = (b.installedPlugins + a.installedPlugins)
+            .groupBy { it.uniqueId }
+            .map { (_, entries) -> entries.maxBy { it.version } }
+
+        val aSettingsTs = if (a.settingsUpdatedAt > 0L) a.settingsUpdatedAt else a.updatedAt
+        val bSettingsTs = if (b.settingsUpdatedAt > 0L) b.settingsUpdatedAt else b.updatedAt
+        val useBSettings = when {
+            preferSecondSettings && b.settingsUpdatedAt > 0L -> true
+            preferSecondSettings && b.updatedAt > 0L -> true
+            else -> bSettingsTs > aSettingsTs
+        }
+        val newestSettings = if (useBSettings) b.settings else a.settings
+        val newestSettingsTs = maxOf(aSettingsTs, bSettingsTs)
+
         return SyncPayload(
             myList = mergedList,
             continueWatching = mergedCw,
             recentSearches = mergedSearches,
             settings = newestSettings.copy(cloudSyncConfig = a.settings.cloudSyncConfig),
+            repos = mergedRepos,
+            mediaSources = mergedMediaSources,
+            sourceRecords = mergedSourceRecords,
+            installedPlugins = mergedPlugins,
+            settingsUpdatedAt = newestSettingsTs,
             updatedAt = maxOf(a.updatedAt, b.updatedAt)
         )
     }
@@ -255,7 +312,7 @@ class AuthSyncManager(
             val root = JSONObject(resp.body.string())
             val fields = root.optJSONObject("fields") ?: return@use null
             val payloadJson = fields.optJSONObject("payload")?.optString("stringValue") ?: return@use null
-            gson.fromJson(payloadJson, SyncPayload::class.java)
+            gson.fromJson(payloadJson, SyncPayload::class.java)?.let(::sanitizePayload)
         }
     }
 

@@ -53,6 +53,10 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
@@ -119,6 +123,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -242,6 +247,8 @@ fun SettingsScreen(
     onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit,
+    onClearAuthError: () -> Unit = {},
+    onSaveCloudSyncConfig: (String, String) -> Unit = { _, _ -> },
     onResetPassword: (String) -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
@@ -384,18 +391,25 @@ fun SettingsScreen(
         )
     }
 
+    LaunchedEffect(state.authSuccessToken) {
+        if (state.authSuccessToken > 0 && showAuthDialog) {
+            showAuthDialog = false
+        }
+    }
+
     if (showAuthDialog) {
         EmailAuthDialog(
             isBusy = state.isAuthBusy,
-            onDismiss = { showAuthDialog = false },
-            onSignIn = { email, pw ->
-                onSignIn(email, pw)
+            errorMessage = state.authError,
+            cloudConfigured = state.settings.cloudSyncConfig.isConfigured,
+            onClearError = onClearAuthError,
+            onDismiss = {
+                onClearAuthError()
                 showAuthDialog = false
             },
-            onSignUp = { email, pw, name ->
-                onSignUp(email, pw, name)
-                showAuthDialog = false
-            }
+            onSignIn = { email, pw -> onSignIn(email, pw) },
+            onSignUp = { email, pw, name -> onSignUp(email, pw, name) },
+            onResetPassword = onResetPassword
         )
     }
 
@@ -569,7 +583,8 @@ fun SettingsScreen(
                                     onShowMessage("Could not open file picker: ${err.message}")
                                 }
                             },
-                            onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } }
+                            onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } },
+                            onSaveCloudSyncConfig = onSaveCloudSyncConfig
                         )
                     }
                 }
@@ -3007,9 +3022,28 @@ private fun AccountSyncCard(
     onSignOut: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
-    onToggleAutoSync: (Boolean) -> Unit
+    onToggleAutoSync: (Boolean) -> Unit,
+    onSaveCloudSyncConfig: (String, String) -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val cloudCfg = state.settings.cloudSyncConfig
+    val isCloudActive = cloudCfg.isConfigured
+    var showCloudConfig by remember { mutableStateOf(false) }
+    var projectIdInput by remember(cloudCfg.firebaseProjectId) { mutableStateOf(cloudCfg.firebaseProjectId) }
+    var apiKeyInput by remember(cloudCfg.firebaseApiKey) { mutableStateOf(cloudCfg.firebaseApiKey) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = ScoldColors.Crimson,
+        unfocusedBorderColor = ScoldColors.Border,
+        focusedContainerColor = ScoldColors.Surface,
+        unfocusedContainerColor = ScoldColors.Surface,
+        focusedTextColor = ScoldColors.TextPrimary,
+        unfocusedTextColor = ScoldColors.TextPrimary,
+        focusedLabelColor = ScoldColors.CrimsonBright,
+        unfocusedLabelColor = ScoldColors.TextSecondary,
+        cursorColor = ScoldColors.Crimson
+    )
+
     SettingsCard("Account & Sync") {
         val account = state.activeAccount
         if (account == null) {
@@ -3032,10 +3066,11 @@ private fun AccountSyncCard(
                         modifier = Modifier.size(26.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Save history, favorites & settings per profile",
+                        if (isCloudActive) "Syncs all data across devices via Firebase Cloud"
+                        else "Saves list, history, repos, sources & settings per email",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -3067,16 +3102,47 @@ private fun AccountSyncCard(
                         modifier = Modifier.size(25.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
-                    Text(account.email, style = MaterialTheme.typography.bodySmall)
-                    if (account.lastSyncedAt > 0L) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
-                            "Local Profile • Synced ${dateFmt.format(Date(account.lastSyncedAt))}",
-                            fontSize = 11.sp,
-                            color = ScoldColors.TextSecondary
+                            account.displayName.ifBlank { account.email },
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (account.isCloudBacked) ScoldColors.Success.copy(alpha = 0.16f)
+                            else Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(
+                                0.6.dp,
+                                if (account.isCloudBacked) ScoldColors.Success.copy(alpha = 0.45f)
+                                else ScoldColors.Border
+                            )
+                        ) {
+                            Text(
+                                text = if (account.isCloudBacked) "Cloud" else "Local",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
+                    Text(account.email, style = MaterialTheme.typography.bodySmall)
+                    val syncSummary = "${state.myList.size} saved · ${state.continueWatching.size} history · ${state.repos.size} repos"
+                    Text(
+                        text = if (account.lastSyncedAt > 0L) "$syncSummary · ${dateFmt.format(Date(account.lastSyncedAt))}"
+                        else syncSummary,
+                        fontSize = 10.5.sp,
+                        color = ScoldColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -3108,8 +3174,115 @@ private fun AccountSyncCard(
             }
         }
         Spacer(Modifier.height(6.dp))
-        ToggleRow("Auto-sync changes", "Save snapshot automatically when lists change", state.settings.autoSyncOnChange, onToggleAutoSync)
-        Spacer(Modifier.height(8.dp))
+        ToggleRow("Auto-sync changes", "Sync list, history, repos, sources & settings automatically", state.settings.autoSyncOnChange, onToggleAutoSync)
+
+        Spacer(Modifier.height(6.dp))
+        // Collapsible Cross-Device Cloud Sync (Firebase) Setup
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { showCloudConfig = !showCloudConfig }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (isCloudActive) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
+                contentDescription = null,
+                tint = if (isCloudActive) ScoldColors.Success else ScoldColors.TextSecondary,
+                modifier = Modifier.size(19.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isCloudActive) "Cloud Sync Connected (${cloudCfg.firebaseProjectId})" else "Cross-Device Cloud Sync (Firebase)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ScoldColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isCloudActive) "Tap to edit or disable Firebase keys"
+                    else "Add Firebase Project ID & Web API Key to sync across devices",
+                    fontSize = 11.sp,
+                    color = ScoldColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (showCloudConfig) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = ScoldColors.TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        if (showCloudConfig) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Enable Email/Password Auth and Firestore in your Firebase project, then paste the Project ID & Web API Key below.",
+                    fontSize = 11.sp,
+                    color = ScoldColors.TextSecondary,
+                    lineHeight = 15.sp
+                )
+                OutlinedTextField(
+                    value = projectIdInput,
+                    onValueChange = { projectIdInput = it },
+                    label = { Text("Firebase Project ID") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text("Firebase Web API Key") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            onSaveCloudSyncConfig(projectIdInput, apiKeyInput)
+                            showCloudConfig = false
+                        },
+                        enabled = projectIdInput.isNotBlank() && apiKeyInput.isNotBlank(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save Cloud Sync", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (isCloudActive) {
+                        OutlinedButton(
+                            onClick = {
+                                projectIdInput = ""
+                                apiKeyInput = ""
+                                onSaveCloudSyncConfig("", "")
+                                showCloudConfig = false
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ScoldColors.Border)
+                        ) {
+                            Text("Clear", fontSize = 12.sp, color = ScoldColors.TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = onExport,
@@ -3239,14 +3412,19 @@ private fun DropdownSettingRow(
 @Composable
 private fun EmailAuthDialog(
     isBusy: Boolean,
+    errorMessage: String?,
+    cloudConfigured: Boolean,
+    onClearError: () -> Unit,
     onDismiss: () -> Unit,
     onSignIn: (String, String) -> Unit,
-    onSignUp: (String, String, String) -> Unit
+    onSignUp: (String, String, String) -> Unit,
+    onResetPassword: (String) -> Unit
 ) {
     var isCreateMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = ScoldColors.Crimson,
         unfocusedBorderColor = ScoldColors.Border,
@@ -3259,38 +3437,192 @@ private fun EmailAuthDialog(
         cursorColor = ScoldColors.Crimson
     )
 
+    val trimmedEmail = email.trim()
+    val validEmail = trimmedEmail.contains("@") && trimmedEmail.contains(".")
+    val canSubmit = !isBusy && validEmail && password.length >= 6
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         containerColor = ScoldColors.SurfaceElevated,
         shape = RoundedCornerShape(24.dp),
-        title = { Text(if (isCreateMode) "Create Scold Account" else "Email Login", color = ScoldColors.TextPrimary) },
-        text = {
+        title = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Creates a local password-protected profile on this device.",
-                    style = MaterialTheme.typography.bodySmall
+                    text = if (isCreateMode) "Create Scold Account" else "Email Login",
+                    color = ScoldColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
                 )
-                if (isCreateMode) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                // Prominent Sign In / Create Account segmented switch
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(ScoldColors.Surface)
+                        .border(0.7.dp, ScoldColors.Border, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(false to "Sign In", true to "Create Account").forEach { (mode, label) ->
+                        val selected = isCreateMode == mode
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) ScoldColors.TextPrimary else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .clickable(enabled = !isBusy) {
+                                    isCreateMode = mode
+                                    onClearError()
+                                }
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    }
                 }
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { isCreateMode = !isCreateMode }) {
-                    Text(if (isCreateMode) "Have an account? Sign In" else "New? Create Account", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.12f)
+                    else ScoldColors.Surface,
+                    border = BorderStroke(
+                        0.65.dp,
+                        if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.40f)
+                        else ScoldColors.Border
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (cloudConfigured) {
+                            "Cloud Sync enabled — signing in automatically restores all your saved data across devices."
+                        } else {
+                            "Device Profile mode — all data (list, history, repos, sources & settings) saves per email on this device. Add Firebase keys in Account & Sync for cross-device cloud sync."
+                        },
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = if (cloudConfigured) ScoldColors.Success else ScoldColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+                    )
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ScoldColors.Danger.copy(alpha = 0.14f),
+                        border = BorderStroke(0.7.dp, ScoldColors.Danger.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            fontSize = 12.sp,
+                            color = ScoldColors.Danger,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                if (isCreateMode) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Display Name (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = {
+                        email = it
+                        if (errorMessage != null) onClearError()
+                    },
+                    label = { Text("Email Address") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        if (errorMessage != null) onClearError()
+                    },
+                    label = { Text("Password (min 6 characters)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                tint = ScoldColors.TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (password.isNotEmpty() && password.length < 6) {
+                    Text(
+                        text = "Password must be at least 6 characters.",
+                        fontSize = 11.sp,
+                        color = ScoldColors.Warning
+                    )
+                }
+                if (!isCreateMode && cloudConfigured) {
+                    TextButton(
+                        enabled = !isBusy && validEmail,
+                        onClick = { onResetPassword(trimmedEmail) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text("Forgot password?", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = !isBusy && email.isNotBlank() && password.length >= 6,
+                enabled = canSubmit,
                 onClick = {
-                    if (isCreateMode) onSignUp(email, password, name) else onSignIn(email, password)
+                    if (isCreateMode) onSignUp(trimmedEmail, password, name.trim())
+                    else onSignIn(trimmedEmail, password)
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
-            ) { Text(if (isCreateMode) "Create Account" else "Sign In", fontWeight = FontWeight.Bold) }
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        color = ScoldColors.Background,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    if (isCreateMode) "Create Account" else "Sign In",
+                    fontWeight = FontWeight.Bold
+                )
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ScoldColors.TextSecondary) } }
+        dismissButton = {
+            TextButton(enabled = !isBusy, onClick = onDismiss) {
+                Text("Cancel", color = ScoldColors.TextSecondary)
+            }
+        }
     )
 }
 

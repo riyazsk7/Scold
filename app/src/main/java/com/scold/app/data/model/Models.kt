@@ -328,6 +328,11 @@ data class SyncPayload(
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val recentSearches: List<String> = emptyList(),
     val settings: ScoldSettings = ScoldSettings(),
+    val repos: List<RepoEntry> = emptyList(),
+    val mediaSources: Map<String, String> = emptyMap(),
+    val sourceRecords: Map<String, com.scold.app.data.store.SelectedSourceRecord> = emptyMap(),
+    val installedPlugins: List<InstalledPlugin> = emptyList(),
+    val settingsUpdatedAt: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

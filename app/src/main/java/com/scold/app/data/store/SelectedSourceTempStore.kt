@@ -105,6 +105,28 @@ class SelectedSourceTempStore(context: Context) {
             .filterValues { it.isNotBlank() }
     }
 
+    /**
+     * Merges synced [incoming] records into the local atomic temp file, keeping the newest
+     * record per mediaId so email sign-in restores per-title sources, subtitles, speed & aspect.
+     */
+    fun mergeRecords(incoming: Map<String, SelectedSourceRecord>) = synchronized(lock) {
+        if (incoming.isEmpty()) return@synchronized
+        val db = readDbLocked()
+        val merged = db.records.toMutableMap()
+        var changed = false
+        incoming.forEach { (id, rec) ->
+            if (id.isBlank()) return@forEach
+            val existing = merged[id]
+            if (existing == null || rec.updatedAt > existing.updatedAt) {
+                merged[id] = rec
+                changed = true
+            }
+        }
+        if (changed) {
+            writeDbLocked(db.copy(records = merged, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
     fun getProviderLastSource(providerName: String): String? = synchronized(lock) {
         val key = providerName.trim().lowercase(Locale.US)
         if (key.isEmpty()) return@synchronized null

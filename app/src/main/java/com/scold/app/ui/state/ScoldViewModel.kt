@@ -7,6 +7,7 @@ import com.scold.app.ScoldApp
 import com.scold.app.data.model.CastCredit
 import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.CastProfileState
+import com.scold.app.data.model.CloudSyncConfig
 import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.DownloadItem
@@ -118,6 +119,8 @@ data class ScoldUiState(
     val activeAccount: UserAccount? = null,
     val isAuthBusy: Boolean = false,
     val isSyncing: Boolean = false,
+    val authError: String? = null,
+    val authSuccessToken: Int = 0,
     val selectedPreviewItem: MediaItem? = null,
     val selectedDetails: MediaDetails? = null,
     val isLoadingDetails: Boolean = false,
@@ -276,14 +279,23 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Email Login & Sync ---
 
+    @Volatile
+    private var lastSettingsUpdatedAt: Long = 0L
+
     private fun currentSyncPayload(): SyncPayload {
         val st = _uiState.value
+        val now = System.currentTimeMillis()
         return SyncPayload(
             myList = st.myList,
             continueWatching = st.continueWatching,
             recentSearches = st.recentSearches,
             settings = st.settings,
-            updatedAt = System.currentTimeMillis()
+            repos = st.repos,
+            mediaSources = st.mediaSources,
+            sourceRecords = tempStore.getAll(),
+            installedPlugins = st.installedPlugins,
+            settingsUpdatedAt = lastSettingsUpdatedAt,
+            updatedAt = now
         )
     }
 
@@ -291,21 +303,47 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         val mergedSettings = payload.settings.copy(
             cloudSyncConfig = _uiState.value.settings.cloudSyncConfig
         )
+        val prevRepoUrls = _uiState.value.repos.map { it.url.trimEnd('/').lowercase() }.toSet()
+        val mergedRepos = (payload.repos + _uiState.value.repos)
+            .groupBy { it.url.trimEnd('/').lowercase() }
+            .map { (_, entries) -> entries.maxBy { it.lastSyncedAt } }
+        val newReposAdded = mergedRepos.any { it.url.trimEnd('/').lowercase() !in prevRepoUrls }
+
+        val mergedMediaSources = buildMap {
+            putAll(payload.mediaSources)
+            putAll(_uiState.value.mediaSources)
+        }
+        val mergedPlugins = (payload.installedPlugins + _uiState.value.installedPlugins)
+            .groupBy { it.uniqueId }
+            .map { (_, entries) -> entries.maxBy { it.version } }
+
+        if (payload.settingsUpdatedAt > lastSettingsUpdatedAt) {
+            lastSettingsUpdatedAt = payload.settingsUpdatedAt
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             store.saveMyList(payload.myList)
             store.saveContinueWatching(payload.continueWatching)
             store.saveRecentSearches(payload.recentSearches)
             store.saveSettings(mergedSettings)
+            if (mergedRepos.isNotEmpty()) store.saveRepos(mergedRepos)
+            if (mergedMediaSources.isNotEmpty()) store.saveMediaSources(mergedMediaSources)
+            if (payload.sourceRecords.isNotEmpty()) tempStore.mergeRecords(payload.sourceRecords)
         }
         _uiState.update {
             it.copy(
                 myList = payload.myList,
                 continueWatching = payload.continueWatching,
                 recentSearches = payload.recentSearches,
-                settings = mergedSettings
+                settings = mergedSettings,
+                repos = mergedRepos.ifEmpty { it.repos },
+                mediaSources = mergedMediaSources.ifEmpty { it.mediaSources }
             )
         }
         app.rebuildHttpClient(mergedSettings)
+        if (newReposAdded && mergedRepos.isNotEmpty()) {
+            refreshAllRepositories(silent = true)
+        }
     }
 
     private fun scheduleAutoSync() {
@@ -318,20 +356,49 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearAuthError() {
+        _uiState.update { it.copy(authError = null) }
+    }
+
+    fun saveCloudSyncConfig(projectId: String, apiKey: String) {
+        val cleanCfg = CloudSyncConfig(
+            firebaseProjectId = projectId.trim(),
+            firebaseApiKey = apiKey.trim()
+        )
+        updateSettings { it.copy(cloudSyncConfig = cleanCfg) }
+        showStatus(
+            if (cleanCfg.isConfigured) "Firebase Cloud Sync enabled (${cleanCfg.firebaseProjectId})"
+            else "Switched to Local Device Profile mode"
+        )
+    }
+
     fun signInWithEmail(email: String, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isAuthBusy = true) }
+            _uiState.update { it.copy(isAuthBusy = true, authError = null) }
             val cfg = _uiState.value.settings.cloudSyncConfig
             authSyncManager.signIn(email, password, cfg).onSuccess { account ->
-                _uiState.update { it.copy(activeAccount = account, isAuthBusy = false) }
-                syncNow(silent = true, explicitAccount = account)
-                showStatus(
-                    if (account.isCloudBacked) "Signed in & syncing cloud: ${account.email}"
-                    else "Signed in locally: ${account.email}"
+                _uiState.update {
+                    it.copy(
+                        activeAccount = account,
+                        isAuthBusy = false,
+                        authError = null,
+                        authSuccessToken = it.authSuccessToken + 1
+                    )
+                }
+                syncNow(
+                    silent = false,
+                    explicitAccount = account,
+                    preferSavedSettings = true,
+                    fromLogin = true
                 )
             }.onFailure { err ->
+                val msg = err.message ?: "Unable to sign in"
                 _uiState.update {
-                    it.copy(isAuthBusy = false, statusMessage = "Login failed: ${err.message}")
+                    it.copy(
+                        isAuthBusy = false,
+                        authError = msg,
+                        statusMessage = "Login failed: $msg"
+                    )
                 }
             }
         }
@@ -339,18 +406,34 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signUpWithEmail(email: String, password: String, displayName: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isAuthBusy = true) }
+            _uiState.update { it.copy(isAuthBusy = true, authError = null) }
             val cfg = _uiState.value.settings.cloudSyncConfig
             authSyncManager.signUp(email, password, displayName, cfg).onSuccess { account ->
-                _uiState.update { it.copy(activeAccount = account, isAuthBusy = false) }
-                syncNow(silent = true, explicitAccount = account)
+                _uiState.update {
+                    it.copy(
+                        activeAccount = account,
+                        isAuthBusy = false,
+                        authError = null,
+                        authSuccessToken = it.authSuccessToken + 1
+                    )
+                }
+                syncNow(
+                    silent = true,
+                    explicitAccount = account,
+                    preferSavedSettings = false
+                )
                 showStatus(
-                    if (account.isCloudBacked) "Account created & synced: ${account.email}"
-                    else "Local profile created: ${account.email}"
+                    if (account.isCloudBacked) "Account created & synced to cloud: ${account.email}"
+                    else "Account created & synced: ${account.email}"
                 )
             }.onFailure { err ->
+                val msg = err.message ?: "Unable to create account"
                 _uiState.update {
-                    it.copy(isAuthBusy = false, statusMessage = "Sign up failed: ${err.message}")
+                    it.copy(
+                        isAuthBusy = false,
+                        authError = msg,
+                        statusMessage = "Sign up failed: $msg"
+                    )
                 }
             }
         }
@@ -370,11 +453,16 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         authSyncManager.signOut()
         _uiState.update {
-            it.copy(activeAccount = null, statusMessage = "Signed out")
+            it.copy(activeAccount = null, authError = null, statusMessage = "Signed out")
         }
     }
 
-    fun syncNow(silent: Boolean = false, explicitAccount: UserAccount? = null) {
+    fun syncNow(
+        silent: Boolean = false,
+        explicitAccount: UserAccount? = null,
+        preferSavedSettings: Boolean = false,
+        fromLogin: Boolean = false
+    ) {
         val account = explicitAccount ?: _uiState.value.activeAccount ?: run {
             if (!silent) showStatus("Sign in with email first to sync")
             return
@@ -384,17 +472,27 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val res = authSyncManager.syncNow(
                 account = account,
                 localPayload = currentSyncPayload(),
-                cloudConfig = _uiState.value.settings.cloudSyncConfig
+                cloudConfig = _uiState.value.settings.cloudSyncConfig,
+                preferSavedSettings = preferSavedSettings
             )
             res.onSuccess { (updatedAccount, mergedPayload) ->
                 applySyncedPayload(mergedPayload)
+                val restoredCount = mergedPayload.myList.size + mergedPayload.continueWatching.size + mergedPayload.repos.size
                 _uiState.update {
                     it.copy(
                         activeAccount = updatedAccount,
                         isSyncing = false,
-                        statusMessage = if (silent) it.statusMessage
-                        else if (updatedAccount.isCloudBacked) "Synced history, list & settings to cloud"
-                        else "Saved sync snapshot for ${updatedAccount.email}"
+                        statusMessage = when {
+                            silent -> it.statusMessage
+                            fromLogin && updatedAccount.isCloudBacked ->
+                                "Signed in & restored data from cloud (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
+                            fromLogin ->
+                                "Signed in & loaded profile (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
+                            updatedAccount.isCloudBacked ->
+                                "Synced all data to cloud (${restoredCount} items)"
+                            else ->
+                                "Synced all data for ${updatedAccount.email}"
+                        }
                     )
                 }
             }.onFailure { err ->
@@ -464,6 +562,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = "Added \"${repo.name}\" (${plugins.size} extensions)"
                     )
                 }
+                scheduleAutoSync()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -495,6 +594,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = "Removed \"${repo.name}\""
                 )
             }
+            scheduleAutoSync()
         }
     }
 
@@ -1890,6 +1990,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 hasWatchedOnce = true
             )
         }
+        scheduleAutoSync()
     }
 
     fun onPlayerSourceSelected(request: PlayerLaunchRequest, stream: StreamSource) {
@@ -2944,6 +3045,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(transform: (ScoldSettings) -> ScoldSettings) {
         val prev = _uiState.value.settings
         val next = transform(prev)
+        lastSettingsUpdatedAt = System.currentTimeMillis()
         _uiState.update { it.copy(settings = next) }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveSettings(next)

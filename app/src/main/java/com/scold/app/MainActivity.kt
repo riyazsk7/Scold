@@ -517,6 +517,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                     onUpdateSettings = viewModel::updateSettings,
                     onSignIn = viewModel::signInWithEmail,
                     onSignUp = viewModel::signUpWithEmail,
+                    onClearAuthError = viewModel::clearAuthError,
+                    onSaveCloudSyncConfig = viewModel::saveCloudSyncConfig,
                     onResetPassword = viewModel::sendPasswordReset,
                     onSignOut = viewModel::signOut,
                     onSyncNow = { viewModel.syncNow(silent = false) },
