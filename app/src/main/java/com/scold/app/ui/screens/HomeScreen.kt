@@ -80,14 +80,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -151,9 +148,7 @@ fun HomeScreen(
 ) {
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var pendingRemoveCw by remember { mutableStateOf<ContinueWatchingItem?>(null) }
-    var pendingRemoveCwBounds by remember { mutableStateOf<Rect?>(null) }
     var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
-    var quickActionBounds by remember { mutableStateOf<Rect?>(null) }
 
     BackHandler(enabled = providerMenuExpanded || pendingRemoveCw != null || quickActionItem != null) {
         when {
@@ -287,10 +282,7 @@ fun HomeScreen(
                                     primaryText = primaryTextColor,
                                     secondaryText = secondaryTextColor,
                                     onClick = { onResumeContinueWatching(item) },
-                                    onLongClick = { rect ->
-                                        pendingRemoveCwBounds = rect
-                                        pendingRemoveCw = item
-                                    }
+                                    onLongClick = { pendingRemoveCw = item }
                                 )
                             }
                         }
@@ -326,10 +318,7 @@ fun HomeScreen(
                                     settings = s,
                                     rankNumber = null,
                                     onClick = { onItemClick(item) },
-                                    onLongClick = { rect ->
-                                        quickActionBounds = rect
-                                        quickActionItem = item
-                                    }
+                                    onLongClick = { quickActionItem = item }
                                 )
                             }
                         }
@@ -429,10 +418,7 @@ fun HomeScreen(
                                 settings = s,
                                 rankNumber = if (isRankedSection && itemIdx < 10) itemIdx + 1 else null,
                                 onClick = { onItemClick(item) },
-                                onLongClick = { rect ->
-                                    quickActionBounds = rect
-                                    quickActionItem = item
-                                }
+                                onLongClick = { quickActionItem = item }
                             )
                         }
                     }
@@ -457,75 +443,151 @@ fun HomeScreen(
             ) {
                 val surfaceStyle = ScoldColors.surfaceStyle
                 val gradOn = ScoldColors.gradientsEnabled
+                val glowOn = ScoldColors.glowEnabled
+                val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
                 val isLight = ScoldColors.isLightMode
                 val isAmoled = ScoldColors.isAmoledMode
                 val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
+                val isDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
                 val pearl = ScoldColors.GlassPearlHighlight
-                val amber = ScoldColors.GlassAmberRim
+                val rim = ScoldColors.GlassAmberRim
+                val toneTint = ScoldColors.GlassWarmTint
                 val sheenOn = ScoldColors.opticalSheenEnabled
+                val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
                 val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null && heroBlurVisibility > 0.02f
-                val topContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
+                val topContentColor = if (isLight && !isDarkTone) ScoldColors.TextPrimary else Color.White
+                val accentStart = ScoldColors.Crimson
+                val accentMid = ScoldColors.GradientMid
+                val accentEnd = ScoldColors.AccentEnd
 
                 val pillBorderBrush = when (surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    "Solid" -> if (glowOn && glowAmt > 0.2f) {
+                        Brush.verticalGradient(listOf(accentStart.copy(alpha = (0.45f * glowAmt).coerceAtMost(0.9f)), ScoldColors.Border))
+                    } else {
+                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    }
                     "Smoky Glass" -> if (isLight) {
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
                     } else {
                         Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.44f),
-                                Color.White.copy(alpha = 0.16f),
-                                Color.White.copy(alpha = 0.28f)
+                                pearl.copy(alpha = (0.42f * str).coerceAtMost(0.85f)),
+                                rim.copy(alpha = (0.18f * str).coerceAtMost(0.45f)),
+                                if (gradOn && glowOn) accentStart.copy(alpha = (0.34f * glowAmt).coerceAtMost(0.75f))
+                                else pearl.copy(alpha = 0.22f)
                             )
                         )
                     }
                     "Frosted Glass" -> if (gradOn) {
-                        Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.78f else 0.34f), ScoldColors.Border))
-                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    else -> if (gradOn || sheenOn) {
-                        val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-                        Brush.linearGradient(
+                        ScoldColors.buildGradientBrush(
                             listOf(
-                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.48f) * str).coerceAtMost(0.95f)),
-                                amber.copy(alpha = (0.28f * str).coerceAtMost(0.50f)),
-                                pearl.copy(alpha = ((if (isLight) 0.65f else 0.28f) * str).coerceAtMost(0.75f))
+                                pearl.copy(alpha = if (isLight) 0.84f else (0.38f * str).coerceAtMost(0.85f)),
+                                rim.copy(alpha = (0.28f * str).coerceAtMost(0.60f)),
+                                if (glowOn) accentStart.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f)) else ScoldColors.Border
                             )
                         )
-                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                }
-                val pillTintOverlay = when (surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-                    "Smoky Glass" -> if (isLight) {
-                        Brush.verticalGradient(listOf(Color(0xAAF7F9FC), Color(0x98E8ECF3)))
                     } else {
-                        Brush.verticalGradient(listOf(Color(0x7424272D), Color(0x8E15171B)))
+                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
                     }
-                    "Frosted Glass" -> {
-                        val top = ScoldColors.SurfaceElevated.copy(alpha = 0.76f)
-                        val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.68f) else top
-                        Brush.verticalGradient(listOf(top, bot))
-                    }
-                    else -> { // Liquid Glass
-                        if (isLightTone && !isLight) {
-                            Brush.verticalGradient(listOf(Color(0x46FFFFFF), Color(0x2AE2E9F4)))
-                        } else if (isAmoled) {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xCC060609),
-                                    if (gradOn) ScoldColors.Crimson.copy(alpha = 0.22f) else Color(0xD8040406)
-                                )
+                    else -> if (gradOn || sheenOn || glowOn) {
+                        ScoldColors.buildGradientBrush(
+                            listOf(
+                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.50f) * str).coerceAtMost(0.95f)),
+                                rim.copy(alpha = (0.30f * str).coerceAtMost(0.55f)),
+                                if (glowOn && glowAmt > 0.05f) accentStart.copy(alpha = (0.42f * glowAmt).coerceAtMost(0.85f))
+                                else pearl.copy(alpha = ((if (isLight) 0.65f else 0.28f) * str).coerceAtMost(0.75f)),
+                                if (gradOn && glowOn) accentEnd.copy(alpha = (0.30f * glowAmt).coerceAtMost(0.72f))
+                                else rim.copy(alpha = (0.24f * str).coerceAtMost(0.45f))
                             )
-                        } else if (isLight) {
-                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.76f)
-                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.14f) else ScoldColors.Surface.copy(alpha = 0.70f)
-                            Brush.horizontalGradient(listOf(left, right))
-                        } else {
-                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.62f)
-                            val mid = if (gradOn) ScoldColors.GlassFill.copy(alpha = 0.56f) else left
-                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.24f) else left
-                            Brush.horizontalGradient(listOf(left, mid, right))
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    }
+                }
+
+                val pillTintOverlay = when (surfaceStyle) {
+                    "Solid" -> if (gradOn && !isAmoled) {
+                        ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.SurfaceElevated,
+                                ScoldColors.Surface.copy(alpha = 0.96f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                    }
+                    "Smoky Glass" -> when {
+                        isLight && !isDarkTone -> Brush.verticalGradient(listOf(Color(0xDDF4F6FA), Color(0xCCDFE4ED)))
+                        isAmoled && !isLightTone -> Brush.verticalGradient(listOf(Color(0xD407070A), Color(0xE0020203)))
+                        isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x36DDE5F0)))
+                        else -> ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.SurfaceElevated.copy(alpha = 0.78f),
+                                toneTint.copy(alpha = 0.84f),
+                                if (gradOn && glowOn) accentStart.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.32f))
+                                else ScoldColors.Background.copy(alpha = 0.88f)
+                            )
+                        )
+                    }
+                    "Frosted Glass" -> when {
+                        isAmoled && !isLightTone -> Brush.verticalGradient(listOf(Color(0xE6050507), Color(0xF0000000)))
+                        isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x4CFFFFFF), Color(0x30E4EBF5)))
+                        gradOn -> ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.SurfaceElevated.copy(alpha = 0.82f),
+                                toneTint.copy(alpha = 0.76f),
+                                if (glowOn) accentStart.copy(alpha = (0.16f * glowAmt).coerceAtMost(0.34f))
+                                else ScoldColors.Surface.copy(alpha = 0.74f)
+                            )
+                        )
+                        else -> {
+                            val c = ScoldColors.SurfaceElevated.copy(alpha = 0.82f)
+                            Brush.verticalGradient(listOf(c, c))
                         }
                     }
+                    else -> { // Liquid Glass — obeys ALL Appearance themes, glass tones, gradients, glow & AMOLED
+                        when {
+                            isLightTone && !isLight -> ScoldColors.buildGradientBrush(
+                                listOf(
+                                    Color(0x4EFFFFFF),
+                                    Color(0x32E4EBF5),
+                                    if (gradOn) accentStart.copy(alpha = 0.14f) else Color(0x28DCE4F0)
+                                )
+                            )
+                            isAmoled -> ScoldColors.buildGradientBrush(
+                                listOf(
+                                    Color(0xD8040406),
+                                    if (gradOn && glowOn) accentStart.copy(alpha = (0.22f * glowAmt).coerceAtMost(0.42f))
+                                    else Color(0xE0020203),
+                                    if (gradOn && glowOn) accentEnd.copy(alpha = (0.16f * glowAmt).coerceAtMost(0.32f))
+                                    else Color(0xE8000000)
+                                )
+                            )
+                            isLight -> ScoldColors.buildGradientBrush(
+                                listOf(
+                                    ScoldColors.GlassFillElevated.copy(alpha = if (isDarkTone) 0.78f else 0.86f),
+                                    ScoldColors.Surface.copy(alpha = 0.74f),
+                                    if (gradOn) accentStart.copy(alpha = 0.18f) else ScoldColors.SurfaceElevated.copy(alpha = 0.76f)
+                                )
+                            )
+                            else -> ScoldColors.buildGradientBrush(
+                                listOf(
+                                    ScoldColors.GlassFillElevated.copy(alpha = 0.72f),
+                                    toneTint.copy(alpha = 0.68f),
+                                    if (gradOn) accentStart.copy(alpha = (0.22f * glowAmt.coerceAtLeast(0.5f)).coerceAtMost(0.42f))
+                                    else ScoldColors.GlassFill.copy(alpha = 0.68f),
+                                    if (gradOn) accentMid.copy(alpha = (0.14f * glowAmt.coerceAtLeast(0.5f)).coerceAtMost(0.30f))
+                                    else ScoldColors.GlassFill.copy(alpha = 0.68f)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val pillElev = when (surfaceStyle) {
+                    "Solid" -> 4.dp
+                    "Frosted Glass" -> 8.dp
+                    else -> 12.dp
                 }
 
                 val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
@@ -577,6 +639,12 @@ fun HomeScreen(
                             modifier = Modifier
                                 .height(pillHeight)
                                 .widthIn(max = (228f * pScale.coerceAtMost(1.22f)).dp)
+                                .adaptiveShadow(
+                                    elevation = pillElev,
+                                    shape = CircleShape,
+                                    ambientAlpha = 0.56f,
+                                    spotAlpha = 0.72f
+                                )
                                 .clip(CircleShape)
                                 .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true },
                             contentAlignment = Alignment.Center
@@ -673,6 +741,12 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .size((42f * pScale.coerceIn(0.88f, 1.12f)).dp)
+                                .adaptiveShadow(
+                                    elevation = pillElev,
+                                    shape = CircleShape,
+                                    ambientAlpha = 0.56f,
+                                    spotAlpha = 0.72f
+                                )
                                 .clip(CircleShape)
                                 .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onNavigateToSearch),
                             contentAlignment = Alignment.Center
@@ -697,6 +771,10 @@ fun HomeScreen(
                                     .matchParentSize()
                                     .background(pillTintOverlay, CircleShape)
                                     .border(1.dp, pillBorderBrush, CircleShape)
+                                    .let { m ->
+                                        if (surfaceStyle == "Liquid Glass" && sheenOn) m.adaptiveGlassSheen(cornerRadius = 21.dp, topAlpha = 0.14f, isLight = isLight)
+                                        else m
+                                    }
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -785,7 +863,7 @@ fun HomeScreen(
                                     },
                                     size = 32.dp,
                                     iconSize = 16.dp,
-                                    containerColor = Color(0x52281F19)
+                                    containerColor = ScoldColors.GlassFillElevated
                                 )
                                 GlassCircleButton(
                                     icon = Icons.Rounded.Close,
@@ -793,7 +871,7 @@ fun HomeScreen(
                                     onClick = { providerMenuExpanded = false },
                                     size = 32.dp,
                                     iconSize = 16.dp,
-                                    containerColor = Color(0x52281F19)
+                                    containerColor = ScoldColors.GlassFillElevated
                                 )
                             }
                         }
@@ -886,15 +964,11 @@ fun HomeScreen(
             }
         }
 
-        // Clean Modern Image 4 Keep Watching Options Modal with smooth expand-poster morph animation
+        // Clean Modern Image 4 Keep Watching Options Modal with smooth fade + scale transition
         pendingRemoveCw?.let { target ->
             com.scold.app.ui.components.KeepWatchingOptionsModal(
                 item = target,
-                originRect = pendingRemoveCwBounds,
-                onDismiss = {
-                    pendingRemoveCw = null
-                    pendingRemoveCwBounds = null
-                },
+                onDismiss = { pendingRemoveCw = null },
                 onResume = { onResumeContinueWatching(target) },
                 onOpenDetails = {
                     onItemClick(
@@ -912,7 +986,7 @@ fun HomeScreen(
             )
         }
 
-        // Poster Hold Quick-Actions Popup with smooth expand-poster morph animation
+        // Poster Hold Quick-Actions Popup with smooth fade + scale transition
         quickActionItem?.let { item ->
             val cwMatch = state.continueWatching.firstOrNull {
                 it.id == item.id || (it.url == item.url && it.providerName.equals(item.providerName, ignoreCase = true))
@@ -921,11 +995,7 @@ fun HomeScreen(
                 item = item,
                 inMyList = item.id in myListIds,
                 keepWatchingItem = cwMatch,
-                originRect = quickActionBounds,
-                onDismiss = {
-                    quickActionItem = null
-                    quickActionBounds = null
-                },
+                onDismiss = { quickActionItem = null },
                 onResume = cwMatch?.let { cw -> { onResumeContinueWatching(cw) } },
                 onChooseStream = { onChooseStream(item) },
                 onToggleMyList = { onToggleMyList(item) },
@@ -1446,7 +1516,7 @@ private fun ReferenceKeepWatchingCard(
     primaryText: Color,
     secondaryText: Color,
     onClick: () -> Unit,
-    onLongClick: (Rect?) -> Unit
+    onLongClick: () -> Unit
 ) {
     val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
         when {
@@ -1470,16 +1540,13 @@ private fun ReferenceKeepWatchingCard(
     val shape = RoundedCornerShape(cornerRadius)
     val cardWidth = if (wideBackdrop) 224.dp else 146.dp
     val ratio = if (wideBackdrop) 16f / 9f else 2f / 3f
-    var cardBounds by remember { mutableStateOf<Rect?>(null) }
-
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { onLongClick(cardBounds) }
+                onLongClick = onLongClick
             )
     ) {
         Box(
@@ -1502,7 +1569,7 @@ private fun ReferenceKeepWatchingCard(
                     .fillMaxWidth()
                     .height(if (wideBackdrop) 62.dp else 44.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0705))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             )
             if (wideBackdrop) {
                 Box(
@@ -1591,7 +1658,7 @@ private fun ReferencePosterCard(
     settings: ScoldSettings,
     rankNumber: Int? = null,
     onClick: () -> Unit,
-    onLongClick: ((Rect?) -> Unit)? = null
+    onLongClick: (() -> Unit)? = null
 ) {
     val badge = if (settings.homeCardShowQuality) remember(item.quality) { normalizeQualityBadge(item.quality) } else null
     val aspect = when (settings.homeCardStyle) {
@@ -1623,16 +1690,13 @@ private fun ReferencePosterCard(
     } else {
         item.posterUrl ?: item.backgroundUrl
     }
-    var cardBounds by remember { mutableStateOf<Rect?>(null) }
-
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onLongClick?.let { handler -> { handler(cardBounds) } }
+                onLongClick = onLongClick
             )
     ) {
         Box(
@@ -1726,7 +1790,7 @@ private fun ReferencePosterCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD90A0705))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000))))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     Column {

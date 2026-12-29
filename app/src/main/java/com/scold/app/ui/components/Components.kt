@@ -450,8 +450,8 @@ fun HeroCarousel(
     val topVignette = remember {
         Brush.verticalGradient(
             listOf(
-                Color(0xCC0A0705),
-                Color(0x4D0A0705),
+                Color(0xCC000000),
+                Color(0x4D000000),
                 Color.Transparent
             )
         )
@@ -585,7 +585,7 @@ fun HeroCarousel(
                                 .clip(CircleShape)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(ScoldColors.GlassPearlHighlight, Color(0xFFF3E7D8))
+                                        listOf(ScoldColors.GlassPearlHighlight, Color(0xFFE4E7EE))
                                     ),
                                     CircleShape
                                 )
@@ -606,12 +606,12 @@ fun HeroCarousel(
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color(0xFF140E0A),
+                                    tint = Color(0xFF0E1116),
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
                                     "Watch Now",
-                                    color = Color(0xFF140E0A),
+                                    color = Color(0xFF0E1116),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )
@@ -627,8 +627,8 @@ fun HeroCarousel(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.34f) else Color(0x52FFF8EE),
-                                            if (inMyList) ScoldColors.AccentEnd.copy(alpha = 0.24f) else Color(0x52241C16)
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.34f) else Color(0x38FFFFFF),
+                                            if (inMyList) ScoldColors.AccentEnd.copy(alpha = 0.24f) else Color(0x52181A20)
                                         )
                                     ),
                                     CircleShape
@@ -675,7 +675,7 @@ fun HeroCarousel(
                             onClick = { onInfoClick(item) },
                             size = 48.dp,
                             iconSize = 20.dp,
-                            containerColor = Color(0x66221A15)
+                            containerColor = Color(0x6616181D)
                         )
                     }
                 }
@@ -723,8 +723,8 @@ fun SmallPill(
 ) {
     val bg = when {
         highlight -> ScoldColors.Crimson.copy(alpha = 0.28f)
-        isRating -> Color(0x992E220E)
-        forceDarkGlass -> Color(0x70221A15)
+        isRating -> Color(0x991C1F26)
+        forceDarkGlass -> Color(0x7016181D)
         else -> ScoldColors.GlassFill
     }
     val borderColor = when {
@@ -756,9 +756,9 @@ fun SmallPill(
     }
 }
 
-private val PosterBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x730A0705)))
+private val PosterBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x73000000)))
 private val ContinueWatchingScrim = Brush.verticalGradient(
-    listOf(Color(0x1A0A0705), Color(0x400A0705), Color(0xCC0A0705))
+    listOf(Color(0x1A000000), Color(0x40000000), Color(0xCC000000))
 )
 
 @Composable
@@ -1019,7 +1019,7 @@ fun ContinueWatchingCard(
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xE0FFF8EE), Color(0xA6E6D4C0))
+                                listOf(Color(0xE0FFFFFF), Color(0xA6D0D5DD))
                             ),
                             CircleShape
                         )
@@ -1029,14 +1029,14 @@ fun ContinueWatchingCard(
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = "Resume",
-                        tint = Color(0xFF140E0A),
+                        tint = Color(0xFF0E1116),
                         modifier = Modifier.size(23.dp)
                     )
                 }
                 item.remainingLabel?.let { left ->
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xB81A1410),
+                        color = Color(0xB814161A),
                         border = BorderStroke(0.6.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.22f)),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -1126,7 +1126,7 @@ fun AddRepoDialog(
     var urlText by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFCFA) else Color(0xEB1E1814),
+        containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
         shape = RoundedCornerShape(28.dp),
         title = {
             Text("Add CloudStream Repository", style = MaterialTheme.typography.titleLarge)
@@ -1182,13 +1182,12 @@ fun AddRepoDialog(
 }
 
 /**
- * Clean, modern popup modal matching the exact Image 4 design with fluid
- * hold-poster → expand-poster → morph-into-popup animation.
+ * Clean, modern popup modal matching the exact Image 4 design with a smooth
+ * fade + scale modal transition (no expanding/flying poster morph).
  */
 @Composable
 fun KeepWatchingOptionsModal(
     item: ContinueWatchingItem,
-    originRect: androidx.compose.ui.geometry.Rect? = null,
     onDismiss: () -> Unit,
     onResume: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -1208,13 +1207,9 @@ fun KeepWatchingOptionsModal(
             else -> "Continue"
         }
     }
-    MorphingPosterModalHost(
-        posterUrl = item.posterUrl ?: item.backgroundUrl,
-        posterHeaders = emptyMap(),
-        posterContentDescription = item.title,
-        originRect = originRect,
+    SmoothPosterModalHost(
         onDismiss = onDismiss
-    ) { cardProgress, headerPosterAlpha, animateDismiss ->
+    ) { animateDismiss ->
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1228,7 +1223,6 @@ fun KeepWatchingOptionsModal(
                     modifier = Modifier
                         .width(62.dp)
                         .height(90.dp)
-                        .graphicsLayer { alpha = headerPosterAlpha }
                         .clip(RoundedCornerShape(11.dp))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
                 ) {
@@ -1294,64 +1288,53 @@ fun KeepWatchingOptionsModal(
 
             Spacer(Modifier.height(2.dp))
 
-            // Stacked Image 4 Action Buttons with staggered reveal
+            // Stacked Image 4 Action Buttons
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                StaggeredActionSlot(progress = cardProgress, start = 0.18f) {
-                    QuickActionOptionRow(
-                        icon = Icons.Rounded.PlayArrow,
-                        title = "Resume Watching",
-                        subtitle = listOfNotNull(episodeShortLine, item.remainingLabel).joinToString("  •  "),
-                        style = QuickActionCardStyle.PrimaryAmber,
-                        onClick = { animateDismiss(onResume) }
-                    )
-                }
-                StaggeredActionSlot(progress = cardProgress, start = 0.30f) {
-                    QuickActionOptionRow(
-                        icon = Icons.Outlined.Info,
-                        title = "Page Details",
-                        subtitle = "View full info, episodes & sources",
-                        style = QuickActionCardStyle.NeutralGlass,
-                        showChevron = true,
-                        onClick = { animateDismiss(onOpenDetails) }
-                    )
-                }
-                StaggeredActionSlot(progress = cardProgress, start = 0.42f) {
-                    QuickActionOptionRow(
-                        icon = Icons.Outlined.RemoveCircleOutline,
-                        title = "Remove from Keep Watching",
-                        subtitle = "Hide this title from your continue row",
-                        style = QuickActionCardStyle.DestructiveBurgundy,
-                        onClick = { animateDismiss(onRemove) }
-                    )
-                }
+                QuickActionOptionRow(
+                    icon = Icons.Rounded.PlayArrow,
+                    title = "Resume Watching",
+                    subtitle = listOfNotNull(episodeShortLine, item.remainingLabel).joinToString("  •  "),
+                    style = QuickActionCardStyle.PrimaryAmber,
+                    onClick = { animateDismiss(onResume) }
+                )
+                QuickActionOptionRow(
+                    icon = Icons.Outlined.Info,
+                    title = "Page Details",
+                    subtitle = "View full info, episodes & sources",
+                    style = QuickActionCardStyle.NeutralGlass,
+                    showChevron = true,
+                    onClick = { animateDismiss(onOpenDetails) }
+                )
+                QuickActionOptionRow(
+                    icon = Icons.Outlined.RemoveCircleOutline,
+                    title = "Remove from Keep Watching",
+                    subtitle = "Hide this title from your continue row",
+                    style = QuickActionCardStyle.DestructiveBurgundy,
+                    onClick = { animateDismiss(onRemove) }
+                )
             }
         }
     }
 }
 
 /**
- * Small sleek popup triggered when holding (long-pressing) any poster.
- * Expands smoothly from the held poster's screen bounds and morphs into the Image 4 card.
+ * Sleek popup triggered when holding (long-pressing) any poster.
+ * Uses a clean smooth fade + scale popup transition.
  */
 @Composable
 fun PosterQuickActionsModal(
     item: MediaItem,
     inMyList: Boolean,
     keepWatchingItem: ContinueWatchingItem? = null,
-    originRect: androidx.compose.ui.geometry.Rect? = null,
     onDismiss: () -> Unit,
     onResume: (() -> Unit)? = null,
     onChooseStream: () -> Unit,
     onToggleMyList: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
-    MorphingPosterModalHost(
-        posterUrl = item.posterUrl ?: item.backgroundUrl,
-        posterHeaders = item.posterHeaders,
-        posterContentDescription = item.title,
-        originRect = originRect,
+    SmoothPosterModalHost(
         onDismiss = onDismiss
-    ) { cardProgress, headerPosterAlpha, animateDismiss ->
+    ) { animateDismiss ->
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1364,7 +1347,6 @@ fun PosterQuickActionsModal(
                     modifier = Modifier
                         .width(60.dp)
                         .height(86.dp)
-                        .graphicsLayer { alpha = headerPosterAlpha }
                         .clip(RoundedCornerShape(11.dp))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
                 ) {
@@ -1438,7 +1420,6 @@ fun PosterQuickActionsModal(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val hasResume = keepWatchingItem != null && onResume != null
-                var step = 0
                 if (hasResume && keepWatchingItem != null) {
                     val resumeSub = listOfNotNull(
                         keepWatchingItem.episodeLabel ?: keepWatchingItem.let {
@@ -1446,88 +1427,66 @@ fun PosterQuickActionsModal(
                         },
                         keepWatchingItem.remainingLabel
                     ).joinToString("  •  ").ifBlank { "Continue where you left off" }
-                    StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
-                        QuickActionOptionRow(
-                            icon = Icons.Rounded.PlayArrow,
-                            title = "Resume Watching",
-                            subtitle = resumeSub,
-                            style = QuickActionCardStyle.PrimaryAmber,
-                            onClick = { animateDismiss { onResume?.invoke() } }
-                        )
-                    }
-                    step++
-                }
-                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
                     QuickActionOptionRow(
-                        icon = Icons.Rounded.Tune,
-                        title = "Choose Stream",
-                        subtitle = "Pick server & quality manually",
-                        style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
-                        showChevron = hasResume,
-                        onClick = { animateDismiss(onChooseStream) }
+                        icon = Icons.Rounded.PlayArrow,
+                        title = "Resume Watching",
+                        subtitle = resumeSub,
+                        style = QuickActionCardStyle.PrimaryAmber,
+                        onClick = { animateDismiss { onResume?.invoke() } }
                     )
                 }
-                step++
-                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
-                    QuickActionOptionRow(
-                        icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
-                        title = if (inMyList) "Remove from My List" else "Add to My List",
-                        subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
-                        style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
-                        showChevron = !inMyList,
-                        onClick = { animateDismiss(onToggleMyList) }
-                    )
-                }
-                step++
-                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
-                    QuickActionOptionRow(
-                        icon = Icons.Outlined.Info,
-                        title = "Page Details",
-                        subtitle = "View full info, episodes & sources",
-                        style = QuickActionCardStyle.NeutralGlass,
-                        showChevron = true,
-                        onClick = { animateDismiss(onOpenDetails) }
-                    )
-                }
+                QuickActionOptionRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "Choose Stream",
+                    subtitle = "Pick server & quality manually",
+                    style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
+                    showChevron = hasResume,
+                    onClick = { animateDismiss(onChooseStream) }
+                )
+                QuickActionOptionRow(
+                    icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+                    title = if (inMyList) "Remove from My List" else "Add to My List",
+                    subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
+                    style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
+                    showChevron = !inMyList,
+                    onClick = { animateDismiss(onToggleMyList) }
+                )
+                QuickActionOptionRow(
+                    icon = Icons.Outlined.Info,
+                    title = "Page Details",
+                    subtitle = "View full info, episodes & sources",
+                    style = QuickActionCardStyle.NeutralGlass,
+                    showChevron = true,
+                    onClick = { animateDismiss(onOpenDetails) }
+                )
             }
         }
     }
 }
 
 /**
- * Shared fluid hero transition host: expands the held poster smoothly from its
- * exact screen rectangle (`originRect`) upward toward the center, then unfolds
- * the dark frosted Image 4 modal card around it while the poster glides cleanly
- * into its thumbnail slot. Dismissing reverses the transition smoothly.
+ * Clean, lightweight popup modal host with smooth fade + gentle scale animation.
  */
 @Composable
-private fun MorphingPosterModalHost(
-    posterUrl: String?,
-    posterHeaders: Map<String, String>,
-    posterContentDescription: String,
-    originRect: androidx.compose.ui.geometry.Rect?,
+private fun SmoothPosterModalHost(
     onDismiss: () -> Unit,
-    content: @Composable (cardProgress: Float, headerPosterAlpha: Float, animateDismiss: (() -> Unit) -> Unit) -> Unit
+    content: @Composable (animateDismiss: (() -> Unit) -> Unit) -> Unit
 ) {
     val progress = remember { androidx.compose.animation.core.Animatable(0f) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     var closing by remember { mutableStateOf(false) }
     var pendingAfterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = 0.78f,
-                stiffness = 290f
-            )
+            animationSpec = tween(durationMillis = 190, easing = androidx.compose.animation.core.FastOutSlowInEasing)
         )
     }
     LaunchedEffect(closing) {
         if (closing) {
             progress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 140, easing = androidx.compose.animation.core.FastOutSlowInEasing)
             )
             val after = pendingAfterClose
             pendingAfterClose = null
@@ -1543,39 +1502,28 @@ private fun MorphingPosterModalHost(
         }
     }
 
-    val p = progress.value.coerceIn(0f, 1.08f)
-    val backdropAlpha = (p * 1.25f).coerceIn(0f, 1f)
-    // Modal card unfolds smoothly as poster reaches its expanded peak
-    val cardP = ((p - 0.24f) / 0.76f).coerceIn(0f, 1f)
+    val p = progress.value.coerceIn(0f, 1f)
     val cardShape = RoundedCornerShape(28.dp)
-    val showFlyingPoster = originRect != null && p < 0.96f
-    val headerPosterAlpha = if (originRect == null) 1f else ((p - 0.72f) / 0.24f).coerceIn(0f, 1f)
 
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.66f * backdropAlpha))
+            .background(Color.Black.copy(alpha = 0.64f * p))
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
             ) { triggerDismiss {} },
         contentAlignment = Alignment.Center
     ) {
-        val rootW = constraints.maxWidth.toFloat()
-        val rootH = constraints.maxHeight.toFloat()
-
-        // Smoothly unfolding Image 4 modal card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .graphicsLayer {
-                    val sx = 0.86f + 0.14f * cardP
-                    val sy = 0.72f + 0.28f * cardP
-                    scaleX = sx
-                    scaleY = sy
-                    alpha = cardP
-                    translationY = (1f - cardP) * 32f
+                    val s = 0.94f + 0.06f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p
                 }
                 .clip(cardShape)
                 .background(
@@ -1600,90 +1548,8 @@ private fun MorphingPosterModalHost(
                     indication = null
                 ) {}
         ) {
-            content(cardP, headerPosterAlpha, triggerDismiss)
+            content(triggerDismiss)
         }
-
-        // Flying expanding hero poster transitioning from grid bounds → expanded pop → modal thumbnail slot
-        if (showFlyingPoster && originRect != null) {
-            val midW = (rootW * 0.48f).coerceIn(originRect.width, with(density) { 210.dp.toPx() })
-            val midH = midW * 1.48f
-            val midX = (rootW - midW) * 0.5f
-            val midY = (rootH - midH) * 0.34f
-
-            val endW = with(density) { 62.dp.toPx() }
-            val endH = with(density) { 90.dp.toPx() }
-            val endX = with(density) { 38.dp.toPx() }
-            val endY = (rootH * 0.5f) - with(density) { 172.dp.toPx() }
-
-            val curX: Float
-            val curY: Float
-            val curW: Float
-            val curH: Float
-            val curRadiusDp: Float
-            if (p < 0.48f) {
-                val u = (p / 0.48f).coerceIn(0f, 1f)
-                val e = androidx.compose.animation.core.FastOutSlowInEasing.transform(u)
-                curX = originRect.left + (midX - originRect.left) * e
-                curY = originRect.top + (midY - originRect.top) * e
-                curW = originRect.width + (midW - originRect.width) * e
-                curH = originRect.height + (midH - originRect.height) * e
-                curRadiusDp = 14f + 6f * e
-            } else {
-                val u = ((p - 0.48f) / 0.48f).coerceIn(0f, 1f)
-                val e = androidx.compose.animation.core.FastOutSlowInEasing.transform(u)
-                curX = midX + (endX - midX) * e
-                curY = midY + (endY - midY) * e
-                curW = midW + (endW - midW) * e
-                curH = midH + (endH - midH) * e
-                curRadiusDp = 20f - 9f * e
-            }
-
-            val flyingAlpha = if (p > 0.72f) (1f - (p - 0.72f) / 0.24f).coerceIn(0f, 1f) else 1f
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .graphicsLayer {
-                        translationX = curX
-                        translationY = curY
-                        alpha = flyingAlpha
-                    }
-                    .width(with(density) { curW.toDp() })
-                    .height(with(density) { curH.toDp() })
-                    .adaptiveShadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(curRadiusDp.dp),
-                        ambientAlpha = 0.7f,
-                        spotAlpha = 0.85f
-                    )
-                    .clip(RoundedCornerShape(curRadiusDp.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(curRadiusDp.dp))
-            ) {
-                ScoldImage(
-                    url = posterUrl,
-                    headers = posterHeaders,
-                    contentDescription = posterContentDescription,
-                    sizePx = 420,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StaggeredActionSlot(
-    progress: Float,
-    start: Float,
-    content: @Composable () -> Unit
-) {
-    val slotP = ((progress - start) / (1f - start).coerceAtLeast(0.15f)).coerceIn(0f, 1f)
-    Box(
-        modifier = Modifier.graphicsLayer {
-            alpha = slotP
-            translationY = (1f - slotP) * 22f
-        }
-    ) {
-        content()
     }
 }
 

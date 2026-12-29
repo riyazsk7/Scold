@@ -1506,30 +1506,90 @@ fun LoadingDesignPreviewCard(
                     }
                 }
             }
-            else -> { // Horizontal Dock
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ScoldColors.GlassFillElevated.copy(alpha = 0.85f),
-                        border = BorderStroke(0.8.dp, Color.White.copy(0.24f)),
-                        modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+            else -> { // Horizontal Dock (Reference Image 1 layout)
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x9915171C))
+                                .border(0.6.dp, Color.White.copy(0.28f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column {
-                                Text("INTERSTELLAR", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Black)
-                                Text("4K · HubCloud · 6.2 GB", color = Color.White.copy(0.68f), fontSize = 7.5.sp)
-                            }
+                            Text("×", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x9915171C))
+                                .border(0.6.dp, Color.White.copy(0.26f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Resuming...", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x9915171C))
+                                .border(0.6.dp, Color.White.copy(0.26f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("● 4K UHD", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            "INTERSTELLAR",
+                            color = Color.White,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.2.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(0.18f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(listOf(accent.copy(0.6f), accentBright, Color.White)))
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .clip(CircleShape)
+                            .background(Color(0xA6121418))
+                            .border(0.6.dp, Color.White.copy(0.24f), CircleShape)
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("Source" to false, "Auto" to false, "Checking" to false, "Select" to true, "Cancel" to false).forEach { (label, hi) ->
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(accent)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .background(if (hi) accent.copy(0.28f) else Color(0x9923262E))
+                                    .border(0.5.dp, if (hi) accentBright.copy(0.8f) else Color.White.copy(0.22f), CircleShape)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
                             ) {
-                                Text("Sources (4)", color = Color.White, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                Text(label, color = Color.White, fontSize = 5.8.sp, fontWeight = if (hi) FontWeight.Bold else FontWeight.Medium)
                             }
                         }
                     }

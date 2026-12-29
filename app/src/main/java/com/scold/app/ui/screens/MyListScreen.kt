@@ -108,7 +108,7 @@ fun MyListScreen(
     if (showClearDownloadsDialog) {
         AlertDialog(
             onDismissRequest = { showClearDownloadsDialog = false },
-            containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFCFA) else Color(0xEB1E1814),
+            containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
             shape = RoundedCornerShape(28.dp),
             title = { Text("Clear all downloads?", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
@@ -759,7 +759,7 @@ private fun DownloadGroupPosterCard(
                     .fillMaxWidth()
                     .height(54.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0705))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             )
 
             // Top-right corner badge: Episode count for multi-episode playlists, or quality badge for single movie

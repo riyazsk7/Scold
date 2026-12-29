@@ -31,20 +31,20 @@ import androidx.compose.ui.unit.sp
  * - Live font scaling & UI density
  */
 object ScoldColors {
-    var Background by mutableStateOf(Color(0xFF0A0807))
+    var Background by mutableStateOf(Color(0xFF08090C))
         private set
-    var Surface by mutableStateOf(Color(0xCC161210))
+    var Surface by mutableStateOf(Color(0xCC111318))
         private set
-    var SurfaceElevated by mutableStateOf(Color(0xDB211B17))
+    var SurfaceElevated by mutableStateOf(Color(0xDB191C23))
         private set
-    var SurfaceBright by mutableStateOf(Color(0xE62E251F))
+    var SurfaceBright by mutableStateOf(Color(0xE6242832))
         private set
-    var Border by mutableStateOf(Color(0x2EFFF9F0))
+    var Border by mutableStateOf(Color(0x2EFFFFFF))
         private set
 
-    var GlassFill by mutableStateOf(Color(0xA61D1714))
+    var GlassFill by mutableStateOf(Color(0xA6101114))
         private set
-    var GlassFillElevated by mutableStateOf(Color(0xC228201B))
+    var GlassFillElevated by mutableStateOf(Color(0xC216181D))
         private set
 
     var isLightMode by mutableStateOf(false)
@@ -166,21 +166,21 @@ object ScoldColors {
     var GlassEdgeBrush: Brush by mutableStateOf(
         Brush.linearGradient(
             listOf(
-                Color(0xFFFFF8EE).copy(alpha = 0.38f),
-                Color(0xFFD9A773).copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.38f),
+                Color(0xFFC8CED6).copy(alpha = 0.16f),
                 Color.White.copy(alpha = 0.06f),
-                Color(0xFFD9A773).copy(alpha = 0.14f),
-                Color(0xFFFFF8EE).copy(alpha = 0.24f)
+                Color(0xFFC8CED6).copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.24f)
             )
         )
     )
         private set
 
-    var TextPrimary by mutableStateOf(Color(0xFFFAF6F1))
+    var TextPrimary by mutableStateOf(Color(0xFFF6F7F9))
         private set
-    var TextSecondary by mutableStateOf(Color(0xFFC2B7AC))
+    var TextSecondary by mutableStateOf(Color(0xFFAAB0BC))
         private set
-    var TextMuted by mutableStateOf(Color(0xFF8A7E73))
+    var TextMuted by mutableStateOf(Color(0xFF737985))
         private set
 
     val Success = Color(0xFF34D399)

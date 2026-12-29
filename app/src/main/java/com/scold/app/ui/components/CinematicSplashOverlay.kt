@@ -947,7 +947,7 @@ fun CinematicSplashOverlay(
                 ) {
                     ScoldWordmark(
                         height = 46.dp,
-                        primaryColor = Color(0xFFFFF8EE),
+                        primaryColor = Color.White,
                         accentColor = Color(0xFFE69D38),
                         glowAlpha = 0.65f * focus,
                         shimmerProgress = if (t > 0.44f) sheen else -1f

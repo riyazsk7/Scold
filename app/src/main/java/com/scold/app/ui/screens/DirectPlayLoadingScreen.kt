@@ -14,14 +14,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sd
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
@@ -69,23 +69,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.data.model.StreamSource
 import com.scold.app.data.store.SelectedSourceTempStore
-import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldLogoImage
@@ -94,20 +102,19 @@ import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.DirectPlayOverlayState
 import com.scold.app.ui.theme.ScoldColors
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Clean, modern **full-screen poster** loading screen supporting 7 distinct animated designs:
- * Horizontal Dock, Centered Cinema, Minimal Pulse, Orbital Ring, Spotlight Split,
- * Wave Equalizer, and Neon Glass.
+ * Full-screen cinematic loading screen matching the sleek centered reference layout:
+ * - Floating top bar: Circular X button, centered ring-spinner status pill, right status + quality pill
+ * - Center hero: Movie/show logo or classic serif uppercase title + glowing horizontal pill progress bar
+ * - Bottom floating glass capsule dock with 5 distinct pills:
+ *   Source, Auto, Checking..., Select Source (highlighted), and Cancel
+ * - Smooth expandable Select Source drawer above the dock when manual selection is opened.
+ * Supports 7 animated designs while defaulting to the exact reference layout ("Horizontal Dock").
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DirectPlayLoadingScreen(
     overlay: DirectPlayOverlayState,
@@ -120,7 +127,7 @@ fun DirectPlayLoadingScreen(
     BackHandler(onBack = onCancel)
 
     val reducedMotion = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "dp_horizontal")
+    val transition = rememberInfiniteTransition(label = "dp_loader")
 
     val bgScale by if (reducedMotion) {
         remember { mutableFloatStateOf(1.01f) }
@@ -129,7 +136,7 @@ fun DirectPlayLoadingScreen(
             initialValue = 1.00f,
             targetValue = 1.06f,
             animationSpec = infiniteRepeatable(
-                animation = tween(12_000, easing = FastOutSlowInEasing),
+                animation = tween(14_000, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "dp_bg_scale"
@@ -140,24 +147,52 @@ fun DirectPlayLoadingScreen(
         remember { mutableFloatStateOf(1f) }
     } else {
         transition.animateFloat(
-            initialValue = 0.42f,
+            initialValue = 0.45f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(850, easing = LinearEasing),
+                animation = tween(900, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "dp_pulse"
         )
     }
 
-    val shimmerShift by if (reducedMotion || !overlay.isFetching) {
-        remember { mutableFloatStateOf(0.5f) }
+    val spinAngle by if (reducedMotion) {
+        remember { mutableFloatStateOf(0f) }
     } else {
         transition.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.25f,
+            initialValue = 0f,
+            targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1350, easing = LinearEasing),
+                animation = tween(1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dp_spin"
+        )
+    }
+
+    val barProgress by if (reducedMotion || !overlay.isFetching) {
+        remember { mutableFloatStateOf(if (overlay.streams.isNotEmpty()) 1f else 0.48f) }
+    } else {
+        transition.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "dp_bar_progress"
+        )
+    }
+
+    val shimmerShift by if (reducedMotion || !overlay.isFetching) {
+        remember { mutableFloatStateOf(0.6f) }
+    } else {
+        transition.animateFloat(
+            initialValue = -0.2f,
+            targetValue = 1.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "dp_shimmer"
@@ -179,9 +214,15 @@ fun DirectPlayLoadingScreen(
         ?: overlay.lockedSourceKey?.takeIf { it.isNotBlank() }
         ?: overlay.providerName.ifBlank { "Auto" }
 
-    val displayQuality = activeStream?.qualityLabel?.takeIf { it.isNotBlank() }
+    val displayQualityRaw = activeStream?.qualityLabel?.takeIf { it.isNotBlank() }
         ?: overlay.preferredQuality.takeIf { it.isNotBlank() }
         ?: "Auto"
+
+    val displayQualityTag = when {
+        displayQualityRaw.equals("4K", ignoreCase = true) || displayQualityRaw == "2160p" -> "4K UHD"
+        displayQualityRaw.equals("Auto", ignoreCase = true) -> "AUTO"
+        else -> displayQualityRaw.uppercase()
+    }
 
     val displaySize = when {
         activeStream != null && !activeStream.sizeLabel.isNullOrBlank() -> activeStream.sizeLabel
@@ -192,40 +233,72 @@ fun DirectPlayLoadingScreen(
         else -> "—"
     }
 
-    val resumeBadge = remember(overlay.resumePositionMs, overlay.durationMs) {
-        if (overlay.resumePositionMs <= 15_000L) null
-        else {
-            val pos = formatClock(overlay.resumePositionMs)
-            if (overlay.durationMs > overlay.resumePositionMs) {
-                val leftMin = ((overlay.durationMs - overlay.resumePositionMs) / 60_000L).toInt()
-                if (leftMin > 0) "Resume $pos · ${leftMin}m left" else "Resume $pos"
-            } else {
-                "Resume $pos"
-            }
-        }
+    val centerStatusLabel = when {
+        overlay.manualSelectionMode && overlay.isFetching -> "Scanning sources..."
+        overlay.manualSelectionMode -> "Select a source..."
+        overlay.resumePositionMs > 15_000L -> "Resuming playback..."
+        overlay.statusText.isNotBlank() -> overlay.statusText.trimEnd('…', '.') + "..."
+        overlay.streams.isNotEmpty() -> "Starting playback..."
+        else -> "Loading playback..."
+    }
+
+    val rightStatusLabel = when {
+        overlay.manualSelectionMode && overlay.isFetching -> "Scanning"
+        overlay.manualSelectionMode -> "${overlay.streams.size} source${if (overlay.streams.size == 1) "" else "s"}"
+        overlay.streams.isNotEmpty() -> "Ready"
+        overlay.isFetching -> "Connecting"
+        else -> "Ready"
+    }
+
+    val dotColor = when {
+        overlay.streams.isNotEmpty() -> Color(0xFF34D399)
+        overlay.isFetching -> ScoldColors.CrimsonBright.copy(alpha = pulseAlpha)
+        else -> ScoldColors.Warning
     }
 
     val artworkUrl = overlay.backgroundUrl?.takeIf { it.isNotBlank() } ?: overlay.posterUrl
     val gradOn = ScoldColors.gradientsEnabled
     val accent = ScoldColors.Crimson
     val accentBright = ScoldColors.CrimsonBright
-    val accentInk = if (accent.luminance() > 0.56f) Color(0xFF0A0C12) else Color.White
     val isSolid = ScoldColors.surfaceStyle == "Solid"
+    val isAmoled = ScoldColors.isAmoledMode
+
+    // Neutral dark translucent glass tokens (no warm brown tint)
+    val pillFillColor = when {
+        isSolid -> Color(0xE816181D)
+        isAmoled -> Color(0xCC060608)
+        else -> Color(0x8A15171C)
+    }
+    val pillBorderBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.14f),
+            Color.White.copy(alpha = 0.24f)
+        )
+    )
+    val outerDockFill = when {
+        isSolid -> Color(0xEE14161B)
+        isAmoled -> Color(0xD6050507)
+        else -> Color(0x94121418)
+    }
+
+    val isReferenceLayout = loadingDesign == "Horizontal Dock"
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScoldColors.Background)
+            .background(Color(0xFF06070A))
     ) {
         val isWide = maxWidth >= 500.dp || maxWidth > maxHeight
+        val screenMaxH = maxHeight
 
-        // 1. FULL-SCREEN EDGE-TO-EDGE POSTER / BACKDROP (clean & unblurred so artwork shines!)
+        // 1. FULL-SCREEN EDGE-TO-EDGE BACKDROP (clean neutral cinema vignette, zero warm cast)
         if (!artworkUrl.isNullOrBlank()) {
             ScoldImage(
                 url = artworkUrl,
                 contentDescription = overlay.title,
                 contentScale = ContentScale.Crop,
-                sizePx = 1280,
+                sizePx = 1440,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -235,374 +308,505 @@ fun DirectPlayLoadingScreen(
             )
         }
 
-        // Clean cinema scrim so full-screen poster stays bright on top and text pops cleanly below
+        // Neutral vertical cinema scrim so backdrop stays vivid in center and pills pop top/bottom
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    if (gradOn) {
-                        Brush.verticalGradient(
-                            0.00f to Color(0x660A0705),
-                            0.28f to Color(0x140A0705),
-                            0.58f to Color(0x7A0A0807),
-                            1.00f to Color(0xEB0A0807)
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(Color(0x400A0807), Color(0xB80A0807))
-                        )
-                    }
+                    Brush.verticalGradient(
+                        0.00f to Color(0x88000000),
+                        0.24f to Color(0x28000000),
+                        0.50f to Color(0x34000000),
+                        0.76f to Color(0x85000000),
+                        1.00f to Color(0xE0000000)
+                    )
                 )
         )
 
-        // Subtle left vignette on wide horizontal screens for editorial contrast
-        if (isWide && gradOn) {
+        // Neutral horizontal edge vignette for cinematic focus in landscape
+        if (isWide) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0.00f to Color(0x990A0807),
-                            0.55f to Color.Transparent,
-                            1.00f to Color(0x550A0807)
+                            0.00f to Color(0xA6000000),
+                            0.28f to Color(0x24000000),
+                            0.50f to Color.Transparent,
+                            0.72f to Color(0x24000000),
+                            1.00f to Color(0xA6000000)
                         )
                     )
             )
         }
 
-        // 2. MINIMAL FLOATING TOP BAR
-        Row(
+        // 2. FLOATING TOP BAR: [ X ]  ---  [ (o) Resuming playback... ]  ---  [ • Connecting · 4K UHD ]
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .displayCutoutPadding()
                 .padding(horizontal = 18.dp, vertical = 14.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .align(Alignment.TopCenter)
         ) {
-            GlassCircleButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = "Cancel",
-                onClick = onCancel,
-                size = 40.dp,
-                iconSize = 20.dp,
-                tint = Color.White,
-                containerColor = if (isSolid) Color(0xDD1E1814) else Color(0x70221A15)
-            )
+            // Top-left circular Close button
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(42.dp)
+                    .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.55f)
+                    .clip(CircleShape)
+                    .background(pillFillColor, CircleShape)
+                    .border(0.9.dp, pillBorderBrush, CircleShape)
+                    .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onCancel),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Cancel",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
+            // Top-center status pill (visible in wide screens directly centered; compact on portrait)
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .adaptiveShadow(elevation = 12.dp, shape = CircleShape, ambientAlpha = 0.6f)
+                        .clip(CircleShape)
+                        .background(pillFillColor, CircleShape)
+                        .border(0.9.dp, pillBorderBrush, CircleShape)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThinArcSpinner(
+                        angle = spinAngle,
+                        active = overlay.isFetching,
+                        accentColor = accentBright,
+                        size = 18.dp
+                    )
+                    Text(
+                        text = centerStatusLabel,
+                        color = Color.White.copy(alpha = 0.95f),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Top-right status + quality pill
             Row(
                 modifier = Modifier
-                    .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.65f)
+                    .align(Alignment.CenterEnd)
+                    .adaptiveShadow(elevation = 12.dp, shape = CircleShape, ambientAlpha = 0.6f)
                     .clip(CircleShape)
-                    .background(if (isSolid) Color(0xDD1E1814) else Color(0x7A221A15))
-                    .border(0.8.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .background(pillFillColor, CircleShape)
+                    .border(0.9.dp, pillBorderBrush, CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                overlay.streams.isNotEmpty() -> Color(0xFF22C55E)
-                                overlay.isFetching -> accentBright.copy(alpha = pulseAlpha)
-                                else -> ScoldColors.Warning
-                            }
-                        )
-                )
+                        .size(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(dotColor.copy(alpha = 0.34f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(6.5.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                }
                 Text(
-                    text = when {
-                        overlay.manualSelectionMode && overlay.isFetching -> "Scanning · ${overlay.streams.size}"
-                        overlay.manualSelectionMode -> "${overlay.streams.size} source${if (overlay.streams.size == 1) "" else "s"}"
-                        overlay.streams.isNotEmpty() -> "${overlay.streams.size} ready"
-                        overlay.isFetching -> "Connecting"
-                        else -> "Ready"
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        ) {
+                            append(rightStatusLabel)
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = Color.White.copy(alpha = 0.56f),
+                                fontWeight = FontWeight.Normal
+                            )
+                        ) {
+                            append("  •  ")
+                            append(displayQualityTag)
+                        }
                     },
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 12.5.sp,
+                    maxLines = 1
                 )
             }
         }
 
-        // 2B. ALTERNATE LOADING DESIGNS (6 additional full-screen cinema designs!)
-        val spinAngle by if (reducedMotion) {
-            remember { mutableFloatStateOf(0f) }
-        } else {
-            transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-                label = "dp_spin"
-            )
-        }
-        if (!overlay.manualSelectionMode && loadingDesign != "Horizontal Dock") {
+        // 3. CENTER HERO: Exact Reference Image Layout OR Alternate Selected Designs
+        if (!overlay.manualSelectionMode) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 28.dp)
-                    .padding(bottom = 110.dp),
+                    .padding(top = if (isWide) 52.dp else 72.dp, bottom = if (isWide) 84.dp else 112.dp),
                 contentAlignment = Alignment.Center
             ) {
-                when (loadingDesign) {
-                    "Centered Cinema" -> {
-                        LiquidGlassPanel(
-                            elevated = true,
-                            shape = RoundedCornerShape(28.dp),
-                            cornerRadiusForSheen = 28.dp,
-                            modifier = Modifier.widthIn(max = 380.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                if (isReferenceLayout) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // Show centered status pill above title on narrow portrait screens
+                        if (!isWide) {
+                            Row(
+                                modifier = Modifier
+                                    .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.55f)
+                                    .clip(CircleShape)
+                                    .background(pillFillColor, CircleShape)
+                                    .border(0.9.dp, pillBorderBrush, CircleShape)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(
-                                        color = accentBright,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(64.dp)
-                                    )
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
+                                ThinArcSpinner(
+                                    angle = spinAngle,
+                                    active = overlay.isFetching,
+                                    accentColor = accentBright,
+                                    size = 17.dp
+                                )
                                 Text(
-                                    text = overlay.title,
-                                    color = ScoldColors.TextPrimary,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Black,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
+                                    text = centerStatusLabel,
+                                    color = Color.White.copy(alpha = 0.95f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "$displaySource · $displayQuality · $displaySize",
-                                    color = accentBright,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
+                            Spacer(Modifier.height(22.dp))
                         }
-                    }
-                    "Minimal Pulse" -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+
+                        // Hero Logo OR Classic Cinematic Serif Title (exact reference look)
+                        ScoldLogoImage(
+                            url = overlay.details?.logoUrl,
+                            title = overlay.title,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth(if (isWide) 0.58f else 0.82f)
+                                .heightIn(min = 48.dp, max = if (isWide) 118.dp else 92.dp)
                         ) {
                             Text(
                                 text = overlay.title.uppercase(),
-                                color = Color.White.copy(alpha = pulseAlpha),
-                                fontSize = if (isWide) 30.sp else 24.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 2.6.sp,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 260.dp)
-                                    .fillMaxWidth(0.58f)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.16f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.45f)
-                                        .fillMaxHeight()
-                                        .clip(CircleShape)
-                                        .background(accentBright.copy(alpha = pulseAlpha))
-                                )
-                            }
-                            Text(
-                                text = overlay.statusText.ifBlank { "Preparing $displayQuality stream…" },
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                    "Orbital Ring" -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Canvas(modifier = Modifier.size(116.dp)) {
-                                    rotate(spinAngle) {
-                                        drawArc(
-                                            brush = Brush.sweepGradient(listOf(Color.Transparent, accentBright, Color.White)),
-                                            startAngle = 0f,
-                                            sweepAngle = 230f,
-                                            useCenter = false,
-                                            style = Stroke(width = 8f, cap = StrokeCap.Round)
+                                style = TextStyle(
+                                    brush = Brush.verticalGradient(
+                                        listOf(
+                                            Color.White,
+                                            Color(0xFFE4E7EE),
+                                            Color(0xFFB8BFCC)
                                         )
-                                    }
-                                    rotate(-spinAngle * 0.72f) {
-                                        val inset = 22f
-                                        drawArc(
-                                            color = accent.copy(alpha = 0.78f),
-                                            startAngle = 35f,
-                                            sweepAngle = 155f,
-                                            useCenter = false,
-                                            topLeft = Offset(inset, inset),
-                                            size = Size(size.width - inset * 2, size.height - inset * 2),
-                                            style = Stroke(width = 5.5f, cap = StrokeCap.Round)
-                                        )
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(displayQuality, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                                    Text(displaySize, color = Color.White.copy(alpha = 0.7f), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            Text(
-                                text = overlay.title,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = if (isWide) 46.sp else 32.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = if (isWide) 3.4.sp else 2.2.sp,
+                                    lineHeight = if (isWide) 52.sp else 38.sp,
+                                    shadow = Shadow(
+                                        color = Color(0xCC000000),
+                                        offset = Offset(0f, 4f),
+                                        blurRadius = 18f
+                                    )
+                                ),
                                 textAlign = TextAlign.Center,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                    "Spotlight Split" -> {
-                        Row(
+
+                        Spacer(Modifier.height(if (isWide) 20.dp else 18.dp))
+
+                        // Sleek centered glowing pill progress bar
+                        GlowingPillProgressBar(
+                            progress = if (overlay.streams.isNotEmpty() && !overlay.isFetching) 1f else barProgress,
+                            shimmerShift = shimmerShift,
+                            accentColor = accent,
+                            accentBright = accentBright,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 680.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "NOW LOADING",
-                                    color = accentBright,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.6.sp
-                                )
-                                Text(
-                                    text = overlay.title,
-                                    color = Color.White,
-                                    fontSize = if (isWide) 28.sp else 22.sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "$displaySource · $displayQuality · $displaySize",
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Spacer(Modifier.width(18.dp))
+                                .widthIn(min = 180.dp, max = if (isWide) 268.dp else 230.dp)
+                                .fillMaxWidth(if (isWide) 0.34f else 0.62f)
+                        )
+                    }
+                } else {
+                    when (loadingDesign) {
+                        "Centered Cinema" -> {
                             LiquidGlassPanel(
                                 elevated = true,
-                                shape = RoundedCornerShape(22.dp),
-                                cornerRadiusForSheen = 22.dp
+                                shape = RoundedCornerShape(28.dp),
+                                cornerRadiusForSheen = 28.dp,
+                                modifier = Modifier.widthIn(max = 380.dp)
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    CircularProgressIndicator(color = accentBright, strokeWidth = 2.8.dp, modifier = Modifier.size(34.dp))
-                                    Text(
-                                        text = if (overlay.streams.isNotEmpty()) "${overlay.streams.size} Ready" else "Scanning",
-                                        color = ScoldColors.TextPrimary,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    "Wave Equalizer" -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.height(64.dp)
-                            ) {
-                                repeat(11) { i ->
-                                    val wave = ((sin((spinAngle * Math.PI / 180.0) + i * 0.65) + 1.0) * 0.5).toFloat()
-                                    val h = (14f + wave * 46f).dp
-                                    Box(
-                                        modifier = Modifier
-                                            .width(7.dp)
-                                            .height(h)
-                                            .clip(CircleShape)
-                                            .background(Brush.verticalGradient(listOf(accentBright, accent.copy(alpha = 0.45f))))
-                                    )
-                                }
-                            }
-                            Text(
-                                text = overlay.title,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Syncing $displaySource · $displayQuality",
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    "Neon Glass" -> {
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = Color.Black.copy(alpha = 0.56f),
-                            border = BorderStroke(
-                                1.6.dp,
-                                Brush.sweepGradient(listOf(accentBright, Color(0xFF4CD3FF), accent, accentBright))
-                            ),
-                            modifier = Modifier.widthIn(max = 380.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF4CD3FF),
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(38.dp)
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(
+                                            color = accentBright,
+                                            strokeWidth = 3.dp,
+                                            modifier = Modifier.size(64.dp)
+                                        )
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
                                     Text(
                                         text = overlay.title,
-                                        color = Color.White,
-                                        fontSize = 17.sp,
+                                        color = ScoldColors.TextPrimary,
+                                        fontSize = 19.sp,
                                         fontWeight = FontWeight.Black,
-                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "$displayQuality · $displaySource · $displaySize",
-                                        color = Color(0xFF4CD3FF),
-                                        fontSize = 11.5.sp,
+                                        text = "$displaySource · $displayQualityRaw · $displaySize",
+                                        color = accentBright,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
+                                }
+                            }
+                        }
+                        "Minimal Pulse" -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Text(
+                                    text = overlay.title.uppercase(),
+                                    color = Color.White.copy(alpha = pulseAlpha),
+                                    fontSize = if (isWide) 30.sp else 24.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 2.6.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(max = 260.dp)
+                                        .fillMaxWidth(0.58f)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.45f)
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(accentBright.copy(alpha = pulseAlpha))
+                                    )
+                                }
+                                Text(
+                                    text = overlay.statusText.ifBlank { "Preparing $displayQualityRaw stream…" },
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        "Orbital Ring" -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Canvas(modifier = Modifier.size(116.dp)) {
+                                        rotate(spinAngle) {
+                                            drawArc(
+                                                brush = Brush.sweepGradient(listOf(Color.Transparent, accentBright, Color.White)),
+                                                startAngle = 0f,
+                                                sweepAngle = 230f,
+                                                useCenter = false,
+                                                style = Stroke(width = 8f, cap = StrokeCap.Round)
+                                            )
+                                        }
+                                        rotate(-spinAngle * 0.72f) {
+                                            val inset = 22f
+                                            drawArc(
+                                                color = accent.copy(alpha = 0.78f),
+                                                startAngle = 35f,
+                                                sweepAngle = 155f,
+                                                useCenter = false,
+                                                topLeft = Offset(inset, inset),
+                                                size = Size(size.width - inset * 2, size.height - inset * 2),
+                                                style = Stroke(width = 5.5f, cap = StrokeCap.Round)
+                                            )
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(displayQualityRaw, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                        Text(displaySize, color = Color.White.copy(alpha = 0.7f), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Text(
+                                    text = overlay.title,
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        "Spotlight Split" -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 680.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "NOW LOADING",
+                                        color = accentBright,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.6.sp
+                                    )
+                                    Text(
+                                        text = overlay.title,
+                                        color = Color.White,
+                                        fontSize = if (isWide) 28.sp else 22.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$displaySource · $displayQualityRaw · $displaySize",
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Spacer(Modifier.width(18.dp))
+                                LiquidGlassPanel(
+                                    elevated = true,
+                                    shape = RoundedCornerShape(22.dp),
+                                    cornerRadiusForSheen = 22.dp
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(color = accentBright, strokeWidth = 2.8.dp, modifier = Modifier.size(34.dp))
+                                        Text(
+                                            text = if (overlay.streams.isNotEmpty()) "${overlay.streams.size} Ready" else "Scanning",
+                                            color = ScoldColors.TextPrimary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        "Wave Equalizer" -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.height(64.dp)
+                                ) {
+                                    repeat(11) { i ->
+                                        val wave = ((sin((spinAngle * PI / 180.0) + i * 0.65) + 1.0) * 0.5).toFloat()
+                                        val h = (14f + wave * 46f).dp
+                                        Box(
+                                            modifier = Modifier
+                                                .width(7.dp)
+                                                .height(h)
+                                                .clip(CircleShape)
+                                                .background(Brush.verticalGradient(listOf(accentBright, accent.copy(alpha = 0.45f))))
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = overlay.title,
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Syncing $displaySource · $displayQualityRaw",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        "Neon Glass" -> {
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = Color.Black.copy(alpha = 0.56f),
+                                border = BorderStroke(
+                                    1.6.dp,
+                                    Brush.sweepGradient(listOf(accentBright, Color(0xFF4CD3FF), accent, accentBright))
+                                ),
+                                modifier = Modifier.widthIn(max = 380.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = Color(0xFF4CD3FF),
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = overlay.title,
+                                            color = Color.White,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$displayQualityRaw · $displaySource · $displaySize",
+                                            color = Color(0xFF4CD3FF),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -611,21 +815,21 @@ fun DirectPlayLoadingScreen(
             }
         }
 
-        // 3. BOTTOM HORIZONTAL GLASS DOCK + EXPANDABLE SOURCE PICKER
+        // 4. BOTTOM EXPANDABLE SOURCE PICKER + 5-PILL FLOATING CAPSULE DOCK
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .displayCutoutPadding()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = if (isWide) 16.dp else 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Optional Clean Source Selection Panel (appears above bottom dock)
-            val screenMaxH = this@BoxWithConstraints.maxHeight
-            val drawerMaxH = if (isWide) (screenMaxH - 170.dp).coerceIn(130.dp, 260.dp)
-                else (screenMaxH * 0.45f).coerceIn(180.dp, 360.dp)
+            // Optional expandable Select Source drawer above bottom capsule dock
+            val drawerMaxH = if (isWide) (screenMaxH - 168.dp).coerceIn(140.dp, 280.dp)
+            else (screenMaxH * 0.48f).coerceIn(200.dp, 380.dp)
+
             AnimatedVisibility(
                 visible = overlay.manualSelectionMode,
                 enter = fadeIn(tween(180)) + expandVertically(tween(240)),
@@ -733,175 +937,159 @@ fun DirectPlayLoadingScreen(
                 }
             }
 
-            // MAIN CLEAN HORIZONTAL GLASS BAR
-            LiquidGlassPanel(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
-                cornerRadiusForSheen = 24.dp,
-                borderWidth = 0.9.dp,
+            // Floating bottom glass capsule dock holding the 5 exact pills from the reference image
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (isWide) Modifier.widthIn(max = 880.dp) else Modifier)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // Left: Title / Logo + Subtitle + Inline Source / Quality / Size Chips
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ScoldLogoImage(
-                                url = overlay.details?.logoUrl,
-                                title = overlay.title,
-                                alignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(if (isWide) 38.dp else 32.dp)
-                            ) {
-                                Text(
-                                    text = overlay.title,
-                                    style = TextStyle(
-                                        color = ScoldColors.TextPrimary,
-                                        fontSize = if (isWide) 22.sp else 19.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = (-0.4).sp,
-                                        shadow = Shadow(
-                                            color = Color(0x88000000),
-                                            offset = Offset(0f, 1.5f),
-                                            blurRadius = 6f
-                                        )
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            val metaLine = buildString {
-                                if (overlay.subtitle.isNotBlank()) append(overlay.subtitle)
-                                if (overlay.providerName.isNotBlank()) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append(overlay.providerName)
-                                }
-                            }
-                            if (metaLine.isNotBlank()) {
-                                Text(
-                                    text = metaLine,
-                                    color = ScoldColors.TextSecondary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            // Clean Inline Icon Chips: Source • Quality • Size • Resume
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                CleanMetaPill(
-                                    icon = Icons.Rounded.Cloud,
-                                    label = displaySource,
-                                    tint = ScoldColors.TextPrimary
-                                )
-                                CleanMetaPill(
-                                    icon = qualityChipIcon(displayQuality),
-                                    label = displayQuality,
-                                    tint = if (displayQuality.equals("4K", true)) ScoldColors.Gold
-                                    else if (displayQuality.equals("1080p", true)) accentBright
-                                    else ScoldColors.TextPrimary,
-                                    accented = displayQuality.equals("4K", true) || displayQuality.equals("1080p", true)
-                                )
-                                CleanMetaPill(
-                                    icon = Icons.Rounded.Storage,
-                                    label = displaySize,
-                                    tint = ScoldColors.TextSecondary
-                                )
-                                resumeBadge?.let { rb ->
-                                    CleanMetaPill(
-                                        icon = Icons.Rounded.Schedule,
-                                        label = rb,
-                                        tint = accentBright,
-                                        accented = true
-                                    )
-                                }
-                            }
-                        }
-
-                        // Right: Horizontal Compact Controls
-                        if (isWide) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                PrimaryDockAction(
-                                    manualMode = overlay.manualSelectionMode,
-                                    streamCount = overlay.streams.size,
-                                    activeStream = activeStream,
-                                    accentInk = accentInk,
-                                    onOpenSourceSelection = onOpenSourceSelection,
-                                    onSelectStream = onSelectStream
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .height(42.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(0.8.dp, ScoldColors.Border, CircleShape)
-                                        .liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onCancel)
-                                        .padding(horizontal = 16.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Cancel",
-                                        color = ScoldColors.TextPrimary,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        } else {
-                            PrimaryDockAction(
-                                manualMode = overlay.manualSelectionMode,
-                                streamCount = overlay.streams.size,
-                                activeStream = activeStream,
-                                accentInk = accentInk,
-                                compact = true,
-                                onOpenSourceSelection = onOpenSourceSelection,
-                                onSelectStream = onSelectStream
+                    .adaptiveShadow(elevation = 18.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.8f)
+                    .clip(CircleShape)
+                    .background(outerDockFill, CircleShape)
+                    .border(
+                        0.9.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.10f),
+                                Color.White.copy(alpha = 0.20f)
                             )
-                        }
+                        ),
+                        CircleShape
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Pill 1: Cloud + Source name
+                    DockActionPill(
+                        highlighted = false,
+                        accentColor = accent,
+                        accentBright = accentBright,
+                        gradOn = gradOn,
+                        onClick = onOpenSourceSelection
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = displaySource,
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
                     }
 
-                    // Slim non-intrusive status & shimmer edge while fetching
-                    if (overlay.isFetching) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                                .background(Color.White.copy(alpha = 0.08f))
-                        ) {
+                    // Pill 2: Sparkle + Auto / Manual
+                    DockActionPill(
+                        highlighted = false,
+                        accentColor = accent,
+                        accentBright = accentBright,
+                        gradOn = gradOn,
+                        onClick = onOpenSourceSelection
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (overlay.manualSelectionMode) "Manual" else "Auto",
+                            color = Color.White.copy(alpha = 0.95f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Pill 3: Dotted spinner + Checking... / Ready
+                    DockActionPill(
+                        highlighted = false,
+                        accentColor = accent,
+                        accentBright = accentBright,
+                        gradOn = gradOn,
+                        subtleContent = overlay.isFetching,
+                        onClick = onRefreshSources
+                    ) {
+                        if (overlay.isFetching) {
+                            DottedRingSpinner(
+                                angle = spinAngle,
+                                size = 16.dp
+                            )
+                        } else {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight()
+                                    .size(7.5.dp)
+                                    .clip(CircleShape)
                                     .background(
-                                        Brush.horizontalGradient(
-                                            0f to Color.Transparent,
-                                            (shimmerShift - 0.18f).coerceIn(0f, 1f) to Color.Transparent,
-                                            shimmerShift.coerceIn(0f, 1f) to accentBright,
-                                            (shimmerShift + 0.18f).coerceIn(0f, 1f) to Color.Transparent,
-                                            1f to Color.Transparent
-                                        )
+                                        if (overlay.streams.isNotEmpty()) Color(0xFF34D399)
+                                        else ScoldColors.Warning
                                     )
                             )
                         }
+                        Text(
+                            text = when {
+                                overlay.isFetching -> "Checking..."
+                                overlay.streams.isNotEmpty() -> "${overlay.streams.size} Ready"
+                                else -> "No Sources"
+                            },
+                            color = Color.White.copy(alpha = if (overlay.isFetching) 0.72f else 0.95f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Pill 4: Highlighted Select Source / Play Best pill
+                    val playBestMode = overlay.manualSelectionMode && activeStream != null
+                    DockActionPill(
+                        highlighted = true,
+                        accentColor = accent,
+                        accentBright = accentBright,
+                        gradOn = gradOn,
+                        onClick = {
+                            if (playBestMode && activeStream != null) onSelectStream(activeStream)
+                            else onOpenSourceSelection()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (playBestMode) Icons.Rounded.PlayArrow else Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (playBestMode) "Play Best" else "Select Source",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Pill 5: Cancel pill
+                    DockActionPill(
+                        highlighted = false,
+                        accentColor = accent,
+                        accentBright = accentBright,
+                        gradOn = gradOn,
+                        onClick = onCancel
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = Color.White.copy(alpha = 0.95f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -910,75 +1098,179 @@ fun DirectPlayLoadingScreen(
 }
 
 @Composable
-private fun PrimaryDockAction(
-    manualMode: Boolean,
-    streamCount: Int,
-    activeStream: StreamSource?,
-    accentInk: Color,
-    compact: Boolean = false,
-    onOpenSourceSelection: () -> Unit,
-    onSelectStream: (StreamSource) -> Unit
+private fun DockActionPill(
+    highlighted: Boolean,
+    accentColor: Color,
+    accentBright: Color,
+    gradOn: Boolean,
+    subtleContent: Boolean = false,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    val bgBrush = if (ScoldColors.gradientsEnabled) {
-        ScoldColors.AccentBrush
-    } else {
-        Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+    val fillBrush = when {
+        highlighted && gradOn -> Brush.verticalGradient(
+            listOf(
+                accentColor.copy(alpha = 0.28f),
+                Color(0xB8181B22)
+            )
+        )
+        highlighted -> Brush.verticalGradient(
+            listOf(accentColor.copy(alpha = 0.24f), accentColor.copy(alpha = 0.18f))
+        )
+        subtleContent -> Brush.verticalGradient(
+            listOf(Color(0x661C1F26), Color(0x7814161B))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color(0x9A23262E), Color(0xA8181A20))
+        )
     }
 
-    if (!manualMode) {
-        Box(
-            modifier = Modifier
-                .height(42.dp)
-                .clip(CircleShape)
-                .background(bgBrush, CircleShape)
-                .border(0.75.dp, Color.White.copy(alpha = 0.36f), CircleShape)
-                .liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onOpenSourceSelection)
-                .padding(horizontal = if (compact) 13.dp else 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.Tune, contentDescription = null, tint = accentInk, modifier = Modifier.size(16.dp))
-                Text(
-                    text = if (compact) {
-                        if (streamCount > 0) "Sources ($streamCount)" else "Sources"
-                    } else {
-                        if (streamCount > 0) "Select Source ($streamCount)" else "Select Source"
-                    },
-                    color = accentInk,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
+    val borderBrush = if (highlighted) {
+        Brush.linearGradient(
+            listOf(
+                accentBright.copy(alpha = 0.90f),
+                Color.White.copy(alpha = 0.65f),
+                accentColor.copy(alpha = 0.72f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (subtleContent) 0.16f else 0.30f),
+                Color.White.copy(alpha = if (subtleContent) 0.08f else 0.14f)
+            )
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(fillBrush, CircleShape)
+            .border(if (highlighted) 1.1.dp else 0.8.dp, borderBrush, CircleShape)
+            .liquidClickable(pressedScale = 0.95f, haptic = true, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ThinArcSpinner(
+    angle: Float,
+    active: Boolean,
+    accentColor: Color,
+    size: Dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val strokePx = 2.dp.toPx()
+        // Faint full ring track
+        drawCircle(
+            color = Color.White.copy(alpha = 0.18f),
+            style = Stroke(width = strokePx)
+        )
+        if (active) {
+            rotate(angle) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to accentColor.copy(alpha = 0.75f),
+                        0.82f to Color.White,
+                        1.0f to Color.Transparent
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = 290f,
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
             }
+        } else {
+            drawCircle(
+                color = Color(0xFF34D399),
+                radius = (this.size.minDimension * 0.24f)
+            )
         }
-    } else if (activeStream != null) {
-        Box(
-            modifier = Modifier
-                .height(42.dp)
-                .clip(CircleShape)
-                .background(bgBrush, CircleShape)
-                .border(0.75.dp, Color.White.copy(alpha = 0.36f), CircleShape)
-                .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectStream(activeStream) }
-                .padding(horizontal = if (compact) 13.dp else 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = accentInk, modifier = Modifier.size(18.dp))
-                Text(
-                    text = if (compact) "Play" else "Play Best (${activeStream.qualityLabel})",
-                    color = accentInk,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                )
-            }
+    }
+}
+
+@Composable
+private fun DottedRingSpinner(
+    angle: Float,
+    size: Dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val dotCount = 10
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        val orbitR = (this.size.minDimension / 2f) - 1.8.dp.toPx()
+        val baseAngle = angle * (PI / 180.0)
+        for (i in 0 until dotCount) {
+            val theta = baseAngle + (i.toDouble() / dotCount) * (2.0 * PI)
+            val dx = center.x + (cos(theta) * orbitR).toFloat()
+            val dy = center.y + (sin(theta) * orbitR).toFloat()
+            val fade = ((i + 1).toFloat() / dotCount).coerceIn(0.18f, 1f)
+            drawCircle(
+                color = Color.White.copy(alpha = fade * 0.85f),
+                radius = (0.9.dp.toPx() + 0.55.dp.toPx() * fade),
+                center = Offset(dx, dy)
+            )
         }
+    }
+}
+
+@Composable
+private fun GlowingPillProgressBar(
+    progress: Float,
+    shimmerShift: Float,
+    accentColor: Color,
+    accentBright: Color,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0.08f, 1f)
+    Canvas(
+        modifier = modifier
+            .height(6.dp)
+            .clip(CircleShape)
+    ) {
+        val h = size.height
+        val w = size.width
+        val r = CornerRadius(h / 2f, h / 2f)
+
+        // Track background + subtle glass rim
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.14f),
+            cornerRadius = r
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.22f),
+            cornerRadius = r,
+            style = Stroke(width = 0.75.dp.toPx())
+        )
+
+        // Active glowing pill fill
+        val fillW = (w * clamped).coerceAtLeast(h * 1.4f)
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                0.0f to accentColor.copy(alpha = 0.55f),
+                0.65f to accentBright,
+                1.0f to Color.White
+            ),
+            size = Size(fillW, h),
+            cornerRadius = r
+        )
+
+        // Travelling luminous sheen along active fill
+        val sCenter = (fillW * shimmerShift).coerceIn(0f, fillW)
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.88f), Color.Transparent),
+                startX = (sCenter - fillW * 0.24f).coerceAtLeast(0f),
+                endX = (sCenter + fillW * 0.24f).coerceAtMost(fillW)
+            ),
+            size = Size(fillW, h),
+            cornerRadius = r
+        )
     }
 }
 
@@ -1144,13 +1436,4 @@ private fun qualityChipIcon(qualityLabel: String): ImageVector = when (qualityLa
     "1440p", "1080p" -> Icons.Rounded.Hd
     "720p", "480p", "360p" -> Icons.Rounded.Sd
     else -> Icons.Rounded.AutoAwesome
-}
-
-private fun formatClock(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.US, "%d:%02d", m, s)
 }

@@ -1215,7 +1215,7 @@ private fun AppearanceSectionContent(
                             text = theme.name,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFAF6F1),
+                            color = Color(0xFFF6F7F9),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2775,9 +2775,9 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Color(0xFF2D2118),
-                                ScoldColors.GlassAmberRim.copy(alpha = 0.28f),
-                                Color(0xFF120E0B)
+                                ScoldColors.SurfaceBright,
+                                ScoldColors.ThemeOrbA.copy(alpha = 0.28f),
+                                ScoldColors.Background
                             )
                         )
                     )
@@ -2798,26 +2798,76 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             )
                         )
                 )
-                // Mini top header pills (reflects Appearance theme, Left/Right Position, and Size Slider)
+                // Mini top header pills (reflects ALL Appearance themes, Left/Right Position, and Size Slider)
                 val pillOnRight = settings.homeTopSourcePillPosition == "Right"
                 val pScale = settings.homeSourcePillScale.coerceIn(0.75f, 1.35f)
-                val miniPillBg = when (ScoldColors.surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-                    "Frosted Glass" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.88f), ScoldColors.Surface.copy(alpha = 0.82f)))
-                    else -> if (ScoldColors.gradientsEnabled) {
-                        Brush.linearGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.80f), ScoldColors.Crimson.copy(alpha = 0.26f)))
+                val pStyle = ScoldColors.surfaceStyle
+                val pGrad = ScoldColors.gradientsEnabled
+                val pGlow = ScoldColors.glowEnabled
+                val pLight = ScoldColors.isLightMode
+                val pAmoled = ScoldColors.isAmoledMode
+                val pLightTone = ScoldColors.glassColorTone == "Light Translucent"
+                val pDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
+                val miniPillBg = when (pStyle) {
+                    "Solid" -> if (pGrad && !pAmoled) {
+                        ScoldColors.buildGradientBrush(listOf(ScoldColors.SurfaceElevated, ScoldColors.Surface))
                     } else {
-                        Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.78f), ScoldColors.GlassFill.copy(alpha = 0.74f)))
+                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                    }
+                    "Smoky Glass" -> when {
+                        pLight && !pDarkTone -> Brush.verticalGradient(listOf(Color(0xDDF4F6FA), Color(0xCCDFE4ED)))
+                        pAmoled && !pLightTone -> Brush.verticalGradient(listOf(Color(0xD407070A), Color(0xE0020203)))
+                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x36DDE5F0)))
+                        else -> ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.SurfaceElevated.copy(alpha = 0.80f),
+                                ScoldColors.GlassWarmTint.copy(alpha = 0.86f),
+                                if (pGrad && pGlow) ScoldColors.Crimson.copy(alpha = 0.16f) else ScoldColors.Background.copy(alpha = 0.88f)
+                            )
+                        )
+                    }
+                    "Frosted Glass" -> when {
+                        pAmoled && !pLightTone -> Brush.verticalGradient(listOf(Color(0xE6050507), Color(0xF0000000)))
+                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x4CFFFFFF), Color(0x30E4EBF5)))
+                        pGrad -> ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.SurfaceElevated.copy(alpha = 0.84f),
+                                ScoldColors.GlassWarmTint.copy(alpha = 0.78f),
+                                if (pGlow) ScoldColors.Crimson.copy(alpha = 0.18f) else ScoldColors.Surface.copy(alpha = 0.76f)
+                            )
+                        )
+                        else -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.84f), ScoldColors.SurfaceElevated.copy(alpha = 0.84f)))
+                    }
+                    else -> when {
+                        pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x4EFFFFFF), Color(0x32E4EBF5)))
+                        pAmoled -> ScoldColors.buildGradientBrush(
+                            listOf(Color(0xD8040406), if (pGrad && pGlow) ScoldColors.Crimson.copy(alpha = 0.24f) else Color(0xE6000000))
+                        )
+                        pGrad -> ScoldColors.buildGradientBrush(
+                            listOf(
+                                ScoldColors.GlassFillElevated.copy(alpha = 0.80f),
+                                ScoldColors.GlassWarmTint.copy(alpha = 0.72f),
+                                ScoldColors.Crimson.copy(alpha = 0.24f)
+                            )
+                        )
+                        else -> Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.80f), ScoldColors.GlassFill.copy(alpha = 0.74f)))
                     }
                 }
-                val miniPillInk = if (ScoldColors.isLightMode) ScoldColors.TextPrimary else Color.White
+                val miniPillBorder = if (pGlow && pGrad) {
+                    ScoldColors.buildGradientBrush(
+                        listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.48f), ScoldColors.Crimson.copy(alpha = 0.36f))
+                    )
+                } else {
+                    Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f), ScoldColors.Border))
+                }
+                val miniPillInk = if (pLight && !pDarkTone) ScoldColors.TextPrimary else Color.White
                 val miniPill: @Composable () -> Unit = {
                     if (settings.homeShowTopSourcePill) {
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(miniPillBg, CircleShape)
-                                .border(0.65.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f), CircleShape)
+                                .border(0.65.dp, miniPillBorder, CircleShape)
                                 .padding(horizontal = (7f * pScale).dp, vertical = (3f * pScale).dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy((3f * pScale).dp)
@@ -2834,11 +2884,11 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x8814161B))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                                .background(miniPillBg, CircleShape)
+                                .border(0.55.dp, miniPillBorder, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = miniPillInk, modifier = Modifier.size(10.dp))
                         }
                     } else Spacer(Modifier.width(1.dp))
                 }

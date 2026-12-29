@@ -750,7 +750,7 @@ fun DetailsOverlay(
                                         Icon(
                                             Icons.Rounded.PlayArrow,
                                             contentDescription = null,
-                                            tint = Color(0xFF140E0A),
+                                            tint = Color(0xFF0E1116),
                                             modifier = Modifier.size(23.dp)
                                         )
                                         Text(
@@ -760,7 +760,7 @@ fun DetailsOverlay(
                                                 primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
                                                 else -> "Watch Now"
                                             },
-                                            color = Color(0xFF140E0A),
+                                            color = Color(0xFF0E1116),
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 14.5.sp
                                         )
@@ -968,7 +968,7 @@ fun DetailsOverlay(
                                         tabs.forEachIndexed { idx, label ->
                                             val visualSelected = kotlin.math.round(animatedTabPos).toInt().coerceIn(0, tabs.lastIndex) == idx
                                             val textColor by animateColorAsState(
-                                                targetValue = if (visualSelected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
+                                                targetValue = if (visualSelected) Color(0xFF0E1116) else ScoldColors.TextSecondary,
                                                 animationSpec = tween(150),
                                                 label = "tab_pill_text"
                                             )
