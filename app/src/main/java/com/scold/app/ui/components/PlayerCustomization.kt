@@ -105,8 +105,7 @@ object PlayerActionRegistry {
         "Cinema Glass",
         "Minimal Clean",
         "Netflix Classic",
-        "Apple TV",
-        "Compact Pro"
+        "Apple TV"
     )
 
     val seekBarStyles = listOf(
@@ -140,11 +139,6 @@ object PlayerActionRegistry {
             emptyList(),
             listOf("episodes")
         )
-        "Side Wings" -> Triple(
-            listOf("pip", "rotate", "lock"),
-            listOf("subtitles", "audio", "quality", "speed"),
-            listOf("episodes", "sources", "aspect", "next")
-        )
         "Minimal" -> Triple(
             listOf("lock"),
             emptyList(),
@@ -158,7 +152,7 @@ object PlayerActionRegistry {
     }
 
     fun hiddenIcons(settings: ScoldSettings): List<String> {
-        val used = (settings.playerTopIcons + settings.playerCenterIcons + settings.playerBottomIcons).toSet()
+        val used = (settings.playerTopIcons + settings.playerBottomIcons).toSet()
         return all.map { it.id }.filter { it !in used }
     }
 }
@@ -307,7 +301,7 @@ fun PlayerPreviewCard(
     val isMinimalLayout = layout == "Minimal Clean"
     val isNetflixLayout = layout == "Netflix Classic"
     val isAppleLayout = layout == "Apple TV"
-    val isCompactLayout = layout == "Compact Pro"
+    val isCompactLayout = false
     val btnShape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 10.dp)
     val isMinimalBtn = settings.playerButtonShape == "Minimal" || isMinimalLayout
 
@@ -486,23 +480,12 @@ fun PlayerPreviewCard(
             )
         }
 
-        // CENTER CONTROLS + OPTIONAL CUSTOM CENTER ICONS
+        // CENTER CONTROLS
         Row(
             modifier = Modifier.align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy((8 * centerScale).dp)
         ) {
-            val leftCenter = settings.playerCenterIcons.take((settings.playerCenterIcons.size + 1) / 2)
-            val rightCenter = settings.playerCenterIcons.drop((settings.playerCenterIcons.size + 1) / 2)
-            leftCenter.take(3).forEach { id ->
-                PlayerActionRegistry.get(id)?.let { spec ->
-                    Surface(shape = btnShape, color = glassBg, border = glassBorder) {
-                        Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp))
-                        }
-                    }
-                }
-            }
             Surface(
                 shape = btnShape,
                 color = if (isMinimalLayout) Color.Transparent else Color(0x8015171A),
@@ -543,15 +526,6 @@ fun PlayerPreviewCard(
             ) {
                 Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Forward10, contentDescription = null, tint = Color.White, modifier = Modifier.size((13 * centerScale).dp))
-                }
-            }
-            rightCenter.take(3).forEach { id ->
-                PlayerActionRegistry.get(id)?.let { spec ->
-                    Surface(shape = btnShape, color = glassBg, border = glassBorder) {
-                        Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp))
-                        }
-                    }
                 }
             }
         }

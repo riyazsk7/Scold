@@ -275,9 +275,7 @@ fun HomeScreen(
             }
 
             // 2. "Keep watching" — Wide Backdrop (Apple TV style) or Portrait 2:3
-            if ((s.showContinueWatching || s.showRecentlyWatched) &&
-                state.continueWatching.isNotEmpty()
-            ) {
+            if (s.showContinueWatching && state.continueWatching.isNotEmpty()) {
                 item(key = "keep_watching", contentType = "kw_row") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         ReferenceSectionHeader(

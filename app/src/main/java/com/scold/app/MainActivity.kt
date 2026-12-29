@@ -305,11 +305,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                         ) { w -> if (forward) -w / 8 else w / 8 } +
                             fadeOut(tween(150)) +
                             scaleOut(targetScale = 0.97f, animationSpec = tween(150)))
-                    "Liquid Morph" -> (fadeIn(tween(220)) +
-                        slideInVertically(spring(dampingRatio = 0.76f, stiffness = 310f)) { it / 16 } +
-                        scaleIn(initialScale = 0.91f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 290f))) togetherWith
-                        (fadeOut(tween(150)) +
-                            scaleOut(targetScale = 1.03f, animationSpec = tween(160)))
                     else -> { // "Icon Expand" (default)
                         (scaleIn(
                             initialScale = 0.18f,
@@ -516,47 +511,28 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 LiquidAtmosphereBackdrop(subtleOrbs = true)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(start = 14.dp, top = 8.dp)
-                    ) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            onClick = { subOverlay = SubOverlay.None },
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                            tint = ScoldColors.TextPrimary,
-                            containerColor = ScoldColors.GlassFillElevated
-                        )
-                    }
-                    Box(modifier = Modifier.weight(1f)) {
-                        SettingsScreen(
-                            state = state,
-                            onUpdateSettings = viewModel::updateSettings,
-                            onSignIn = viewModel::signInWithEmail,
-                            onSignUp = viewModel::signUpWithEmail,
-                            onResetPassword = viewModel::sendPasswordReset,
-                            onSignOut = viewModel::signOut,
-                            onSyncNow = { viewModel.syncNow(silent = false) },
-                            onExportBackupJson = viewModel::exportBackupJson,
-                            onImportBackupJson = viewModel::importBackupJson,
-                            onShowMessage = viewModel::showMessage,
-                            onResetPreferredSource = viewModel::resetPreferredSource,
-                            onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
-                            onClearAllDownloads = viewModel::clearAllDownloads,
-                            onClearSearchHistory = viewModel::clearRecentSearches,
-                            onClearWatchHistory = viewModel::clearWatchHistory,
-                            onClearCache = viewModel::clearCache,
-                            onClearTempFiles = viewModel::clearTempFiles,
-                            onResetSettings = viewModel::resetSettingsToDefault,
-                            onRefreshStorageStats = viewModel::refreshStorageStats
-                        )
-                    }
-                }
+                SettingsScreen(
+                    state = state,
+                    onClose = { subOverlay = SubOverlay.None },
+                    onUpdateSettings = viewModel::updateSettings,
+                    onSignIn = viewModel::signInWithEmail,
+                    onSignUp = viewModel::signUpWithEmail,
+                    onResetPassword = viewModel::sendPasswordReset,
+                    onSignOut = viewModel::signOut,
+                    onSyncNow = { viewModel.syncNow(silent = false) },
+                    onExportBackupJson = viewModel::exportBackupJson,
+                    onImportBackupJson = viewModel::importBackupJson,
+                    onShowMessage = viewModel::showMessage,
+                    onResetPreferredSource = viewModel::resetPreferredSource,
+                    onReloadAllPlugins = { viewModel.reloadAllPlugins(silent = false) },
+                    onClearAllDownloads = viewModel::clearAllDownloads,
+                    onClearSearchHistory = viewModel::clearRecentSearches,
+                    onClearWatchHistory = viewModel::clearWatchHistory,
+                    onClearCache = viewModel::clearCache,
+                    onClearTempFiles = viewModel::clearTempFiles,
+                    onResetSettings = viewModel::resetSettingsToDefault,
+                    onRefreshStorageStats = viewModel::refreshStorageStats
+                )
             }
         }
 

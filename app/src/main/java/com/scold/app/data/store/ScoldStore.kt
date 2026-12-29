@@ -121,7 +121,7 @@ class ScoldStore(context: Context) {
                 it == "Liquid Lens" || it == "Glow Pill" || it == "Dot" || it == "Bar"
             } ?: def.dockIndicatorStyle,
             dockTabAnimation = raw.dockTabAnimation?.takeIf {
-                it == "Icon Expand" || it == "iOS 27 Slide" || it == "Liquid Morph" || it == "Fade"
+                it == "Icon Expand" || it == "iOS 27 Slide" || it == "Fade"
             } ?: def.dockTabAnimation,
             dockOpacity = if (raw.dockOpacity <= 0f) def.dockOpacity else raw.dockOpacity.coerceIn(0.35f, 1.0f),
             dockCornerRadius = if (raw.dockCornerRadius <= 0) def.dockCornerRadius else raw.dockCornerRadius.coerceIn(14, 36),
@@ -140,7 +140,7 @@ class ScoldStore(context: Context) {
             sourceUnavailableBehavior = raw.sourceUnavailableBehavior?.ifBlank { def.sourceUnavailableBehavior } ?: def.sourceUnavailableBehavior,
             preferredSourceKey = raw.preferredSourceKey ?: "",
             playerLayoutStyle = raw.playerLayoutStyle?.takeIf {
-                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV", "Compact Pro")
+                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV")
             } ?: def.playerLayoutStyle,
             playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
                 it in setOf("Capsule White", "Accent Glow", "Thin Line", "Segmented")
@@ -157,7 +157,7 @@ class ScoldStore(context: Context) {
             playerGestureSensitivity = if (raw.playerGestureSensitivity <= 0f) def.playerGestureSensitivity
                 else raw.playerGestureSensitivity.coerceIn(0.5f, 2.0f),
             playerTopIcons = raw.playerTopIcons?.distinct() ?: def.playerTopIcons,
-            playerCenterIcons = raw.playerCenterIcons?.distinct() ?: def.playerCenterIcons,
+            playerCenterIcons = emptyList(),
             playerBottomIcons = raw.playerBottomIcons?.distinct() ?: def.playerBottomIcons,
             wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
             mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,

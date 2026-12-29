@@ -991,7 +991,7 @@ fun PlayerOverlay(
             val isMinimalLayout = layout == "Minimal Clean"
             val isNetflixLayout = layout == "Netflix Classic"
             val isAppleLayout = layout == "Apple TV"
-            val isCompactLayout = layout == "Compact Pro"
+            val isCompactLayout = false
             val btnShape: Shape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 14.dp)
             val isMinimalBtn = settings.playerButtonShape == "Minimal" || isMinimalLayout
             val opacity = settings.playerControlsOpacity.coerceIn(0.35f, 1.0f)
@@ -1270,30 +1270,12 @@ fun PlayerOverlay(
                         )
                     }
 
-                    // --- CENTER CONTROLS (Section 2: CENTER icons flanking -10s / Play / +10s) ---
-                    val leftCenterIcons = settings.playerCenterIcons.take((settings.playerCenterIcons.size + 1) / 2)
-                    val rightCenterIcons = settings.playerCenterIcons.drop((settings.playerCenterIcons.size + 1) / 2)
+                    // --- CENTER CONTROLS (-10s / Play / +10s) ---
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy((18 * cScale).dp)
                     ) {
-                        leftCenterIcons.forEach { id ->
-                            PlayerActionRegistry.get(id)?.let { spec ->
-                                Surface(
-                                    shape = btnShape,
-                                    color = surfaceBg,
-                                    border = borderStroke,
-                                    modifier = Modifier
-                                        .size((44 * cScale).dp)
-                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
-                                    }
-                                }
-                            }
-                        }
 
                         Surface(
                             shape = btnShape,
@@ -1357,23 +1339,6 @@ fun PlayerOverlay(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
-                            }
-                        }
-
-                        rightCenterIcons.forEach { id ->
-                            PlayerActionRegistry.get(id)?.let { spec ->
-                                Surface(
-                                    shape = btnShape,
-                                    color = surfaceBg,
-                                    border = borderStroke,
-                                    modifier = Modifier
-                                        .size((44 * cScale).dp)
-                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
-                                    }
-                                }
                             }
                         }
                     }

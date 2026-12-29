@@ -238,6 +238,7 @@ private data class ConfirmAction(
 @Composable
 fun SettingsScreen(
     state: ScoldUiState,
+    onClose: () -> Unit = {},
     onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit,
@@ -458,7 +459,9 @@ fun SettingsScreen(
             }
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -470,19 +473,33 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                "Settings",
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.6).sp
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            GlassCircleButton(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                onClick = onClose,
+                                size = 38.dp,
+                                iconSize = 19.dp,
+                                tint = ScoldColors.TextPrimary,
+                                containerColor = ScoldColors.GlassFillElevated
+                            )
+                            Column {
+                                Text(
+                                    "Settings",
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        fontSize = 30.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.6).sp
+                                    )
                                 )
-                            )
-                            Text(
-                                "${state.activeProviders.size} active sources · ${state.settings.uiSurfaceStyle}",
-                                style = MaterialTheme.typography.bodySmall.copy(color = ScoldColors.TextSecondary)
-                            )
+                                Text(
+                                    "${state.activeProviders.size} active sources · ${state.settings.uiSurfaceStyle}",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = ScoldColors.TextSecondary)
+                                )
+                            }
                         }
                         Surface(
                             shape = CircleShape,
@@ -700,6 +717,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1093,13 +1111,6 @@ private fun AppearanceSectionContent(
             ChipSelector("Poster Grid Columns", listOf("2", "3", "4"), s.posterGridColumns.toString()) { c ->
                 onUpdate { it.copy(posterGridColumns = c.toIntOrNull() ?: 3) }
             }
-            Spacer(Modifier.height(8.dp))
-            ToggleRow("Show provider badges", "Display extension tags on posters", s.showProviderBadges) { v ->
-                onUpdate { it.copy(showProviderBadges = v) }
-            }
-            ToggleRow("Show rating badges", "Display star scores on posters", s.showRatingBadges) { v ->
-                onUpdate { it.copy(showRatingBadges = v) }
-            }
         }
     }
 }
@@ -1179,7 +1190,7 @@ private fun DockSectionContent(
             Spacer(Modifier.height(10.dp))
             ChipSelector(
                 "Tab Open Animation",
-                listOf("Icon Expand", "iOS 27 Slide", "Liquid Morph", "Fade"),
+                listOf("Icon Expand", "iOS 27 Slide", "Fade"),
                 s.dockTabAnimation
             ) { v -> onUpdate { it.copy(dockTabAnimation = v) } }
         }
@@ -1327,68 +1338,19 @@ private fun VideoPlayerSectionContent(
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onResetPreferredSource: () -> Unit
 ) {
-    var showPinDialog by remember { mutableStateOf(false) }
-
-    if (showPinDialog) {
-        var draft by remember(s.preferredSourceKey) { mutableStateOf(s.preferredSourceKey) }
-        AlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            containerColor = ScoldColors.SurfaceElevated,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Preferred Source", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Enter a server/source name (e.g. HubCloud, VidSrc, GDFlix) to always prefer it first. Leave blank for Auto (Best).",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = { Text("Auto (Best available)", fontSize = 13.sp, color = ScoldColors.TextMuted) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ScoldColors.Crimson,
-                            unfocusedBorderColor = ScoldColors.Border,
-                            focusedTextColor = ScoldColors.TextPrimary,
-                            unfocusedTextColor = ScoldColors.TextPrimary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdate { it.copy(preferredSourceKey = draft.trim()) }
-                        showPinDialog = false
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background)
-                ) { Text("Save", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel", color = ScoldColors.TextSecondary) }
-            }
-        )
-    }
-
     var selectedIconId by remember { mutableStateOf<String?>(null) }
 
     fun moveIconTo(iconId: String, targetSection: String) {
         onUpdate { cur ->
             val top = cur.playerTopIcons.filterNot { it == iconId }.toMutableList()
-            val center = cur.playerCenterIcons.filterNot { it == iconId }.toMutableList()
             val bottom = cur.playerBottomIcons.filterNot { it == iconId }.toMutableList()
             when (targetSection) {
                 "Top" -> top.add(iconId)
-                "Center" -> center.add(iconId)
                 "Bottom" -> bottom.add(iconId)
             }
             cur.copy(
                 playerTopIcons = top,
-                playerCenterIcons = center,
+                playerCenterIcons = emptyList(),
                 playerBottomIcons = bottom
             )
         }
@@ -1398,7 +1360,6 @@ private fun VideoPlayerSectionContent(
         onUpdate { cur ->
             val list = when (section) {
                 "Top" -> cur.playerTopIcons.toMutableList()
-                "Center" -> cur.playerCenterIcons.toMutableList()
                 else -> cur.playerBottomIcons.toMutableList()
             }
             val idx = list.indexOf(iconId)
@@ -1409,7 +1370,6 @@ private fun VideoPlayerSectionContent(
             list[newIdx] = tmp
             when (section) {
                 "Top" -> cur.copy(playerTopIcons = list)
-                "Center" -> cur.copy(playerCenterIcons = list)
                 else -> cur.copy(playerBottomIcons = list)
             }
         }
@@ -1440,12 +1400,6 @@ private fun VideoPlayerSectionContent(
                 PlayerActionRegistry.seekBarStyles,
                 s.playerSeekBarStyle
             ) { v -> onUpdate { it.copy(playerSeekBarStyle = v) } }
-            Spacer(Modifier.height(10.dp))
-            ChipSelector(
-                "Button Shape",
-                PlayerActionRegistry.buttonShapes,
-                s.playerButtonShape
-            ) { v -> onUpdate { it.copy(playerButtonShape = v) } }
             Spacer(Modifier.height(10.dp))
             val autoHideOptions = listOf("2s" to 2, "3s" to 3, "5s" to 5, "8s" to 8, "Never" to 0)
             val currentHideLabel = autoHideOptions.firstOrNull { it.second == s.playerAutoHideSeconds }?.first ?: "${s.playerAutoHideSeconds}s"
@@ -1502,25 +1456,25 @@ private fun VideoPlayerSectionContent(
             ) { v -> onUpdate { it.copy(playerGestureSensitivity = (v * 10f).roundToInt() / 10f) } }
         }
 
-        // 4. 3-Section Icon Placement Editor (Top / Center / Bottom / Hidden)
-        SettingsCard("Icon Positions (Top · Center · Bottom)") {
+        // 4. Icon Placement Editor (Top / Bottom / Hidden)
+        SettingsCard("Icon Positions (Top · Bottom)") {
             Text(
-                "Tap any icon chip below to reorder it (← →) or move it between Top, Center, Bottom, or Hidden.",
+                "Tap any icon chip below to reorder it (← →) or move it between Top, Bottom, or Hidden.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoldColors.TextSecondary
             )
             Spacer(Modifier.height(8.dp))
             ChipSelector(
                 "Quick Layout Presets",
-                listOf("Default", "Cinema", "All Bottom", "All Top", "Side Wings", "Minimal"),
+                listOf("Default", "Cinema", "All Bottom", "All Top", "Minimal"),
                 ""
             ) { preset ->
-                val (top, center, bottom) = PlayerActionRegistry.presetPlacement(preset)
+                val (top, _, bottom) = PlayerActionRegistry.presetPlacement(preset)
                 selectedIconId = null
                 onUpdate {
                     it.copy(
                         playerTopIcons = top,
-                        playerCenterIcons = center,
+                        playerCenterIcons = emptyList(),
                         playerBottomIcons = bottom
                     )
                 }
@@ -1532,16 +1486,6 @@ private fun VideoPlayerSectionContent(
                 title = "Top Bar",
                 sectionKey = "Top",
                 iconIds = s.playerTopIcons,
-                selectedIconId = selectedIconId,
-                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
-                onMove = ::moveIconTo,
-                onShift = ::shiftIconInSection
-            )
-            Spacer(Modifier.height(10.dp))
-            PlayerIconZoneEditor(
-                title = "Center Controls",
-                sectionKey = "Center",
-                iconIds = s.playerCenterIcons,
                 selectedIconId = selectedIconId,
                 onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
                 onMove = ::moveIconTo,
@@ -1650,11 +1594,6 @@ private fun VideoPlayerSectionContent(
                 s.directPlayContinueWatching
             ) { v -> onUpdate { it.copy(directPlayContinueWatching = v) } }
             ToggleRow(
-                "Fast stream extraction",
-                "Pick the first best/locked source quickly instead of waiting for slow servers",
-                s.fastStreamSelection
-            ) { v -> onUpdate { it.copy(fastStreamSelection = v) } }
-            ToggleRow(
                 "Remember chosen source",
                 "Keep using your chosen source until you change it",
                 s.rememberSelectedSource
@@ -1670,42 +1609,6 @@ private fun VideoPlayerSectionContent(
                 listOf("Popup", "Auto-Switch"),
                 s.sourceUnavailableBehavior
             ) { mode -> onUpdate { it.copy(sourceUnavailableBehavior = mode) } }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ScoldColors.SurfaceElevated,
-                border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Locked / Preferred Source", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
-                        Text(
-                            text = if (s.preferredSourceKey.isNotBlank()) {
-                                "${s.preferredSourceKey} • $savedMediaSourceCount title${if (savedMediaSourceCount == 1) "" else "s"} saved"
-                            } else {
-                                "Auto (Best available) • $savedMediaSourceCount title${if (savedMediaSourceCount == 1) "" else "s"} saved"
-                            },
-                            fontSize = 11.sp,
-                            color = ScoldColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(onClick = { showPinDialog = true }) {
-                        Text("Set", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScoldColors.CrimsonBright)
-                    }
-                    if (s.preferredSourceKey.isNotBlank() || savedMediaSourceCount > 0) {
-                        TextButton(onClick = onResetPreferredSource) {
-                            Text("Reset", fontSize = 12.sp, color = ScoldColors.TextSecondary)
-                        }
-                    }
-                }
-            }
         }
 
         SettingsCard("Engine & Quality") {
@@ -1910,7 +1813,7 @@ private fun PlayerIconZoneEditor(
                             }
                         }
                     }
-                    listOf("Top", "Center", "Bottom", "Hidden").filter { it != sectionKey }.forEach { dest ->
+                    listOf("Top", "Bottom", "Hidden").filter { it != sectionKey }.forEach { dest ->
                         Surface(
                             shape = CircleShape,
                             color = if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.16f) else ScoldColors.Crimson.copy(alpha = 0.18f),
@@ -2194,9 +2097,6 @@ private fun HomeScreenSectionContent(
         SettingsCard("Sections & Visibility") {
             ToggleRow("Continue Watching row", "Show in-progress titles on Home", s.showContinueWatching) { v ->
                 onUpdate { it.copy(showContinueWatching = v) }
-            }
-            ToggleRow("Recently Watched row", "Display recent playback history", s.showRecentlyWatched) { v ->
-                onUpdate { it.copy(showRecentlyWatched = v) }
             }
             ToggleRow("Your Watchlist row", "Pin saved favorites right on Home", s.showFavoritesOnHome) { v ->
                 onUpdate { it.copy(showFavoritesOnHome = v) }
