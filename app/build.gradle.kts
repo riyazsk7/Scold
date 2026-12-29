@@ -12,8 +12,8 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.11.0"
+        versionCode = 35
+        versionName = "3.12.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

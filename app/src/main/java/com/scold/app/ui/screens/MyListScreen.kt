@@ -38,11 +38,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.rounded.Hd
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -547,16 +549,92 @@ private fun DownloadRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    buildString {
-                        if (item.subtitle.isNotBlank()) append("${item.subtitle} • ")
-                        append(item.qualityLabel)
-                        if (item.isM3u8) append(" • HLS")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        item.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // Crisp icon-backed Quality & Size label badges
+                val sizeLabelText = when {
+                    item.totalBytes > 0L && item.status != DownloadStatus.COMPLETED ->
+                        "${formatBytes(item.bytesDownloaded)} / ${formatBytes(item.totalBytes)}"
+                    item.bytesDownloaded > 0L -> formatBytes(item.bytesDownloaded)
+                    item.isM3u8 && item.segmentsTotal > 0 -> "${item.segmentsDone}/${item.segmentsTotal} segs"
+                    else -> "Size pending"
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ScoldColors.Crimson.copy(alpha = 0.16f),
+                        border = BorderStroke(0.6.dp, ScoldColors.CrimsonBright.copy(alpha = 0.42f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Hd,
+                                contentDescription = "Quality",
+                                tint = ScoldColors.CrimsonBright,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = item.qualityLabel.ifBlank { "Auto" },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ScoldColors.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(0.6.dp, ScoldColors.Border.copy(alpha = 0.72f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storage,
+                                contentDescription = "Size",
+                                tint = ScoldColors.TextSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = sizeLabelText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ScoldColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (item.isM3u8) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.06f),
+                            border = BorderStroke(0.5.dp, ScoldColors.Border.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "HLS",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ScoldColors.TextMuted,
+                                modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 2.5.dp)
+                            )
+                        }
+                    }
+                }
                 if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.PAUSED || item.status == DownloadStatus.QUEUED) {
                     LinearProgressIndicator(
                         progress = { item.progress },
@@ -570,14 +648,14 @@ private fun DownloadRowCard(
                 }
                 Text(
                     text = when (item.status) {
-                        DownloadStatus.COMPLETED -> "Downloaded • ${formatBytes(item.bytesDownloaded)}"
+                        DownloadStatus.COMPLETED -> "Downloaded"
                         DownloadStatus.DOWNLOADING -> {
                             val pct = (item.progress * 100).toInt()
                             val speed = if (item.speedBytesPerSec > 0) " • ${formatBytes(item.speedBytesPerSec)}/s" else ""
                             if (item.isM3u8 && item.segmentsTotal > 0) {
                                 "$pct% (${item.segmentsDone}/${item.segmentsTotal} segs)$speed"
                             } else {
-                                "$pct% • ${formatBytes(item.bytesDownloaded)}$speed"
+                                "$pct%$speed"
                             }
                         }
                         DownloadStatus.PAUSED -> "Paused • ${(item.progress * 100).toInt()}%"

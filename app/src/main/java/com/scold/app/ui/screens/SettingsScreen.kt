@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -273,7 +274,8 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onClearTempFiles: () -> Unit,
     onResetSettings: () -> Unit,
-    onRefreshStorageStats: () -> Unit
+    onRefreshStorageStats: () -> Unit,
+    onPreviewStartupAnimation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -826,7 +828,7 @@ fun SettingsScreen(
                 ) {
                     when (section) {
                         SettingsSection.Appearance -> item {
-                            AppearanceSectionContent(state.settings, onUpdateSettings)
+                            AppearanceSectionContent(state.settings, onUpdateSettings, onPreviewStartupAnimation)
                         }
                         SettingsSection.Dock -> item {
                             DockSectionContent(state.settings, onUpdateSettings)
@@ -1004,7 +1006,8 @@ fun SettingsScreen(
 @Composable
 private fun AppearanceSectionContent(
     s: ScoldSettings,
-    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit,
+    onPreviewStartupAnimation: () -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("UI Surface Theme") {
@@ -1366,6 +1369,77 @@ private fun AppearanceSectionContent(
             Spacer(Modifier.height(10.dp))
             ChipSelector("Poster Grid Columns", listOf("2", "3", "4"), s.posterGridColumns.toString()) { c ->
                 onUpdate { it.copy(posterGridColumns = c.toIntOrNull() ?: 3) }
+            }
+        }
+
+        SettingsCard("Opening Animation") {
+            // Subtle preview header with unique SCOLD display wordmark
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0xFF14161A), Color(0xFF0A0B0D)))
+                    )
+                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                com.scold.app.ui.components.ScoldWordmark(
+                    height = 28.dp,
+                    primaryColor = Color.White,
+                    accentColor = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
+                        ?: Color(0xFFF5B942),
+                    glowAlpha = 0.65f
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                title = "Opening Animation",
+                subtitle = "Play cinematic Scold intro when opening the app",
+                checked = s.startupAnimationEnabled,
+                onCheckedChange = { enabled -> onUpdate { it.copy(startupAnimationEnabled = enabled) } }
+            )
+            AnimatedVisibility(visible = s.startupAnimationEnabled) {
+                Column {
+                    Spacer(Modifier.height(6.dp))
+                    ToggleRow(
+                        title = "Animation Sound",
+                        subtitle = "Play tailored cinema audio cue with the intro",
+                        checked = s.startupAnimationSoundEnabled,
+                        onCheckedChange = { soundOn -> onUpdate { it.copy(startupAnimationSoundEnabled = soundOn) } }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ChipSelector(
+                        label = "Animation Style",
+                        options = com.scold.app.ui.components.STARTUP_ANIMATION_STYLES,
+                        selected = s.startupAnimationStyle
+                    ) { chosen ->
+                        onUpdate { it.copy(startupAnimationStyle = chosen) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onPreviewStartupAnimation,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Preview",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Preview \"${s.startupAnimationStyle}\"",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
         }
     }

@@ -370,6 +370,9 @@ data class ScoldSettings(
     val posterGridColumns: Int = 3,
     val showProviderBadges: Boolean = true,
     val showRatingBadges: Boolean = true,
+    val startupAnimationEnabled: Boolean = true,
+    val startupAnimationSoundEnabled: Boolean = true,
+    val startupAnimationStyle: String = "Cinema Glow",
     // 2. Video Player
     val defaultPlayer: String = "Built-in", // Built-in, External
     val preferredQuality: String = "Auto",

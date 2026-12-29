@@ -102,9 +102,9 @@ enum class ScoldTab(
     val icon: ImageVector,
     val selectedIcon: ImageVector
 ) {
-    Home("Home", Icons.Outlined.Movie, Icons.Rounded.Movie),
-    Search("Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    Library("Library", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark)
+    Home("Home", Icons.Outlined.Movie, Icons.Outlined.Movie),
+    Search("Search", Icons.Outlined.Search, Icons.Outlined.Search),
+    Library("Library", Icons.Outlined.BookmarkBorder, Icons.Outlined.BookmarkBorder)
 }
 
 private enum class SubOverlay { None, Repos, Settings, Profile }
@@ -262,13 +262,10 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     val snackbarHostState = remember { SnackbarHostState() }
     val reducedMotion = rememberReducedMotion()
 
-    var showLaunchSplash by remember { mutableStateOf(!reducedMotion) }
-    LaunchedEffect(Unit) {
-        if (showLaunchSplash) {
-            delay(600L)
-            showLaunchSplash = false
-        }
+    var showLaunchSplash by remember {
+        mutableStateOf(!reducedMotion && state.settings.startupAnimationEnabled)
     }
+    var previewingStartupAnim by remember { mutableStateOf(false) }
 
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
@@ -595,7 +592,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onClearCache = viewModel::clearCache,
                     onClearTempFiles = viewModel::clearTempFiles,
                     onResetSettings = viewModel::resetSettingsToDefault,
-                    onRefreshStorageStats = viewModel::refreshStorageStats
+                    onRefreshStorageStats = viewModel::refreshStorageStats,
+                    onPreviewStartupAnimation = { previewingStartupAnim = true }
                 )
             }
         }
@@ -872,68 +870,20 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             }
         }
 
-        // Brief cold-launch splash reveal
+        // Cinematic APK Opening Animation (with synthesized sound & live Settings preview)
         AnimatedVisibility(
-            visible = showLaunchSplash,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(320)) + scaleOut(targetScale = 1.06f, animationSpec = tween(320))
+            visible = showLaunchSplash || previewingStartupAnim,
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(340)) + scaleOut(targetScale = 1.05f, animationSpec = tween(340))
         ) {
-            LiquidSplashOverlay()
-        }
-    }
-}
-
-@Composable
-private fun LiquidSplashOverlay() {
-    var started by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { started = true }
-    val scale by animateFloatAsState(
-        targetValue = if (started) 1f else 0.78f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 260f),
-        label = "splash_logo_scale"
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScoldColors.Background),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(ScoldColors.AccentBrush)
-                    .border(
-                        1.4.dp,
-                        if (ScoldColors.gradientsEnabled) Brush.linearGradient(
-                            listOf(Color.White.copy(alpha = 0.8f), Color.White.copy(alpha = 0.16f))
-                        ) else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border)),
-                        RoundedCornerShape(26.dp)
-                    )
-                    .let { if (ScoldColors.gradientsEnabled) it.liquidInnerSheen(cornerRadius = 26.dp, topAlpha = 0.34f) else it },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "S",
-                    color = Color.White,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Black
-                )
-            }
-            Text(
-                text = "scold",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp,
-                color = Color.White
+            com.scold.app.ui.components.CinematicSplashOverlay(
+                style = state.settings.startupAnimationStyle,
+                soundEnabled = state.settings.startupAnimationSoundEnabled,
+                accentColor = ScoldColors.CrimsonBright,
+                onFinished = {
+                    showLaunchSplash = false
+                    previewingStartupAnim = false
+                }
             )
         }
     }

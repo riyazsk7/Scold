@@ -103,6 +103,7 @@ import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.adaptiveShadow
+import com.scold.app.ui.components.liquidBlur
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
@@ -423,10 +424,13 @@ fun HomeScreen(
             }
         }
 
-        // Floating Translucent Top Header (Appearance-themed Image 6 pill + Size slider + Left/Right setting)
+        // Floating Translucent Blurred Top Header with unique bold SCOLD wordmark
         if (s.homeShowTopSourcePill || s.homeShowSearchShortcut) {
             val pillOnRight = s.homeTopSourcePillPosition == "Right"
             val pScale = s.homeSourcePillScale.coerceIn(0.75f, 1.35f)
+            val heroBackdropForBlur = heroSlides.firstOrNull()?.let { it.backgroundUrl ?: it.posterUrl }
+            val heroBlurVisibility = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -435,54 +439,28 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val surfaceStyle = ScoldColors.surfaceStyle
-                val gradOn = ScoldColors.gradientsEnabled
                 val isLight = ScoldColors.isLightMode
-                val isAmoled = ScoldColors.isAmoledMode
-                val pearl = ScoldColors.GlassPearlHighlight
-                val sheenOn = ScoldColors.opticalSheenEnabled
                 val topContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
-                val pillFill = when (surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-                    "Frosted Glass" -> {
-                        val top = ScoldColors.SurfaceElevated.copy(alpha = 0.88f)
-                        val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.82f) else top
-                        Brush.verticalGradient(listOf(top, bot))
-                    }
-                    else -> {
-                        if (isAmoled) {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xEB07070A),
-                                    if (gradOn) ScoldColors.Crimson.copy(alpha = 0.24f) else Color(0xF0050507)
-                                )
-                            )
-                        } else if (isLight) {
-                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.90f)
-                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.16f) else ScoldColors.Surface.copy(alpha = 0.86f)
-                            Brush.horizontalGradient(listOf(left, right))
-                        } else {
-                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.78f)
-                            val mid = if (gradOn) ScoldColors.GlassFill.copy(alpha = 0.74f) else left
-                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.28f) else left
-                            Brush.horizontalGradient(listOf(left, mid, right))
-                        }
-                    }
-                }
-                val topPillBorder = when (surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    "Frosted Glass" -> if (gradOn) {
-                        Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.72f else 0.34f), ScoldColors.Border))
-                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    else -> if (gradOn || sheenOn) {
-                        Brush.linearGradient(
-                            listOf(
-                                pearl.copy(alpha = if (isLight) 0.90f else 0.50f),
-                                ScoldColors.GlassAmberRim.copy(alpha = 0.28f),
-                                pearl.copy(alpha = if (isLight) 0.65f else 0.26f)
-                            )
+                val pillBorderBrush = if (isLight) {
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.14f)))
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.16f),
+                            Color.White.copy(alpha = 0.28f)
                         )
-                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    )
+                }
+                val pillTintOverlay = if (isLight) {
+                    Brush.verticalGradient(listOf(Color(0xA8F7F9FC), Color(0x94E8ECF3)))
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0x7023262C),
+                            Color(0x8A15171B)
+                        )
+                    )
                 }
 
                 val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
@@ -493,50 +471,94 @@ fun HomeScreen(
                     )
                 }
 
-                val pillHeight = (46f * pScale).dp
-                val pillCorner = (23f * pScale).dp
-                val pillPadStart = (13f * pScale).dp
-                val pillPadEnd = (14f * pScale).dp
-                val pillIconBox = (26f * pScale).dp
-                val pillGap = (10f * pScale).dp
-                val pillFontSp = (14.5f * pScale).sp
-                val pillChevron = (19f * pScale).dp
+                val pillHeight = (44f * pScale).dp
+                val pillPadStart = (12f * pScale).dp
+                val pillPadEnd = (13f * pScale).dp
+                val pillIconBox = (25f * pScale).dp
+                val pillGap = (9f * pScale).dp
+                val pillFontSp = (13.5f * pScale).sp
+                val pillChevron = (18f * pScale).dp
+
+                val brandWordmarkComposable: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Subtle dark soft legibility backdrop glow behind letters over bright hero art
+                        if (!isLight) {
+                            com.scold.app.ui.components.ScoldWordmark(
+                                height = 27.dp,
+                                primaryColor = Color.Black.copy(alpha = 0.42f),
+                                accentColor = Color.Black.copy(alpha = 0.42f),
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = 2.5f
+                                    alpha = 0.85f
+                                }
+                            )
+                        }
+                        com.scold.app.ui.components.ScoldWordmark(
+                            height = 27.dp,
+                            primaryColor = if (isLight) ScoldColors.TextPrimary else Color.White,
+                            accentColor = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
+                                ?: Color(0xFFF5B942),
+                            glowAlpha = if (isLight) 0f else 0.42f,
+                            letterSpacingFactor = 1.04f
+                        )
+                    }
+                }
 
                 val sourcePillComposable: @Composable () -> Unit = {
                     if (s.homeShowTopSourcePill) {
                         Box(
                             modifier = Modifier
                                 .height(pillHeight)
-                                .widthIn(max = (260f * pScale.coerceAtMost(1.25f)).dp)
+                                .widthIn(max = (228f * pScale.coerceAtMost(1.22f)).dp)
                                 .clip(CircleShape)
-                                .background(pillFill, CircleShape)
-                                .border(1.dp, topPillBorder, CircleShape)
-                                .let { m ->
-                                    if (surfaceStyle == "Liquid Glass" && sheenOn) m.adaptiveGlassSheen(cornerRadius = pillCorner, topAlpha = 0.18f, isLight = isLight)
-                                    else m
-                                }
-                                .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true }
-                                .padding(start = pillPadStart, end = pillPadEnd),
+                                .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
+                            // Layer 1: Real blurred hero backdrop behind the translucent pill (Android 12+ RenderEffect)
+                            if (heroBackdropForBlur != null && heroBlurVisibility > 0.02f) {
+                                ScoldImage(
+                                    url = heroBackdropForBlur,
+                                    contentDescription = null,
+                                    sizePx = 240,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            alpha = 0.65f * heroBlurVisibility
+                                            scaleX = 1.35f
+                                            scaleY = 1.35f
+                                        }
+                                        .liquidBlur(22.dp)
+                                )
+                            }
+                            // Layer 2: Smoky translucent glass tint & specular rim
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(pillTintOverlay, CircleShape)
+                                    .border(1.dp, pillBorderBrush, CircleShape)
+                            )
+                            // Layer 3: Foreground icon + label + chevron
                             Row(
+                                modifier = Modifier.padding(start = pillPadStart, end = pillPadEnd),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(pillGap)
                             ) {
-                                // Source icon PNG (or clean GridView for All Sources)
                                 if (state.selectedHomeProvider == "All") {
                                     Box(
                                         modifier = Modifier
                                             .size(pillIconBox)
                                             .clip(CircleShape)
-                                            .background(topContentColor.copy(alpha = 0.14f)),
+                                            .background(topContentColor.copy(alpha = 0.16f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.GridView,
                                             contentDescription = "All Sources",
                                             tint = topContentColor,
-                                            modifier = Modifier.size((15f * pScale).dp)
+                                            modifier = Modifier.size((14.5f * pScale).dp)
                                         )
                                     }
                                 } else {
@@ -544,7 +566,7 @@ fun HomeScreen(
                                         iconUrl = activeSourceIconUrl,
                                         contentDescription = state.selectedHomeProvider,
                                         modifier = Modifier
-                                            .size(width = (34f * pScale).dp, height = pillIconBox)
+                                            .size(width = (32f * pScale).dp, height = pillIconBox)
                                             .clip(RoundedCornerShape(6.dp))
                                     ) {
                                         Text(
@@ -552,7 +574,7 @@ fun HomeScreen(
                                             color = topContentColor,
                                             fontWeight = FontWeight.Black,
                                             fontStyle = FontStyle.Italic,
-                                            fontSize = (12f * pScale).sp,
+                                            fontSize = (11.5f * pScale).sp,
                                             letterSpacing = (-0.5).sp
                                         )
                                     }
@@ -562,7 +584,7 @@ fun HomeScreen(
                                     color = topContentColor,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = pillFontSp,
-                                    letterSpacing = 0.45.sp,
+                                    letterSpacing = 0.4.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -570,40 +592,72 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "Switch source",
-                                    tint = topContentColor.copy(alpha = 0.86f),
+                                    tint = topContentColor.copy(alpha = 0.88f),
                                     modifier = Modifier.size(pillChevron)
                                 )
                             }
                         }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
                     }
                 }
 
                 val searchButtonComposable: @Composable () -> Unit = {
                     if (s.homeShowSearchShortcut) {
-                        GlassCircleButton(
-                            icon = Icons.Rounded.Search,
-                            contentDescription = "Search",
-                            onClick = onNavigateToSearch,
-                            size = (44f * pScale.coerceIn(0.88f, 1.15f)).dp,
-                            iconSize = (20f * pScale.coerceIn(0.88f, 1.15f)).dp,
-                            tint = topContentColor,
-                            containerColor = if (surfaceStyle == "Solid") ScoldColors.SurfaceElevated else ScoldColors.GlassFillElevated.copy(alpha = 0.72f)
-                        )
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                        Box(
+                            modifier = Modifier
+                                .size((42f * pScale.coerceIn(0.88f, 1.12f)).dp)
+                                .clip(CircleShape)
+                                .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onNavigateToSearch),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (heroBackdropForBlur != null && heroBlurVisibility > 0.02f) {
+                                ScoldImage(
+                                    url = heroBackdropForBlur,
+                                    contentDescription = null,
+                                    sizePx = 120,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            alpha = 0.62f * heroBlurVisibility
+                                            scaleX = 1.4f
+                                            scaleY = 1.4f
+                                        }
+                                        .liquidBlur(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(pillTintOverlay, CircleShape)
+                                    .border(1.dp, pillBorderBrush, CircleShape)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = topContentColor,
+                                modifier = Modifier.size((19f * pScale.coerceIn(0.88f, 1.12f)).dp)
+                            )
+                        }
                     }
                 }
 
                 if (pillOnRight) {
-                    searchButtonComposable()
-                    Spacer(Modifier.width(10.dp))
-                    sourcePillComposable()
+                    brandWordmarkComposable()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        searchButtonComposable()
+                        sourcePillComposable()
+                    }
                 } else {
-                    sourcePillComposable()
-                    Spacer(Modifier.width(10.dp))
-                    searchButtonComposable()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        sourcePillComposable()
+                        searchButtonComposable()
+                    }
+                    brandWordmarkComposable()
                 }
             }
         }

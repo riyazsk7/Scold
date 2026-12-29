@@ -32,8 +32,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkRemove
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
@@ -1177,8 +1182,10 @@ fun AddRepoDialog(
 }
 
 /**
- * Clean, modern Liquid Glass replacement for the Keep Watching long-press dialog (Image 2).
- * Provides Resume, Page Details, and Remove options in a refined card.
+ * Clean, modern popup modal matching the exact Image 4 design:
+ * Dark smoky translucent glass card, glowing amber progress bar with dot,
+ * circular close button, radiant amber primary CTA, frosted charcoal secondary cards
+ * with right chevrons, and muted burgundy destructive remove card.
  */
 @Composable
 fun KeepWatchingOptionsModal(
@@ -1188,118 +1195,155 @@ fun KeepWatchingOptionsModal(
     onOpenDetails: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
+    val episodeFullLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
         when {
-            item.season != null && item.episode != null -> "Season ${item.season} · Episode ${item.episode}"
+            item.season != null && item.episode != null -> "Season ${item.season}  •  Episode ${item.episode}"
             !item.episodeLabel.isNullOrBlank() -> item.episodeLabel
             else -> item.type
         }
     }
+    val episodeShortLine = remember(item.season, item.episode, item.episodeLabel) {
+        when {
+            item.episode != null -> "Episode ${item.episode}"
+            !item.episodeLabel.isNullOrBlank() -> item.episodeLabel
+            else -> "Continue"
+        }
+    }
+    val cardShape = RoundedCornerShape(28.dp)
     LiquidModalBackdrop(onDismiss = onDismiss) {
-        LiquidGlassPanel(
-            elevated = true,
-            shape = RoundedCornerShape(28.dp),
-            cornerRadiusForSheen = 28.dp,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 20.dp)
+                .clip(cardShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xF024262A), Color(0xF21B1D20), Color(0xF516181B))
+                    ),
+                    cardShape
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.14f)
+                        )
+                    ),
+                    cardShape
+                )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
                 ) {}
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header with thumbnail + title + progress
+                // Header: Poster thumbnail + Title/Meta/Glowing Progress Bar + X button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    ScoldImage(
-                        url = item.posterUrl ?: item.backgroundUrl,
-                        contentDescription = item.title,
-                        sizePx = 220,
+                    Box(
                         modifier = Modifier
-                            .width(56.dp)
-                            .height(82.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = ScoldColors.TextPrimary
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            .width(62.dp)
+                            .height(90.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                    ) {
+                        ScoldImage(
+                            url = item.posterUrl ?: item.backgroundUrl,
+                            contentDescription = item.title,
+                            sizePx = 240,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Text(
-                            text = listOfNotNull(episodeLine, item.remainingLabel).joinToString(" · "),
-                            fontSize = 11.5.sp,
-                            color = ScoldColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (item.durationMs > 0L) {
-                            Spacer(Modifier.height(2.dp))
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(episodeFullLine, item.remainingLabel).joinToString("  •  "),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF9EA2AA),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .background(Color.White.copy(alpha = 0.11f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                    .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onDismiss),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(item.progress.coerceIn(0.04f, 1f))
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(ScoldColors.AccentBrush)
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close",
+                                    tint = Color(0xFFC9CCD4),
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
+                        if (item.durationMs > 0L) {
+                            Image4AmberProgressBar(progress = item.progress)
+                        }
                     }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        onClick = onDismiss,
-                        size = 32.dp,
-                        iconSize = 16.dp,
-                        containerColor = ScoldColors.GlassFillElevated
-                    )
                 }
 
-                // Clean Action Rows
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(2.dp))
+
+                // Stacked Image 4 Action Buttons
+                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     QuickActionOptionRow(
                         icon = Icons.Rounded.PlayArrow,
                         title = "Resume Watching",
-                        subtitle = item.remainingLabel ?: "Continue where you left off",
-                        accentColor = ScoldColors.CrimsonBright,
+                        subtitle = listOfNotNull(episodeShortLine, item.remainingLabel).joinToString("  •  "),
+                        style = QuickActionCardStyle.PrimaryAmber,
                         onClick = {
                             onDismiss()
                             onResume()
                         }
                     )
                     QuickActionOptionRow(
-                        icon = Icons.Rounded.Info,
+                        icon = Icons.Outlined.Info,
                         title = "Page Details",
-                        subtitle = "Open full info, episodes & sources",
-                        accentColor = ScoldColors.TextPrimary,
+                        subtitle = "View full info, episodes & sources",
+                        style = QuickActionCardStyle.NeutralGlass,
+                        showChevron = true,
                         onClick = {
                             onDismiss()
                             onOpenDetails()
                         }
                     )
                     QuickActionOptionRow(
-                        icon = Icons.Rounded.DeleteOutline,
+                        icon = Icons.Outlined.RemoveCircleOutline,
                         title = "Remove from Keep Watching",
                         subtitle = "Hide this title from your continue row",
-                        accentColor = ScoldColors.Danger,
-                        destructive = true,
+                        style = QuickActionCardStyle.DestructiveBurgundy,
                         onClick = {
                             onDismiss()
                             onRemove()
@@ -1312,8 +1356,9 @@ fun KeepWatchingOptionsModal(
 }
 
 /**
- * Small sleek Liquid Glass popup triggered when holding (long-pressing) any poster.
- * Includes Resume (only when in Keep Watching), Choose Stream, Add/Remove My List, and Details.
+ * Small sleek popup triggered when holding (long-pressing) any poster.
+ * Uses the exact Image 4 visual design: radiant amber primary action, frosted neutral
+ * cards with chevrons, and subtle close button.
  */
 @Composable
 fun PosterQuickActionsModal(
@@ -1326,82 +1371,135 @@ fun PosterQuickActionsModal(
     onToggleMyList: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(28.dp)
     LiquidModalBackdrop(onDismiss = onDismiss) {
-        LiquidGlassPanel(
-            elevated = true,
-            shape = RoundedCornerShape(26.dp),
-            cornerRadiusForSheen = 26.dp,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 26.dp)
+                .padding(horizontal = 20.dp)
+                .clip(cardShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xF024262A), Color(0xF21B1D20), Color(0xF516181B))
+                    ),
+                    cardShape
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.14f)
+                        )
+                    ),
+                    cardShape
+                )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
                 ) {}
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    ScoldImage(
-                        url = item.posterUrl ?: item.backgroundUrl,
-                        headers = item.posterHeaders,
-                        contentDescription = item.title,
-                        sizePx = 200,
+                    Box(
                         modifier = Modifier
-                            .width(48.dp)
-                            .height(70.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = ScoldColors.TextPrimary
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            .width(60.dp)
+                            .height(86.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                    ) {
+                        ScoldImage(
+                            url = item.posterUrl ?: item.backgroundUrl,
+                            headers = item.posterHeaders,
+                            contentDescription = item.title,
+                            sizePx = 220,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        val meta = listOfNotNull(
-                            item.type.takeIf { it.isNotBlank() },
-                            item.year?.toString(),
-                            item.rating?.let { "★ $it" }
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, fontSize = 11.sp, color = ScoldColors.TextSecondary, maxLines = 1)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = 18.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val meta = listOfNotNull(
+                                    item.type.takeIf { it.isNotBlank() },
+                                    item.year?.toString(),
+                                    item.rating?.let { "★ $it" }
+                                ).joinToString("  •  ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF9EA2AA),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.11f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                    .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onDismiss),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close",
+                                    tint = Color(0xFFC9CCD4),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        if (keepWatchingItem != null && keepWatchingItem.durationMs > 0L) {
+                            Image4AmberProgressBar(progress = keepWatchingItem.progress)
                         }
                     }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        onClick = onDismiss,
-                        size = 30.dp,
-                        iconSize = 15.dp,
-                        containerColor = ScoldColors.GlassFillElevated
-                    )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (keepWatchingItem != null && onResume != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val hasResume = keepWatchingItem != null && onResume != null
+                    if (hasResume) {
                         val resumeSub = listOfNotNull(
-                            keepWatchingItem.episodeLabel ?: keepWatchingItem.let {
-                                if (it.season != null && it.episode != null) "S${it.season} E${it.episode}" else null
+                            keepWatchingItem!!.episodeLabel ?: keepWatchingItem.let {
+                                if (it.season != null && it.episode != null) "Episode ${it.episode}" else null
                             },
                             keepWatchingItem.remainingLabel
-                        ).joinToString(" · ").ifBlank { "Continue playback" }
+                        ).joinToString("  •  ").ifBlank { "Continue where you left off" }
                         QuickActionOptionRow(
                             icon = Icons.Rounded.PlayArrow,
-                            title = "Resume",
+                            title = "Resume Watching",
                             subtitle = resumeSub,
-                            accentColor = ScoldColors.CrimsonBright,
+                            style = QuickActionCardStyle.PrimaryAmber,
                             onClick = {
                                 onDismiss()
-                                onResume()
+                                onResume?.invoke()
                             }
                         )
                     }
@@ -1409,27 +1507,30 @@ fun PosterQuickActionsModal(
                         icon = Icons.Rounded.Tune,
                         title = "Choose Stream",
                         subtitle = "Pick server & quality manually",
-                        accentColor = ScoldColors.TextPrimary,
+                        style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
+                        showChevron = hasResume,
                         onClick = {
                             onDismiss()
                             onChooseStream()
                         }
                     )
                     QuickActionOptionRow(
-                        icon = if (inMyList) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                        icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
                         title = if (inMyList) "Remove from My List" else "Add to My List",
                         subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
-                        accentColor = if (inMyList) ScoldColors.Warning else ScoldColors.CrimsonBright,
+                        style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
+                        showChevron = !inMyList,
                         onClick = {
                             onDismiss()
                             onToggleMyList()
                         }
                     )
                     QuickActionOptionRow(
-                        icon = Icons.Rounded.Info,
+                        icon = Icons.Outlined.Info,
                         title = "Page Details",
-                        subtitle = "Open full info & episodes",
-                        accentColor = ScoldColors.TextSecondary,
+                        subtitle = "View full info, episodes & sources",
+                        style = QuickActionCardStyle.NeutralGlass,
+                        showChevron = true,
                         onClick = {
                             onDismiss()
                             onOpenDetails()
@@ -1441,58 +1542,172 @@ fun PosterQuickActionsModal(
     }
 }
 
+private enum class QuickActionCardStyle {
+    PrimaryAmber,
+    NeutralGlass,
+    DestructiveBurgundy
+}
+
+@Composable
+private fun Image4AmberProgressBar(progress: Float) {
+    val clamped = progress.coerceIn(0.04f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(14.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Track
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+        )
+        // Active fill + glowing circular thumb dot
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val fillWidth = maxWidth * clamped
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .height(4.dp)
+                    .align(Alignment.CenterStart)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFE09226), Color(0xFFFFCD68))
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .padding(start = (fillWidth - 5.dp).coerceAtLeast(0.dp))
+                    .size(10.dp)
+                    .align(Alignment.CenterStart)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFFD473))
+                    .border(1.dp, Color(0xFFFFF0C2).copy(alpha = 0.7f), CircleShape)
+            )
+        }
+    }
+}
+
 @Composable
 private fun QuickActionOptionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
-    accentColor: Color,
-    destructive: Boolean = false,
+    style: QuickActionCardStyle,
+    showChevron: Boolean = false,
     onClick: () -> Unit
 ) {
-    val bg = when {
-        destructive -> ScoldColors.Danger.copy(alpha = 0.14f)
-        ScoldColors.isLightMode -> Color.Black.copy(alpha = 0.04f)
-        else -> Color.White.copy(alpha = 0.06f)
+    val shape = RoundedCornerShape(18.dp)
+    val bgBrush = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Brush.verticalGradient(
+            listOf(Color(0xFFF2B644), Color(0xFFE39B28), Color(0xFFD68D20))
+        )
+        QuickActionCardStyle.NeutralGlass -> Brush.verticalGradient(
+            listOf(Color(0xDD35383E), Color(0xDC2C2E33))
+        )
+        QuickActionCardStyle.DestructiveBurgundy -> Brush.verticalGradient(
+            listOf(Color(0xD8472628), Color(0xDC381D1F))
+        )
     }
-    val border = if (destructive) ScoldColors.Danger.copy(alpha = 0.42f) else ScoldColors.Border.copy(alpha = 0.72f)
+    val borderBrush = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Brush.verticalGradient(
+            listOf(Color(0xFFFFE5A6).copy(alpha = 0.72f), Color(0xFFB57218).copy(alpha = 0.45f))
+        )
+        QuickActionCardStyle.NeutralGlass -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))
+        )
+        QuickActionCardStyle.DestructiveBurgundy -> Brush.verticalGradient(
+            listOf(Color(0xFFC95A5A).copy(alpha = 0.65f), Color(0xFF993F3F).copy(alpha = 0.50f))
+        )
+    }
+    val badgeBg = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.22f)
+        QuickActionCardStyle.NeutralGlass -> Color.White.copy(alpha = 0.08f)
+        QuickActionCardStyle.DestructiveBurgundy -> Color(0x40DC5250)
+    }
+    val badgeBorder = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.30f)
+        QuickActionCardStyle.NeutralGlass -> Color.White.copy(alpha = 0.16f)
+        QuickActionCardStyle.DestructiveBurgundy -> Color(0x66E46A68)
+    }
+    val iconTint = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Color.White
+        QuickActionCardStyle.NeutralGlass -> Color(0xFFE0E2E7)
+        QuickActionCardStyle.DestructiveBurgundy -> Color(0xFFFF5F5B)
+    }
+    val subtitleColor = when (style) {
+        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.86f)
+        QuickActionCardStyle.NeutralGlass -> Color(0xFF9EA2AA)
+        QuickActionCardStyle.DestructiveBurgundy -> Color(0xFFBA9E9E)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg, RoundedCornerShape(16.dp))
-            .border(0.8.dp, border, RoundedCornerShape(16.dp))
+            .let { m ->
+                if (style == QuickActionCardStyle.PrimaryAmber) {
+                    m.adaptiveShadow(
+                        elevation = 16.dp,
+                        shape = shape,
+                        ambientAlpha = 0.45f,
+                        spotAlpha = 0.55f
+                    )
+                } else m
+            }
+            .clip(shape)
+            .background(bgBrush, shape)
+            .border(0.95.dp, borderBrush, shape)
             .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(42.dp)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.16f)),
+                .background(badgeBg)
+                .border(0.8.dp, badgeBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = title, tint = accentColor, modifier = Modifier.size(19.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(if (style == QuickActionCardStyle.PrimaryAmber) 24.dp else 21.dp)
+            )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                fontSize = 13.5.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (destructive) ScoldColors.Danger else ScoldColors.TextPrimary,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
-                fontSize = 11.sp,
-                color = if (destructive) ScoldColors.Danger.copy(alpha = 0.78f) else ScoldColors.TextSecondary,
+                fontSize = 12.sp,
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = Color(0xFF9EA2AA),
+                modifier = Modifier.size(21.dp)
+            )
+        }
     }
 }
+
 

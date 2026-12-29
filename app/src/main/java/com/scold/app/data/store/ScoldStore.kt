@@ -264,7 +264,13 @@ class ScoldStore(context: Context) {
             preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
             subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,
             performanceMode = raw.performanceMode?.ifBlank { def.performanceMode } ?: def.performanceMode,
-            repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl
+            repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl,
+            startupAnimationStyle = raw.startupAnimationStyle?.takeIf {
+                it in setOf(
+                    "Cinema Glow", "IMAX Letterbox", "Neon Pulse", "Curtain Reveal",
+                    "Film Reel Flare", "Prism Split", "Obsidian Rise", "Golden Horizon"
+                )
+            } ?: def.startupAnimationStyle
         )
     }.getOrElse { ScoldSettings() }
 
