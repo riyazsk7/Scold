@@ -295,22 +295,14 @@ data class DownloadItem(
         }
 }
 
-// --- Email Login & Sync ---
-
-data class CloudSyncConfig(
-    val firebaseProjectId: String = "",
-    val firebaseApiKey: String = ""
-) {
-    val isConfigured: Boolean
-        get() = firebaseProjectId.isNotBlank() && firebaseApiKey.isNotBlank()
-}
+// --- Google Sign-In, Email Profiles & Sync ---
 
 data class UserAccount(
     val email: String,
     val displayName: String = "",
     val uid: String = "",
-    val idToken: String = "",
-    val refreshToken: String = "",
+    val photoUrl: String? = null,
+    val isGoogleAccount: Boolean = false,
     val isCloudBacked: Boolean = false,
     val lastSyncedAt: Long = 0L
 )
@@ -486,8 +478,7 @@ data class ScoldSettings(
     val autoCheckRepoUpdates: Boolean = true,
     val useMirrorFallback: Boolean = true,
     val showNsfwRepos: Boolean = false,
-    val autoSyncOnChange: Boolean = true,
-    val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig()
+    val autoSyncOnChange: Boolean = true
 ) {
     companion object {
         const val DEFAULT_REPO_DIRECTORY_URL =

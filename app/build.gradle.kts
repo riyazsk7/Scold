@@ -12,8 +12,8 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "3.6.2"
+        versionCode = 28
+        versionName = "3.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -125,6 +125,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
     // Software audio decoding for EAC3 / AC3 / DTS / TrueHD when device MediaCodec lacks support
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+
+    // Google Sign-In & OAuth2 token access for Google Drive App Data sync
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

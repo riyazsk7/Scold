@@ -213,8 +213,7 @@ class ScoldStore(context: Context) {
             preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
             subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,
             performanceMode = raw.performanceMode?.ifBlank { def.performanceMode } ?: def.performanceMode,
-            repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl,
-            cloudSyncConfig = raw.cloudSyncConfig ?: def.cloudSyncConfig
+            repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl
         )
     }.getOrElse { ScoldSettings() }
 

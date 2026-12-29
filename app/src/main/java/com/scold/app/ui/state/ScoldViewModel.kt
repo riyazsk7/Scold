@@ -7,8 +7,8 @@ import com.scold.app.ScoldApp
 import com.scold.app.data.model.CastCredit
 import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.CastProfileState
-import com.scold.app.data.model.CloudSyncConfig
 import com.scold.app.data.model.ContinueWatchingItem
+import com.scold.app.data.sync.DrivePermissionRequiredException
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.EpisodeItem
@@ -121,6 +121,7 @@ data class ScoldUiState(
     val isSyncing: Boolean = false,
     val authError: String? = null,
     val authSuccessToken: Int = 0,
+    val pendingDriveConsentIntent: android.content.Intent? = null,
     val selectedPreviewItem: MediaItem? = null,
     val selectedDetails: MediaDetails? = null,
     val isLoadingDetails: Boolean = false,
@@ -302,9 +303,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applySyncedPayload(payload: SyncPayload) {
-        val mergedSettings = payload.settings.copy(
-            cloudSyncConfig = _uiState.value.settings.cloudSyncConfig
-        )
+        val mergedSettings = payload.settings
         val prevRepoUrls = _uiState.value.repos.map { it.url.trimEnd('/').lowercase() }.toSet()
         val mergedRepos = (payload.repos + _uiState.value.repos)
             .groupBy { it.url.trimEnd('/').lowercase() }
@@ -359,23 +358,54 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(authError = null) }
     }
 
-    fun saveCloudSyncConfig(projectId: String, apiKey: String) {
-        val cleanCfg = CloudSyncConfig(
-            firebaseProjectId = projectId.trim(),
-            firebaseApiKey = apiKey.trim()
-        )
-        updateSettings { it.copy(cloudSyncConfig = cleanCfg) }
-        showStatus(
-            if (cleanCfg.isConfigured) "Firebase Cloud Sync enabled (${cleanCfg.firebaseProjectId})"
-            else "Switched to Local Device Profile mode"
-        )
+    fun clearPendingDriveConsentIntent() {
+        _uiState.update { it.copy(pendingDriveConsentIntent = null) }
+    }
+
+    fun getGoogleSignInIntent(): android.content.Intent = authSyncManager.buildGoogleSignInIntent()
+
+    fun handleGoogleSignInResult(data: android.content.Intent?) {
+        _uiState.update { it.copy(isAuthBusy = true, authError = null) }
+        authSyncManager.parseGoogleSignInResult(data).onSuccess { account ->
+            _uiState.update {
+                it.copy(
+                    activeAccount = account,
+                    isAuthBusy = false,
+                    authError = null,
+                    authSuccessToken = it.authSuccessToken + 1
+                )
+            }
+            syncNow(
+                silent = false,
+                explicitAccount = account,
+                preferSavedSettings = true,
+                fromLogin = true
+            )
+        }.onFailure { err ->
+            val apiEx = err as? com.google.android.gms.common.api.ApiException
+            val msg = when (apiEx?.statusCode) {
+                com.google.android.gms.common.api.CommonStatusCodes.CANCELED, 12501 -> {
+                    _uiState.update { it.copy(isAuthBusy = false) }
+                    return
+                }
+                10 -> "Google Sign-In not configured for this build (DEVELOPER_ERROR 10). Add Android OAuth client for com.scold.app + SHA-1 in Google Cloud Console."
+                7 -> "Network error while signing in with Google"
+                else -> err.message ?: "Google Sign-In failed"
+            }
+            _uiState.update {
+                it.copy(
+                    isAuthBusy = false,
+                    authError = msg,
+                    statusMessage = msg
+                )
+            }
+        }
     }
 
     fun signInWithEmail(email: String, password: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-            val cfg = _uiState.value.settings.cloudSyncConfig
-            authSyncManager.signIn(email, password, cfg).onSuccess { account ->
+            authSyncManager.signInLocal(email, password).onSuccess { account ->
                 _uiState.update {
                     it.copy(
                         activeAccount = account,
@@ -406,8 +436,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun signUpWithEmail(email: String, password: String, displayName: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-            val cfg = _uiState.value.settings.cloudSyncConfig
-            authSyncManager.signUp(email, password, displayName, cfg).onSuccess { account ->
+            authSyncManager.signUpLocal(email, password, displayName).onSuccess { account ->
                 _uiState.update {
                     it.copy(
                         activeAccount = account,
@@ -421,10 +450,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     explicitAccount = account,
                     preferSavedSettings = false
                 )
-                showStatus(
-                    if (account.isCloudBacked) "Account created & synced to cloud: ${account.email}"
-                    else "Account created & synced: ${account.email}"
-                )
+                showStatus("Local profile created & synced: ${account.email}")
             }.onFailure { err ->
                 val msg = err.message ?: "Unable to create account"
                 _uiState.update {
@@ -438,21 +464,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendPasswordReset(email: String) {
-        viewModelScope.launch {
-            val cfg = _uiState.value.settings.cloudSyncConfig
-            authSyncManager.sendPasswordReset(email, cfg).onSuccess {
-                showStatus("Password reset email sent to $email")
-            }.onFailure { err ->
-                showStatus("Reset failed: ${err.message}")
-            }
-        }
-    }
-
     fun signOut() {
         authSyncManager.signOut()
         _uiState.update {
-            it.copy(activeAccount = null, authError = null, statusMessage = "Signed out")
+            it.copy(
+                activeAccount = null,
+                authError = null,
+                pendingDriveConsentIntent = null,
+                statusMessage = "Signed out"
+            )
         }
     }
 
@@ -463,7 +483,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         fromLogin: Boolean = false
     ) {
         val account = explicitAccount ?: _uiState.value.activeAccount ?: run {
-            if (!silent) showStatus("Sign in with email first to sync")
+            if (!silent) showStatus("Sign in with Google first to sync")
             return
         }
         viewModelScope.launch {
@@ -471,7 +491,6 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val res = authSyncManager.syncNow(
                 account = account,
                 localPayload = currentSyncPayload(),
-                cloudConfig = _uiState.value.settings.cloudSyncConfig,
                 preferSavedSettings = preferSavedSettings
             )
             res.onSuccess { (updatedAccount, mergedPayload) ->
@@ -481,25 +500,36 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         activeAccount = updatedAccount,
                         isSyncing = false,
+                        pendingDriveConsentIntent = null,
                         statusMessage = when {
                             silent -> it.statusMessage
                             fromLogin && updatedAccount.isCloudBacked ->
-                                "Signed in & restored data from cloud (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
+                                "Signed in with Google & restored data from Drive (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
                             fromLogin ->
                                 "Signed in & loaded profile (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
                             updatedAccount.isCloudBacked ->
-                                "Synced all data to cloud (${restoredCount} items)"
+                                "Synced all data to Google Drive ($restoredCount items)"
                             else ->
                                 "Synced all data for ${updatedAccount.email}"
                         }
                     )
                 }
             }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isSyncing = false,
-                        statusMessage = if (silent) it.statusMessage else "Sync failed: ${err.message}"
-                    )
+                if (err is DrivePermissionRequiredException) {
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            pendingDriveConsentIntent = err.recoveryIntent,
+                            statusMessage = "Grant Google Drive access to sync your data"
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = if (silent) it.statusMessage else "Sync failed: ${err.message}"
+                        )
+                    }
                 }
             }
         }
@@ -3167,8 +3197,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetSettingsToDefault() {
-        val currentCloud = _uiState.value.settings.cloudSyncConfig
-        val fresh = ScoldSettings(cloudSyncConfig = currentCloud)
+        val fresh = ScoldSettings()
         _uiState.update {
             it.copy(
                 settings = fresh,

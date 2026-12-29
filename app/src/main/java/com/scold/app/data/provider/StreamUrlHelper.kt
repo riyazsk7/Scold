@@ -1,0 +1,175 @@
+package com.scold.app.data.provider
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+data class Http403Diagnosis(
+    val isRateLimitedOrCaptcha: Boolean = false,
+    val isCloudflareChallenge: Boolean = false,
+    val isHotlinkBlocked: Boolean = true,
+    val humanReason: String = "Server blocked request (403)"
+)
+
+/**
+ * Shared stream URL normalization, official Pixeldrain mirror resolution, and lightweight
+ * HTTP 403 diagnosis used by both Video Player and Offline DownloadManager.
+ */
+object StreamUrlHelper {
+    const val ALT_MEDIA_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    private val pixeldrainHosts = listOf(
+        "pixeldrain.com",
+        "pixeldrain.net",
+        "pixeldra.in",
+        "pixeldrain.dev"
+    )
+
+    private val pixeldrainPageRegex =
+        Regex("""^https?://(pixeldrain\.(?:com|dev|net)|pixeldra\.in)/u/([A-Za-z0-9_-]+)(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
+
+    private val pixeldrainApiRegex =
+        Regex("""^https?://(pixeldrain\.(?:com|dev|net)|pixeldra\.in)/api/file/([A-Za-z0-9_-]+)(.*)$""", RegexOption.IGNORE_CASE)
+
+    fun isStrictCdnHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h.contains("pixeldrain.") ||
+            h == "pixeldra.in" ||
+            h.endsWith(".workers.dev") ||
+            h.endsWith(".r2.dev") ||
+            h.endsWith(".googleapis.com") ||
+            h.endsWith(".googleusercontent.com")
+    }
+
+    fun isPixeldrainUrl(url: String): Boolean {
+        val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+        return host.contains("pixeldrain.") || host == "pixeldra.in"
+    }
+
+    /**
+     * Converts Pixeldrain web viewer links (`/u/{id}`) to direct media endpoints (`/api/file/{id}`).
+     */
+    fun normalizeStreamUrl(url: String): String {
+        val trimmed = url.trim()
+        val pageMatch = pixeldrainPageRegex.find(trimmed) ?: return trimmed
+        val host = pageMatch.groupValues[1].lowercase()
+        val fileId = pageMatch.groupValues[2]
+        return "https://$host/api/file/$fileId"
+    }
+
+    /**
+     * Returns official Pixeldrain mirror domain variants for `/api/file/{id}` URLs when a single
+     * domain (e.g. `pixeldrain.dev`) returns HTTP 403 due to ISP/domain filtering.
+     */
+    fun getAlternateMirrorUrls(url: String): List<String> {
+        val normalized = normalizeStreamUrl(url)
+        val m = pixeldrainApiRegex.find(normalized) ?: return emptyList()
+        val currentHost = m.groupValues[1].lowercase()
+        val fileId = m.groupValues[2]
+        val suffix = m.groupValues[3].removeSuffix("?download").removeSuffix("&download")
+        return buildList {
+            pixeldrainHosts.forEach { mirrorHost ->
+                if (!mirrorHost.equals(currentHost, ignoreCase = true)) {
+                    add("https://$mirrorHost/api/file/$fileId$suffix")
+                }
+            }
+        }
+    }
+
+    /**
+     * Performs a fast 1-byte Range probe on a failing HTTP 403 stream URL to distinguish
+     * file-level rate-limits/captchas (Pixeldrain JSON) or Cloudflare challenges from
+     * simple hotlink/header rejections — so playback can fail over instantly.
+     */
+    suspend fun diagnoseHttp403(
+        baseClient: OkHttpClient,
+        url: String,
+        headers: Map<String, String>
+    ): Http403Diagnosis = withContext(Dispatchers.IO) {
+        val probeUrl = normalizeStreamUrl(url)
+        runCatching {
+            val client = baseClient.newBuilder()
+                .connectTimeout(2500L, TimeUnit.MILLISECONDS)
+                .readTimeout(2500L, TimeUnit.MILLISECONDS)
+                .callTimeout(3500L, TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .build()
+            val reqBuilder = Request.Builder()
+                .url(probeUrl)
+                .header("Range", "bytes=0-0")
+            headers.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) reqBuilder.header(k, v)
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.isSuccessful || resp.code == 206) {
+                    return@use Http403Diagnosis(
+                        isHotlinkBlocked = true,
+                        humanReason = "Retrying stream with compatible headers…"
+                    )
+                }
+                val cfMitigated = resp.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
+                val server = resp.header("server")?.lowercase().orEmpty()
+                val contentType = resp.header("content-type")?.lowercase().orEmpty()
+                val bodyBytes = ByteArray(1536)
+                val read = runCatching { resp.body.byteStream().read(bodyBytes) }.getOrDefault(0)
+                val snippet = if (read > 0) String(bodyBytes, 0, read, Charsets.UTF_8) else ""
+
+                // Pixeldrain JSON error responses
+                if (contentType.contains("json") || snippet.trimStart().startsWith("{")) {
+                    val json = runCatching { JSONObject(snippet) }.getOrNull()
+                    val codeVal = json?.optString("value").orEmpty().lowercase()
+                    val msg = json?.optString("message").orEmpty().trim()
+                    if (codeVal.contains("rate_limit") ||
+                        codeVal.contains("captcha") ||
+                        codeVal.contains("bandwidth")
+                    ) {
+                        val reason = when {
+                            isPixeldrainUrl(probeUrl) && msg.isNotBlank() ->
+                                "Pixeldrain rate-limited this file (403): ${msg.take(90)}"
+                            isPixeldrainUrl(probeUrl) ->
+                                "Pixeldrain rate-limited this file (403) — switching server"
+                            msg.isNotBlank() ->
+                                "Server rate-limited this file (403): ${msg.take(90)}"
+                            else -> "Server rate-limited this file (403)"
+                        }
+                        return@use Http403Diagnosis(
+                            isRateLimitedOrCaptcha = true,
+                            isHotlinkBlocked = false,
+                            humanReason = reason
+                        )
+                    }
+                    if (msg.isNotBlank()) {
+                        return@use Http403Diagnosis(
+                            isRateLimitedOrCaptcha = codeVal.contains("auth") || codeVal.contains("forbidden") || codeVal.contains("not_found"),
+                            isHotlinkBlocked = false,
+                            humanReason = "Server rejected request (${resp.code}): ${msg.take(90)}"
+                        )
+                    }
+                }
+
+                // Cloudflare challenge detection
+                if (cfMitigated ||
+                    (server.contains("cloudflare") &&
+                        (snippet.contains("challenge-platform", true) ||
+                            snippet.contains("Just a moment", true) ||
+                            snippet.contains("cf_chl", true)))
+                ) {
+                    return@use Http403Diagnosis(
+                        isCloudflareChallenge = true,
+                        isHotlinkBlocked = false,
+                        humanReason = "Cloudflare protection blocked direct player (403)"
+                    )
+                }
+
+                Http403Diagnosis(
+                    isHotlinkBlocked = true,
+                    humanReason = "Server blocked request (Response code: ${resp.code})"
+                )
+            }
+        }.getOrDefault(Http403Diagnosis())
+    }
+}

@@ -249,9 +249,10 @@ fun SettingsScreen(
     onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit,
+    onGetGoogleSignInIntent: () -> android.content.Intent = { android.content.Intent() },
+    onGoogleSignInResult: (android.content.Intent?) -> Unit = {},
+    onClearDriveConsentIntent: () -> Unit = {},
     onClearAuthError: () -> Unit = {},
-    onSaveCloudSyncConfig: (String, String) -> Unit = { _, _ -> },
-    onResetPassword: (String) -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
     onExportBackupJson: () -> String,
@@ -325,6 +326,40 @@ fun SettingsScreen(
             }.onFailure { err ->
                 onShowMessage("Import failed: ${err.message ?: "could not read file"}")
             }
+        }
+    }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        onGoogleSignInResult(result.data)
+    }
+
+    val driveConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        onClearDriveConsentIntent()
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            onSyncNow()
+        } else {
+            onShowMessage("Google Drive permission was not granted")
+        }
+    }
+
+    LaunchedEffect(state.pendingDriveConsentIntent) {
+        val intent = state.pendingDriveConsentIntent ?: return@LaunchedEffect
+        runCatching { driveConsentLauncher.launch(intent) }
+            .onFailure {
+                onClearDriveConsentIntent()
+                onShowMessage("Could not open Google Drive consent screen: ${it.message}")
+            }
+    }
+
+    val launchGoogleSignIn: () -> Unit = {
+        runCatching {
+            googleSignInLauncher.launch(onGetGoogleSignInIntent())
+        }.onFailure { err ->
+            onShowMessage("Google Sign-In unavailable: ${err.message}")
         }
     }
 
@@ -403,15 +438,17 @@ fun SettingsScreen(
         EmailAuthDialog(
             isBusy = state.isAuthBusy,
             errorMessage = state.authError,
-            cloudConfigured = state.settings.cloudSyncConfig.isConfigured,
             onClearError = onClearAuthError,
             onDismiss = {
                 onClearAuthError()
                 showAuthDialog = false
             },
+            onGoogleSignIn = {
+                onClearAuthError()
+                launchGoogleSignIn()
+            },
             onSignIn = { email, pw -> onSignIn(email, pw) },
-            onSignUp = { email, pw, name -> onSignUp(email, pw, name) },
-            onResetPassword = onResetPassword
+            onSignUp = { email, pw, name -> onSignUp(email, pw, name) }
         )
     }
 
@@ -589,7 +626,7 @@ fun SettingsScreen(
                                 }
                             },
                             onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } },
-                            onSaveCloudSyncConfig = onSaveCloudSyncConfig
+                            onGoogleSignIn = launchGoogleSignIn
                         )
                     }
                 }
@@ -3023,31 +3060,14 @@ private fun AboutIconRow(
 private fun AccountSyncCard(
     state: ScoldUiState,
     onShowAuth: () -> Unit,
+    onGoogleSignIn: () -> Unit,
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
-    onToggleAutoSync: (Boolean) -> Unit,
-    onSaveCloudSyncConfig: (String, String) -> Unit
+    onToggleAutoSync: (Boolean) -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-    val cloudCfg = state.settings.cloudSyncConfig
-    val isCloudActive = cloudCfg.isConfigured
-    var showCloudConfig by remember { mutableStateOf(false) }
-    var projectIdInput by remember(cloudCfg.firebaseProjectId) { mutableStateOf(cloudCfg.firebaseProjectId) }
-    var apiKeyInput by remember(cloudCfg.firebaseApiKey) { mutableStateOf(cloudCfg.firebaseApiKey) }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = ScoldColors.Crimson,
-        unfocusedBorderColor = ScoldColors.Border,
-        focusedContainerColor = ScoldColors.Surface,
-        unfocusedContainerColor = ScoldColors.Surface,
-        focusedTextColor = ScoldColors.TextPrimary,
-        unfocusedTextColor = ScoldColors.TextPrimary,
-        focusedLabelColor = ScoldColors.CrimsonBright,
-        unfocusedLabelColor = ScoldColors.TextSecondary,
-        cursorColor = ScoldColors.Crimson
-    )
 
     SettingsCard("Account & Sync") {
         val account = state.activeAccount
@@ -3072,21 +3092,65 @@ private fun AccountSyncCard(
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
+                    Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (isCloudActive) "Syncs all data across devices via Firebase Cloud"
-                        else "Saves list, history, repos, sources & settings per email",
+                        "Automatically stores & restores all your data in Google Drive",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
             Button(
-                onClick = onShowAuth,
+                onClick = onGoogleSignIn,
+                enabled = !state.isAuthBusy,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Email Login / Create Account", fontWeight = FontWeight.Bold) }
+            ) {
+                if (state.isAuthBusy) {
+                    CircularProgressIndicator(
+                        color = ScoldColors.Background,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(
+                        Icons.Rounded.CloudDone,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("Continue with Google", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onShowAuth,
+                enabled = !state.isAuthBusy,
+                shape = CircleShape,
+                border = BorderStroke(0.9.dp, ScoldColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Use Local Email Profile", color = ScoldColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (!state.authError.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ScoldColors.Danger.copy(alpha = 0.14f),
+                    border = BorderStroke(0.7.dp, ScoldColors.Danger.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = state.authError,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = ScoldColors.Danger,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+                    )
+                }
+            }
         } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3100,12 +3164,20 @@ private fun AccountSyncCard(
                         .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Rounded.AccountCircle,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(25.dp)
-                    )
+                    if (!account.photoUrl.isNullOrBlank()) {
+                        com.scold.app.ui.components.ScoldImage(
+                            url = account.photoUrl,
+                            contentDescription = account.displayName,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -3130,7 +3202,11 @@ private fun AccountSyncCard(
                             )
                         ) {
                             Text(
-                                text = if (account.isCloudBacked) "Cloud" else "Local",
+                                text = when {
+                                    account.isGoogleAccount && account.isCloudBacked -> "Google Drive"
+                                    account.isGoogleAccount -> "Google"
+                                    else -> "Local"
+                                },
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary,
@@ -3180,112 +3256,6 @@ private fun AccountSyncCard(
         }
         Spacer(Modifier.height(6.dp))
         ToggleRow("Auto-sync changes", "Sync list, history, repos, sources & settings automatically", state.settings.autoSyncOnChange, onToggleAutoSync)
-
-        Spacer(Modifier.height(6.dp))
-        // Collapsible Cross-Device Cloud Sync (Firebase) Setup
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { showCloudConfig = !showCloudConfig }
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = if (isCloudActive) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
-                contentDescription = null,
-                tint = if (isCloudActive) ScoldColors.Success else ScoldColors.TextSecondary,
-                modifier = Modifier.size(19.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isCloudActive) "Cloud Sync Connected (${cloudCfg.firebaseProjectId})" else "Cross-Device Cloud Sync (Firebase)",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ScoldColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isCloudActive) "Tap to edit or disable Firebase keys"
-                    else "Add Firebase Project ID & Web API Key to sync across devices",
-                    fontSize = 11.sp,
-                    color = ScoldColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(
-                imageVector = if (showCloudConfig) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = ScoldColors.TextMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        if (showCloudConfig) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Enable Email/Password Auth and Firestore in your Firebase project, then paste the Project ID & Web API Key below.",
-                    fontSize = 11.sp,
-                    color = ScoldColors.TextSecondary,
-                    lineHeight = 15.sp
-                )
-                OutlinedTextField(
-                    value = projectIdInput,
-                    onValueChange = { projectIdInput = it },
-                    label = { Text("Firebase Project ID") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = { Text("Firebase Web API Key") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            onSaveCloudSyncConfig(projectIdInput, apiKeyInput)
-                            showCloudConfig = false
-                        },
-                        enabled = projectIdInput.isNotBlank() && apiKeyInput.isNotBlank(),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Save Cloud Sync", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (isCloudActive) {
-                        OutlinedButton(
-                            onClick = {
-                                projectIdInput = ""
-                                apiKeyInput = ""
-                                onSaveCloudSyncConfig("", "")
-                                showCloudConfig = false
-                            },
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, ScoldColors.Border)
-                        ) {
-                            Text("Clear", fontSize = 12.sp, color = ScoldColors.TextSecondary)
-                        }
-                    }
-                }
-            }
-        }
 
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3418,12 +3388,11 @@ private fun DropdownSettingRow(
 private fun EmailAuthDialog(
     isBusy: Boolean,
     errorMessage: String?,
-    cloudConfigured: Boolean,
     onClearError: () -> Unit,
     onDismiss: () -> Unit,
+    onGoogleSignIn: () -> Unit,
     onSignIn: (String, String) -> Unit,
-    onSignUp: (String, String, String) -> Unit,
-    onResetPassword: (String) -> Unit
+    onSignUp: (String, String, String) -> Unit
 ) {
     var isCreateMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -3453,7 +3422,7 @@ private fun EmailAuthDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isCreateMode) "Create Scold Account" else "Email Login",
+                    text = if (isCreateMode) "Create Local Profile" else "Sign in to Scold",
                     color = ScoldColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
@@ -3498,26 +3467,29 @@ private fun EmailAuthDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Button(
+                    onClick = onGoogleSignIn,
+                    enabled = !isBusy,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Continue with Google", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.12f)
-                    else ScoldColors.Surface,
-                    border = BorderStroke(
-                        0.65.dp,
-                        if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.40f)
-                        else ScoldColors.Border
-                    ),
+                    color = ScoldColors.Surface,
+                    border = BorderStroke(0.65.dp, ScoldColors.Border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (cloudConfigured) {
-                            "Cloud Sync enabled — signing in automatically restores all your saved data across devices."
-                        } else {
-                            "Device Profile mode — all data (list, history, repos, sources & settings) saves per email on this device. Add Firebase keys in Account & Sync for cross-device cloud sync."
-                        },
+                        text = "Google Sign-In syncs all data across devices via Google Drive. Or use an offline email profile stored on this device below.",
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
-                        color = if (cloudConfigured) ScoldColors.Success else ScoldColors.TextSecondary,
+                        color = ScoldColors.TextSecondary,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                     )
                 }
@@ -3590,15 +3562,6 @@ private fun EmailAuthDialog(
                         fontSize = 11.sp,
                         color = ScoldColors.Warning
                     )
-                }
-                if (!isCreateMode && cloudConfigured) {
-                    TextButton(
-                        enabled = !isBusy && validEmail,
-                        onClick = { onResetPassword(trimmedEmail) },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                    ) {
-                        Text("Forgot password?", color = ScoldColors.CrimsonBright, fontSize = 12.sp)
-                    }
                 }
             }
         },

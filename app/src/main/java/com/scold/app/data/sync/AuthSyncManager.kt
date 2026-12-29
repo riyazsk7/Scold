@@ -1,10 +1,17 @@
 package com.scold.app.data.sync
 
+import android.accounts.Account
+import android.content.Context
+import android.content.Intent
+import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.UserRecoverableAuthException
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 import com.google.gson.Gson
-import com.scold.app.data.model.CloudSyncConfig
-import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.LocalAccountRecord
-import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.SyncPayload
 import com.scold.app.data.model.UserAccount
@@ -12,6 +19,7 @@ import com.scold.app.data.store.ScoldStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,30 +27,65 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+class DrivePermissionRequiredException(
+    val recoveryIntent: Intent,
+    message: String = "Grant Google Drive access to sync all Scold data"
+) : Exception(message)
+
 /**
- * Handles Email Login and syncing of History (Continue Watching), My List,
- * Recent Searches, and Settings.
+ * Handles Google Sign-In + Google Drive App Data (`appDataFolder`) cross-device sync
+ * for ALL user data (History, My List, Recent Searches, Repositories, Saved Per-Title
+ * Sources & Preferences, Installed Plugin metadata, and Settings).
  *
- * Modes:
- * - **Cloud Sync (Firebase REST)**: When the user configures a Firebase Project ID +
- *   Web API Key, authenticates via Firebase Auth Email/Password REST API and syncs
- *   the JSON payload to Cloud Firestore (`users/{uid}/scold/sync`).
- * - **Local Profile Mode**: Works immediately offline/out-of-the-box with salted
- *   SHA-256 email accounts stored on device, keeping separate synced profiles per email
- *   plus JSON backup/restore.
+ * Also retains local PBKDF2-protected email profiles as an offline fallback when
+ * Google Sign-In is not configured or unavailable on a device.
  */
 class AuthSyncManager(
+    private val context: Context,
     private val store: ScoldStore,
     private val clientProvider: () -> OkHttpClient
 ) {
     private val gson = Gson()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    private val driveScope = Scope(DRIVE_APPDATA_SCOPE)
 
-    suspend fun signUp(
+    private fun googleSignInClient() = GoogleSignIn.getClient(
+        context,
+        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestProfile()
+            .requestScopes(driveScope)
+            .build()
+    )
+
+    fun buildGoogleSignInIntent(): Intent = googleSignInClient().signInIntent
+
+    fun parseGoogleSignInResult(data: Intent?): Result<UserAccount> = runCatching {
+        val task = GoogleSignIn.getSignedInAccountFromIntent(data)
+        val gAccount = task.getResult(ApiException::class.java)
+            ?: error("Google Sign-In returned an empty account")
+        val email = gAccount.email?.trim()?.lowercase()
+            ?: error("Google account email unavailable")
+        val account = UserAccount(
+            email = email,
+            displayName = gAccount.displayName?.trim().orEmpty().ifBlank { email.substringBefore("@") },
+            uid = gAccount.id.orEmpty().ifBlank { "google_${email.hashCode()}" },
+            photoUrl = gAccount.photoUrl?.toString(),
+            isGoogleAccount = true,
+            isCloudBacked = GoogleSignIn.hasPermissions(gAccount, driveScope),
+            lastSyncedAt = 0L
+        )
+        store.saveActiveAccount(account)
+        account
+    }
+
+    fun getLastSignedInGoogleAccount(): GoogleSignInAccount? =
+        GoogleSignIn.getLastSignedInAccount(context)
+
+    suspend fun signUpLocal(
         emailRaw: String,
         password: String,
-        displayNameRaw: String,
-        cloudConfig: CloudSyncConfig
+        displayNameRaw: String
     ): Result<UserAccount> = withContext(Dispatchers.IO) {
         runCatching {
             val email = emailRaw.trim().lowercase()
@@ -50,139 +93,81 @@ class AuthSyncManager(
             require(password.length >= 6) { "Password must be at least 6 characters" }
             val displayName = displayNameRaw.trim().ifBlank { email.substringBefore("@") }
 
-            if (cloudConfig.isConfigured) {
-                val url = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${cloudConfig.firebaseApiKey.trim()}"
-                val payload = JSONObject()
-                    .put("email", email)
-                    .put("password", password)
-                    .put("returnSecureToken", true)
-                val body = postJson(url, payload.toString())
-                val json = JSONObject(body)
-                val account = UserAccount(
-                    email = json.optString("email", email),
-                    displayName = displayName,
-                    uid = json.getString("localId"),
-                    idToken = json.getString("idToken"),
-                    refreshToken = json.optString("refreshToken", ""),
-                    isCloudBacked = true,
-                    lastSyncedAt = 0L
-                )
-                store.saveActiveAccount(account)
-                account
-            } else {
-                val existing = store.loadLocalAccounts()
-                if (existing.any { it.email.equals(email, ignoreCase = true) }) {
-                    error("An account with this email already exists on this device. Try Sign In.")
-                }
-                val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-                val saltHex = saltBytes.toHex()
-                val hashHex = hashPassword(saltHex, password)
-                val record = LocalAccountRecord(
-                    email = email,
-                    displayName = displayName,
-                    saltHex = saltHex,
-                    passwordHashHex = hashHex
-                )
-                store.saveLocalAccounts(existing + record)
-                val account = UserAccount(
-                    email = email,
-                    displayName = displayName,
-                    uid = "local_${email.hashCode()}",
-                    isCloudBacked = false,
-                    lastSyncedAt = System.currentTimeMillis()
-                )
-                store.saveActiveAccount(account)
-                account
+            val existing = store.loadLocalAccounts()
+            if (existing.any { it.email.equals(email, ignoreCase = true) }) {
+                error("An account with this email already exists on this device. Try Sign In.")
             }
+            val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val saltHex = saltBytes.toHex()
+            val hashHex = hashPassword(saltHex, password)
+            val record = LocalAccountRecord(
+                email = email,
+                displayName = displayName,
+                saltHex = saltHex,
+                passwordHashHex = hashHex
+            )
+            store.saveLocalAccounts(existing + record)
+            val account = UserAccount(
+                email = email,
+                displayName = displayName,
+                uid = "local_${email.hashCode()}",
+                isGoogleAccount = false,
+                isCloudBacked = false,
+                lastSyncedAt = System.currentTimeMillis()
+            )
+            store.saveActiveAccount(account)
+            account
         }
     }
 
-    suspend fun signIn(
+    suspend fun signInLocal(
         emailRaw: String,
-        password: String,
-        cloudConfig: CloudSyncConfig
+        password: String
     ): Result<UserAccount> = withContext(Dispatchers.IO) {
         runCatching {
             val email = emailRaw.trim().lowercase()
             require(email.contains("@")) { "Enter a valid email address" }
             require(password.isNotEmpty()) { "Enter your password" }
 
-            if (cloudConfig.isConfigured) {
-                val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${cloudConfig.firebaseApiKey.trim()}"
-                val payload = JSONObject()
-                    .put("email", email)
-                    .put("password", password)
-                    .put("returnSecureToken", true)
-                val body = postJson(url, payload.toString())
-                val json = JSONObject(body)
-                val account = UserAccount(
-                    email = json.optString("email", email),
-                    displayName = json.optString("displayName").ifBlank { email.substringBefore("@") },
-                    uid = json.getString("localId"),
-                    idToken = json.getString("idToken"),
-                    refreshToken = json.optString("refreshToken", ""),
-                    isCloudBacked = true,
-                    lastSyncedAt = 0L
-                )
-                store.saveActiveAccount(account)
-                account
-            } else {
-                val record = store.loadLocalAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
-                    ?: error("No account found for $email. Tap Create Account to get started.")
-                if (!verifyPassword(record.saltHex, password, record.passwordHashHex)) {
-                    error("Incorrect password")
-                }
-                // Upgrade legacy single-pass SHA-256 hashes seamlessly on sign-in
-                if (!record.passwordHashHex.startsWith(PBKDF2_PREFIX)) {
-                    val upgraded = record.copy(passwordHashHex = hashPassword(record.saltHex, password))
-                    val all = store.loadLocalAccounts().map {
-                        if (it.email.equals(record.email, ignoreCase = true)) upgraded else it
-                    }
-                    store.saveLocalAccounts(all)
-                }
-                val account = UserAccount(
-                    email = record.email,
-                    displayName = record.displayName,
-                    uid = "local_${record.email.hashCode()}",
-                    isCloudBacked = false,
-                    lastSyncedAt = System.currentTimeMillis()
-                )
-                store.saveActiveAccount(account)
-                account
+            val record = store.loadLocalAccounts().firstOrNull { it.email.equals(email, ignoreCase = true) }
+                ?: error("No account found for $email. Tap Create Account to get started.")
+            if (!verifyPassword(record.saltHex, password, record.passwordHashHex)) {
+                error("Incorrect password")
             }
+            if (!record.passwordHashHex.startsWith(PBKDF2_PREFIX)) {
+                val upgraded = record.copy(passwordHashHex = hashPassword(record.saltHex, password))
+                val all = store.loadLocalAccounts().map {
+                    if (it.email.equals(record.email, ignoreCase = true)) upgraded else it
+                }
+                store.saveLocalAccounts(all)
+            }
+            val account = UserAccount(
+                email = record.email,
+                displayName = record.displayName,
+                uid = "local_${record.email.hashCode()}",
+                isGoogleAccount = false,
+                isCloudBacked = false,
+                lastSyncedAt = System.currentTimeMillis()
+            )
+            store.saveActiveAccount(account)
+            account
         }
     }
 
-    suspend fun sendPasswordReset(emailRaw: String, cloudConfig: CloudSyncConfig): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                require(cloudConfig.isConfigured) { "Password reset email requires Firebase Cloud Sync config" }
-                val email = emailRaw.trim().lowercase()
-                require(email.contains("@")) { "Enter your email first" }
-                val url = "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${cloudConfig.firebaseApiKey.trim()}"
-                val payload = JSONObject()
-                    .put("requestType", "PASSWORD_RESET")
-                    .put("email", email)
-                postJson(url, payload.toString())
-                Unit
-            }
-        }
-
     fun signOut() {
+        runCatching { googleSignInClient().signOut() }
         store.saveActiveAccount(null)
     }
 
     /**
-     * Two-way sync of ALL user data: History (Continue Watching), My List, Recent Searches,
-     * Repositories, Saved Per-Title Sources & Preferences, Installed Plugin Metadata, and Settings.
-     *
-     * Always saves the merged snapshot locally for the signed-in email, and also pushes/pulls
-     * from Firestore REST when `account.isCloudBacked && cloudConfig.isConfigured`.
+     * Two-way sync of ALL user data.
+     * - Always saves a per-email snapshot locally on device.
+     * - When signed in with Google, also pulls, merges, and pushes `scold_sync.json`
+     *   inside the user's private Google Drive `appDataFolder`.
      */
     suspend fun syncNow(
         account: UserAccount,
         localPayload: SyncPayload,
-        cloudConfig: CloudSyncConfig,
         preferSavedSettings: Boolean = false
     ): Result<Pair<UserAccount, SyncPayload>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -194,17 +179,26 @@ class AuthSyncManager(
             }
 
             var updatedAccount = account
-            if (account.isCloudBacked && cloudConfig.isConfigured) {
-                val refreshed = ensureFreshToken(account, cloudConfig)
-                if (refreshed.idToken != account.idToken || refreshed.refreshToken != account.refreshToken) {
-                    store.saveActiveAccount(refreshed)
+            if (account.isGoogleAccount) {
+                val gAccount = getLastSignedInGoogleAccount()
+                val targetAccount = gAccount?.account ?: Account(account.email, "com.google")
+                val accessToken = try {
+                    GoogleAuthUtil.getToken(context, targetAccount, "oauth2:$DRIVE_APPDATA_SCOPE")
+                } catch (e: UserRecoverableAuthException) {
+                    val intent = e.intent
+                    if (intent != null) {
+                        throw DrivePermissionRequiredException(intent)
+                    }
+                    throw e
                 }
-                updatedAccount = refreshed
-                val remote = fetchCloudPayload(updatedAccount, cloudConfig)
-                if (remote != null) {
-                    merged = mergePayloads(merged, remote, preferSecondSettings = preferSavedSettings)
+                val (fileId, remotePayload) = fetchDrivePayload(accessToken)
+                if (remotePayload != null) {
+                    merged = mergePayloads(merged, remotePayload, preferSecondSettings = preferSavedSettings)
                 }
-                pushCloudPayload(updatedAccount, cloudConfig, merged)
+                val stampedRemote = merged.copy(updatedAt = System.currentTimeMillis())
+                pushDrivePayload(accessToken, fileId, stampedRemote)
+                merged = stampedRemote
+                updatedAccount = updatedAccount.copy(isCloudBacked = true)
             }
 
             val stamped = merged.copy(updatedAt = System.currentTimeMillis())
@@ -212,6 +206,79 @@ class AuthSyncManager(
             val finalAccount = updatedAccount.copy(lastSyncedAt = stamped.updatedAt)
             store.saveActiveAccount(finalAccount)
             finalAccount to stamped
+        }
+    }
+
+    private fun fetchDrivePayload(accessToken: String): Pair<String?, SyncPayload?> {
+        val listUrl = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D%27$SYNC_FILE_NAME%27&fields=files(id,name,modifiedTime)&pageSize=1"
+        val listReq = Request.Builder()
+            .url(listUrl)
+            .header("Authorization", "Bearer $accessToken")
+            .build()
+        val fileId = clientProvider().newCall(listReq).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                if (resp.code == 401) {
+                    GoogleAuthUtil.clearToken(context, accessToken)
+                }
+                error("Google Drive sync pull failed (HTTP ${resp.code})")
+            }
+            val root = JSONObject(resp.body.string())
+            val files = root.optJSONArray("files")
+            if (files != null && files.length() > 0) files.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
+            else null
+        } ?: return null to null
+
+        val downloadUrl = "https://www.googleapis.com/drive/v3/files/$fileId?alt=media"
+        val dlReq = Request.Builder()
+            .url(downloadUrl)
+            .header("Authorization", "Bearer $accessToken")
+            .build()
+        val payload = clientProvider().newCall(dlReq).execute().use { resp ->
+            if (resp.code == 404) return@use null
+            if (!resp.isSuccessful) error("Google Drive download failed (HTTP ${resp.code})")
+            val text = resp.body.string()
+            gson.fromJson(text, SyncPayload::class.java)?.let(::sanitizePayload)
+        }
+        return fileId to payload
+    }
+
+    private fun pushDrivePayload(accessToken: String, existingFileId: String?, payload: SyncPayload) {
+        val serialized = gson.toJson(payload)
+        if (existingFileId != null) {
+            val updateUrl = "https://www.googleapis.com/upload/drive/v3/files/$existingFileId?uploadType=media"
+            val req = Request.Builder()
+                .url(updateUrl)
+                .header("Authorization", "Bearer $accessToken")
+                .patch(serialized.toRequestBody(jsonMedia))
+                .build()
+            clientProvider().newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (resp.code == 401) GoogleAuthUtil.clearToken(context, accessToken)
+                    error("Google Drive sync upload failed (HTTP ${resp.code})")
+                }
+            }
+        } else {
+            val metaJson = JSONObject()
+                .put("name", SYNC_FILE_NAME)
+                .put("parents", org.json.JSONArray().put("appDataFolder"))
+                .put("mimeType", "application/json")
+                .toString()
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addPart(metaJson.toRequestBody(jsonMedia))
+                .addPart(serialized.toRequestBody(jsonMedia))
+                .build()
+            val req = Request.Builder()
+                .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+                .header("Authorization", "Bearer $accessToken")
+                .post(body)
+                .build()
+            clientProvider().newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (resp.code == 401) GoogleAuthUtil.clearToken(context, accessToken)
+                    error("Google Drive sync create failed (HTTP ${resp.code})")
+                }
+            }
         }
     }
 
@@ -235,7 +302,6 @@ class AuthSyncManager(
         val a = sanitizePayload(aRaw)
         val b = sanitizePayload(bRaw)
 
-        // Put current local (a) before saved/remote (b) so ties favor latest local state
         val mergedList = (a.myList + b.myList)
             .distinctBy { it.id }
 
@@ -245,7 +311,9 @@ class AuthSyncManager(
             .sortedByDescending { it.updatedAt }
             .take(80)
 
-        val mergedSearches = (a.recentSearches + b.recentSearches).distinct().take(20)
+        val mergedSearches = (a.recentSearches + b.recentSearches)
+            .distinctBy { it.lowercase() }
+            .take(20)
 
         val mergedRepos = (a.repos + b.repos)
             .groupBy { it.url.trimEnd('/').lowercase() }
@@ -278,7 +346,7 @@ class AuthSyncManager(
             myList = mergedList,
             continueWatching = mergedCw,
             recentSearches = mergedSearches,
-            settings = newestSettings.copy(cloudSyncConfig = a.settings.cloudSyncConfig),
+            settings = newestSettings,
             repos = mergedRepos,
             mediaSources = mergedMediaSources,
             sourceRecords = mergedSourceRecords,
@@ -286,75 +354,6 @@ class AuthSyncManager(
             settingsUpdatedAt = newestSettingsTs,
             updatedAt = maxOf(a.updatedAt, b.updatedAt)
         )
-    }
-
-    private fun ensureFreshToken(account: UserAccount, config: CloudSyncConfig): UserAccount {
-        if (account.refreshToken.isBlank()) return account
-        return runCatching {
-            val url = "https://securetoken.googleapis.com/v1/token?key=${config.firebaseApiKey.trim()}"
-            val body = JSONObject()
-                .put("grant_type", "refresh_token")
-                .put("refresh_token", account.refreshToken)
-            val resp = JSONObject(postJson(url, body.toString()))
-            account.copy(
-                idToken = resp.getString("id_token"),
-                refreshToken = resp.optString("refresh_token", account.refreshToken)
-            )
-        }.getOrDefault(account)
-    }
-
-    private fun firestoreDocUrl(account: UserAccount, config: CloudSyncConfig): String =
-        "https://firestore.googleapis.com/v1/projects/${config.firebaseProjectId.trim()}/databases/(default)/documents/users/${account.uid}/scold/sync"
-
-    private fun fetchCloudPayload(account: UserAccount, config: CloudSyncConfig): SyncPayload? {
-        val req = Request.Builder()
-            .url(firestoreDocUrl(account, config))
-            .header("Authorization", "Bearer ${account.idToken}")
-            .build()
-        return clientProvider().newCall(req).execute().use { resp ->
-            if (resp.code == 404) return@use null
-            if (!resp.isSuccessful) error("Cloud sync pull failed (HTTP ${resp.code})")
-            val root = JSONObject(resp.body.string())
-            val fields = root.optJSONObject("fields") ?: return@use null
-            val payloadJson = fields.optJSONObject("payload")?.optString("stringValue") ?: return@use null
-            gson.fromJson(payloadJson, SyncPayload::class.java)?.let(::sanitizePayload)
-        }
-    }
-
-    private fun pushCloudPayload(account: UserAccount, config: CloudSyncConfig, payload: SyncPayload) {
-        val serialized = gson.toJson(payload.copy(settings = payload.settings.copy(cloudSyncConfig = CloudSyncConfig())))
-        val docBody = JSONObject().put(
-            "fields",
-            JSONObject()
-                .put("payload", JSONObject().put("stringValue", serialized))
-                .put("updatedAt", JSONObject().put("integerValue", payload.updatedAt.toString()))
-                .put("email", JSONObject().put("stringValue", account.email))
-        )
-        val req = Request.Builder()
-            .url(firestoreDocUrl(account, config))
-            .header("Authorization", "Bearer ${account.idToken}")
-            .patch(docBody.toString().toRequestBody(jsonMedia))
-            .build()
-        clientProvider().newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Cloud sync push failed (HTTP ${resp.code})")
-        }
-    }
-
-    private fun postJson(url: String, jsonBody: String): String {
-        val req = Request.Builder()
-            .url(url)
-            .post(jsonBody.toRequestBody(jsonMedia))
-            .build()
-        clientProvider().newCall(req).execute().use { resp ->
-            val text = resp.body.string()
-            if (!resp.isSuccessful) {
-                val msg = runCatching {
-                    JSONObject(text).optJSONObject("error")?.optString("message")
-                }.getOrNull()?.replace("_", " ")
-                error(msg?.ifBlank { null } ?: "HTTP ${resp.code}")
-            }
-            return text
-        }
     }
 
     private fun hashPassword(saltHex: String, password: String): String {
@@ -426,6 +425,8 @@ class AuthSyncManager(
     }
 
     companion object {
+        const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        private const val SYNC_FILE_NAME = "scold_sync.json"
         private const val PBKDF2_ITERATIONS = 100_000
         private const val PBKDF2_KEY_BITS = 256
         private const val PBKDF2_PREFIX = "pbkdf2_100k$"

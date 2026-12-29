@@ -170,9 +170,11 @@ class ScoldApp : Application(), ImageLoaderFactory {
             context = this,
             store = store,
             clientProvider = { playerHttpClient },
+            fallbackClientProvider = { playerFallbackHttpClient },
             userAgentProvider = { activeUserAgent }
         )
         authSyncManager = AuthSyncManager(
+            context = this,
             store = store,
             clientProvider = { httpClient }
         )
@@ -311,11 +313,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
                     runCatching { java.net.URI(it).host?.lowercase() }.getOrNull()
                 }
                 val reqHost = req.url.host.lowercase()
-                val isStrictCdn = reqHost.contains("pixeldrain.") ||
-                    reqHost.endsWith(".workers.dev") ||
-                    reqHost.endsWith(".r2.dev") ||
-                    reqHost.endsWith(".googleapis.com") ||
-                    reqHost.endsWith(".googleusercontent.com")
+                val isStrictCdn = com.scold.app.data.provider.StreamUrlHelper.isStrictCdnHost(reqHost)
                 if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
                     chain.proceed(
                         req.newBuilder()

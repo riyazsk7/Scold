@@ -42,6 +42,7 @@ class DownloadManager(
     private val context: Context,
     private val store: ScoldStore,
     private val clientProvider: () -> OkHttpClient,
+    private val fallbackClientProvider: () -> OkHttpClient = clientProvider,
     private val userAgentProvider: () -> String = { com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -203,7 +204,8 @@ class DownloadManager(
         item: DownloadItem,
         rangeStart: Long = 0L,
         includeOrigin: Boolean = true,
-        includeReferer: Boolean = true
+        includeReferer: Boolean = true,
+        overrideUserAgent: String? = null
     ): Request {
         val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
         val headers = linkedMapOf<String, String>()
@@ -214,6 +216,7 @@ class DownloadManager(
             if (key.isEmpty() || value.isEmpty() || lower in blocked) return@forEach
             if (!includeReferer && lower == "referer") return@forEach
             if (!includeOrigin && lower == "origin") return@forEach
+            if (overrideUserAgent != null && lower == "user-agent") return@forEach
             val existingKey = headers.keys.firstOrNull { it.equals(key, ignoreCase = true) }
             if (existingKey != null) headers.remove(existingKey)
             headers[key] = value
@@ -240,7 +243,9 @@ class DownloadManager(
                 }
             }
         }
-        if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+        if (overrideUserAgent != null) {
+            headers["User-Agent"] = overrideUserAgent
+        } else if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             headers["User-Agent"] = userAgentProvider()
                 .ifBlank { com.scold.app.data.model.ScoldSettings.DEFAULT_USER_AGENT }
         }
@@ -256,23 +261,37 @@ class DownloadManager(
         return b.build()
     }
 
-    private fun executeWithHeaderFallback(
+    private suspend fun executeWithHeaderFallback(
         client: OkHttpClient,
-        url: String,
+        rawUrl: String,
         item: DownloadItem,
         rangeStart: Long = 0L
     ): okhttp3.Response {
+        val url = com.scold.app.data.provider.StreamUrlHelper.normalizeStreamUrl(rawUrl)
+        val fallbackClient = fallbackClientProvider()
         val attempts = listOf(
-            true to true,   // Full sanitized headers + derived Origin
-            false to true,  // Drop Origin
-            false to false  // Clean UA only (fixes hotlink-rejecting CDNs)
+            Triple(client, true to true, null),
+            Triple(fallbackClient, false to false, null),
+            Triple(fallbackClient, false to false, com.scold.app.data.provider.StreamUrlHelper.ALT_MEDIA_USER_AGENT)
         )
         var lastResponse: okhttp3.Response? = null
-        for ((idx, pair) in attempts.withIndex()) {
-            val (useOrigin, useReferer) = pair
-            val resp = client.newCall(buildRequest(url, item, rangeStart, useOrigin, useReferer)).execute()
+        for ((idx, attempt) in attempts.withIndex()) {
+            val (http, flags, uaOverride) = attempt
+            val (useOrigin, useReferer) = flags
+            val resp = http.newCall(buildRequest(url, item, rangeStart, useOrigin, useReferer, uaOverride)).execute()
             if (resp.isSuccessful || resp.code == 206) {
                 return resp
+            }
+            if (resp.code == 403) {
+                val diag = com.scold.app.data.provider.StreamUrlHelper.diagnoseHttp403(
+                    fallbackClient,
+                    url,
+                    mapOf("User-Agent" to (uaOverride ?: userAgentProvider()))
+                )
+                if (diag.isRateLimitedOrCaptcha || diag.isCloudflareChallenge) {
+                    lastResponse = resp
+                    break
+                }
             }
             if (resp.code in listOf(400, 401, 403) && idx < attempts.lastIndex) {
                 resp.close()
@@ -280,6 +299,27 @@ class DownloadManager(
             }
             lastResponse = resp
             break
+        }
+        // Try official Pixeldrain mirror domains if primary domain returned 403 (non-rate-limit)
+        if (lastResponse?.code == 403 && com.scold.app.data.provider.StreamUrlHelper.isPixeldrainUrl(url)) {
+            val mirrors = com.scold.app.data.provider.StreamUrlHelper.getAlternateMirrorUrls(url)
+            for (mirrorUrl in mirrors) {
+                val resp = fallbackClient.newCall(
+                    buildRequest(
+                        mirrorUrl,
+                        item,
+                        rangeStart,
+                        includeOrigin = false,
+                        includeReferer = false,
+                        overrideUserAgent = com.scold.app.data.provider.StreamUrlHelper.ALT_MEDIA_USER_AGENT
+                    )
+                ).execute()
+                if (resp.isSuccessful || resp.code == 206) {
+                    lastResponse?.close()
+                    return resp
+                }
+                resp.close()
+            }
         }
         return lastResponse ?: error("Failed to connect to download server")
     }
@@ -326,8 +366,15 @@ class DownloadManager(
     ) {
         if (!resp.isSuccessful && resp.code != 206) {
             if (target.exists() && target.length() == 0L) target.delete()
-            val hint = if (resp.code == 403) " (server rejected link — try another source)" else ""
-            error("HTTP ${resp.code}$hint")
+            if (resp.code == 403) {
+                val diag = com.scold.app.data.provider.StreamUrlHelper.diagnoseHttp403(
+                    fallbackClientProvider(),
+                    item.streamUrl,
+                    mapOf("User-Agent" to userAgentProvider())
+                )
+                error("${diag.humanReason} — try another source")
+            }
+            error("HTTP ${resp.code}")
         }
         val bodyLen = resp.body.contentLength()
         val totalFromRange = resp.header("Content-Range")
@@ -395,8 +442,15 @@ class DownloadManager(
         var playlistUrl = item.streamUrl
         var playlistText = executeWithHeaderFallback(client, playlistUrl, item).use { resp ->
             if (!resp.isSuccessful) {
-                val hint = if (resp.code == 403) " (server rejected playlist — try another source)" else ""
-                error("HTTP ${resp.code} fetching HLS$hint")
+                if (resp.code == 403) {
+                    val diag = com.scold.app.data.provider.StreamUrlHelper.diagnoseHttp403(
+                        fallbackClientProvider(),
+                        playlistUrl,
+                        mapOf("User-Agent" to userAgentProvider())
+                    )
+                    error("${diag.humanReason} — try another source")
+                }
+                error("HTTP ${resp.code} fetching HLS")
             }
             resp.body.string()
         }

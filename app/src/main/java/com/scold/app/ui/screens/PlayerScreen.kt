@@ -100,8 +100,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.scold.app.data.provider.StreamUrlHelper
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -260,8 +263,14 @@ fun PlayerOverlay(
         mutableStateOf(match)
     }
 
+    val scope = rememberCoroutineScope()
     var forceAutoMime by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
     var headerFallbackMode by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
+    var streamUrlOverride by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
+    var mirrorAttemptIndex by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
+    var isDiagnosing403 by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
+    var diagnosed403Reason by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
+    var autoSwitchedFromError by remember(request.episodeData) { mutableStateOf(false) }
     var audioTrackFallbackAttempted by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
     var retryCounter by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
     var triedServersCount by remember(request.episodeData) { mutableIntStateOf(1) }
@@ -453,15 +462,18 @@ fun PlayerOverlay(
         }
     }
 
-    // Build and prepare media source whenever stream/subtitle/retry/header mode changes
-    LaunchedEffect(exoPlayer, activeStream?.url, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
-        val stream = activeStream
-        if (stream == null) {
+    // Build and prepare media source whenever stream/subtitle/retry/header mode/mirror changes
+    LaunchedEffect(exoPlayer, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
+        val rawStream = activeStream
+        if (rawStream == null) {
             isBuffering = false
             bufferingStalled = false
             playerError = "No playable streams available for this title."
             return@LaunchedEffect
         }
+        val effectiveUrl = streamUrlOverride ?: StreamUrlHelper.normalizeStreamUrl(rawStream.url)
+        val stream = if (effectiveUrl != rawStream.url) rawStream.copy(url = effectiveUrl) else rawStream
+
         // Preserve current playback position before swapping stream/subtitles/fallback headers
         val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
         if (livePos > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
@@ -493,8 +505,10 @@ fun PlayerOverlay(
                 }
             }
             val videoFactory: DataSource.Factory = when (headerFallbackMode) {
-                3 -> DefaultHttpDataSource.Factory()
-                    .setUserAgent(ua)
+                3, 4 -> DefaultHttpDataSource.Factory()
+                    .setUserAgent(
+                        if (headerFallbackMode == 4) StreamUrlHelper.ALT_MEDIA_USER_AGENT else ua
+                    )
                     .setAllowCrossProtocolRedirects(true)
                     .setConnectTimeoutMs(15_000)
                     .setReadTimeoutMs(30_000)
@@ -539,7 +553,7 @@ fun PlayerOverlay(
         }
     }
 
-    DisposableEffect(exoPlayer, request, activeStreamIndex, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, audioTrackFallbackAttempted) {
+    DisposableEffect(exoPlayer, request, activeStreamIndex, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, mirrorAttemptIndex, audioTrackFallbackAttempted) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -601,6 +615,11 @@ fun PlayerOverlay(
                     playerError = null
                     recoveryNote = null
                     bufferingStalled = false
+                    // Save working fallback server so future plays skip the broken 403 source
+                    if (autoSwitchedFromError && activeStream != null) {
+                        autoSwitchedFromError = false
+                        onSourceSelected(request, activeStream)
+                    }
 
                     val resumeTarget = pendingResumeSeekMs
                     if (resumeTarget != null) {
@@ -618,6 +637,34 @@ fun PlayerOverlay(
                 }
             }
 
+            private fun switchToNextServerOrFail(reasonText: String, error: PlaybackException) {
+                if (request.preloadedStreams.size > 1 && triedServersCount < request.preloadedStreams.size) {
+                    autoSwitchedFromError = true
+                    triedServersCount++
+                    headerFallbackMode = 0
+                    streamUrlOverride = null
+                    mirrorAttemptIndex = 0
+                    diagnosed403Reason = null
+                    audioTrackFallbackAttempted = false
+                    val nextIdx = (activeStreamIndex + 1) % request.preloadedStreams.size
+                    activeStreamIndex = nextIdx
+                    val nextName = request.preloadedStreams.getOrNull(nextIdx)?.name?.ifBlank { "Server ${nextIdx + 1}" }
+                        ?: "Server ${nextIdx + 1}"
+                    recoveryNote = "$reasonText — trying $nextName (${nextIdx + 1}/${request.preloadedStreams.size})…"
+                    return
+                }
+                isBuffering = false
+                bufferingStalled = false
+                recoveryNote = null
+                val host = (streamUrlOverride ?: activeStream?.url)?.let { runCatching { URI(it).host }.getOrNull() }.orEmpty()
+                val detail = if (host.isNotBlank()) "$reasonText (Host: $host)" else reasonText
+                playerError = if (!request.selectedSourceKey.isNullOrBlank()) {
+                    "Source \"${request.selectedSourceKey}\" is not available right now. $detail"
+                } else {
+                    detail.ifBlank { formatPlaybackError(error, activeStream) }
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 val msgBlob = "${error.message.orEmpty()} ${error.cause?.message.orEmpty()}"
                 val httpCause = error.cause as? HttpDataSource.HttpDataSourceException
@@ -632,23 +679,67 @@ fun PlayerOverlay(
                     selectedSubtitleUrl = null
                     return
                 }
-                // Auto-recover from HTTP 403 hotlink/Origin/TLS rejections:
-                // 1) stripped headers + cookie-free HTTP/1.1
-                // 2) self-origin headers + cookie-free HTTP/1.1
-                // 3) native Android DefaultHttpDataSource (HttpURLConnection TLS)
+
+                // Smart HTTP 403 handling: diagnose rate-limits/Cloudflare immediately,
+                // try clean headers / media-player UA / official Pixeldrain mirrors,
+                // then auto-switch to the next working server (and remember it!).
                 val statusCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                 val isHttp403 = statusCode == 403 ||
                     (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 403"))
-                if (isHttp403 && !request.isOfflineLocal && headerFallbackMode < 3) {
-                    val nextMode = headerFallbackMode + 1
-                    recoveryNote = when (nextMode) {
-                        1 -> "Server blocked headers (403) — retrying cleanly…"
-                        2 -> "Retrying with direct host headers…"
-                        else -> "Retrying with alternate network stack…"
+                if (isHttp403 && !request.isOfflineLocal) {
+                    val currentUrl = streamUrlOverride ?: activeStream?.url.orEmpty()
+                    if (headerFallbackMode == 0 && !isDiagnosing403 && currentUrl.isNotBlank()) {
+                        isDiagnosing403 = true
+                        recoveryNote = "Checking source availability…"
+                        val probeIndex = activeStreamIndex
+                        val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
+                        scope.launch {
+                            val diag = StreamUrlHelper.diagnoseHttp403(
+                                ScoldApp.instance.playerFallbackHttpClient,
+                                currentUrl,
+                                mapOf("User-Agent" to ua)
+                            )
+                            isDiagnosing403 = false
+                            if (activeStreamIndex != probeIndex) return@launch
+                            diagnosed403Reason = diag.humanReason
+                            if (diag.isRateLimitedOrCaptcha || diag.isCloudflareChallenge) {
+                                switchToNextServerOrFail(diag.humanReason, error)
+                            } else {
+                                recoveryNote = "Retrying cleanly without cookies…"
+                                headerFallbackMode = 1
+                            }
+                        }
+                        return
                     }
-                    headerFallbackMode = nextMode
+                    if (headerFallbackMode < 4) {
+                        val nextMode = headerFallbackMode + 1
+                        recoveryNote = when (nextMode) {
+                            1 -> "Retrying cleanly without cookies…"
+                            2 -> "Retrying with media-player agent…"
+                            3 -> "Retrying with direct host headers…"
+                            else -> "Retrying with alternate network stack…"
+                        }
+                        headerFallbackMode = nextMode
+                        return
+                    }
+                    val baseUrl = activeStream?.url.orEmpty()
+                    if (baseUrl.isNotBlank() && StreamUrlHelper.isPixeldrainUrl(baseUrl)) {
+                        val mirrors = StreamUrlHelper.getAlternateMirrorUrls(baseUrl)
+                        if (mirrorAttemptIndex < mirrors.size) {
+                            val mirror = mirrors[mirrorAttemptIndex]
+                            mirrorAttemptIndex++
+                            streamUrlOverride = mirror
+                            headerFallbackMode = 2
+                            val mirrorHost = runCatching { URI(mirror).host }.getOrNull().orEmpty()
+                            recoveryNote = "Trying official mirror ($mirrorHost)…"
+                            return
+                        }
+                    }
+                    val reason = diagnosed403Reason ?: "Server blocked request (403)"
+                    switchToNextServerOrFail(reason, error)
                     return
                 }
+
                 // Auto-switch to a supported audio track if current track codec (e.g. EAC3) is unsupported
                 val isAudioCodecUnsupported = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
@@ -693,11 +784,7 @@ fun PlayerOverlay(
                     request.preloadedStreams.size > 1 &&
                     triedServersCount < request.preloadedStreams.size
                 ) {
-                    triedServersCount++
-                    headerFallbackMode = 0
-                    audioTrackFallbackAttempted = false
-                    activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
-                    recoveryNote = "Switching to server ${activeStreamIndex + 1}/${request.preloadedStreams.size}…"
+                    switchToNextServerOrFail("Server unavailable", error)
                     return
                 }
 
@@ -1933,23 +2020,24 @@ private fun buildVideoHeaders(
         "${streamUri.scheme}://${streamUri.host}$portSuffix"
     } else ""
 
-    val isCdnDirectHost = streamHost.contains("pixeldrain.") ||
-        streamHost.endsWith(".workers.dev") ||
-        streamHost.endsWith(".r2.dev") ||
-        streamHost.endsWith(".googleapis.com") ||
-        streamHost.endsWith(".googleusercontent.com")
+    val isCdnDirectHost = StreamUrlHelper.isStrictCdnHost(streamHost)
 
     val out = linkedMapOf<String, String>()
     when (fallbackMode) {
-        1, 3 -> {
-            // Mode 1/3: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
+        1 -> {
+            // Mode 1: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
             out["User-Agent"] = defaultUa
             out["Accept"] = "*/*"
-            out["Accept-Language"] = "en-US,en;q=0.9"
             return out
         }
-        2 -> {
-            // Mode 2: send self-origin Referer + Origin matching the stream host
+        2, 4 -> {
+            // Mode 2/4: clean media-player UA with no cookies/Referer/Origin (avoids Chrome TLS/UA mismatch WAF 403s)
+            out["User-Agent"] = StreamUrlHelper.ALT_MEDIA_USER_AGENT
+            out["Accept"] = "*/*"
+            return out
+        }
+        3 -> {
+            // Mode 3: send self-origin Referer + Origin matching the stream host
             out["User-Agent"] = defaultUa
             out["Accept"] = "*/*"
             out["Accept-Language"] = "en-US,en;q=0.9"
