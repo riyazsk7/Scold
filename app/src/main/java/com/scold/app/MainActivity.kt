@@ -393,7 +393,15 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                         subOverlay = SubOverlay.Repos
                     },
                     onRemoveContinueWatching = viewModel::removeContinueWatching,
-                    onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
+                    onResumeContinueWatching = viewModel::resumeContinueWatchingDirect,
+                    onChooseStream = { item ->
+                        viewModel.openDetails(item)
+                        viewModel.triggerPrimaryAction(
+                            previewItem = item,
+                            downloadMode = false,
+                            forcePicker = true
+                        )
+                    }
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -674,7 +682,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onStreamDownload = viewModel::startDownload,
                 onDismissStreamPicker = viewModel::dismissStreamPicker,
                 onRecommendationClick = viewModel::openDetails,
-                onCastClick = viewModel::openCastProfile
+                onCastClick = viewModel::openCastProfile,
+                onScanEpisodeStreams = viewModel::scanEpisodeStreamsForBatch,
+                onBatchDownload = viewModel::startBatchDownload
             )
         }
 

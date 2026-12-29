@@ -255,6 +255,8 @@ class ScoldStore(context: Context) {
             homeTopSourcePillPosition = raw.homeTopSourcePillPosition?.takeIf {
                 it in setOf("Left", "Right")
             } ?: def.homeTopSourcePillPosition,
+            homeSourcePillScale = if (raw.homeSourcePillScale <= 0f) def.homeSourcePillScale
+                else raw.homeSourcePillScale.coerceIn(0.75f, 1.35f),
             homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
                 it in setOf("Portrait", "Wide Backdrop")
             } ?: def.homeKeepWatchingStyle,

@@ -473,6 +473,7 @@ data class ScoldSettings(
     val homeShowRankNumbers: Boolean = true,
     val homeShowTopSourcePill: Boolean = true,
     val homeTopSourcePillPosition: String = "Left", // Left, Right
+    val homeSourcePillScale: Float = 1.0f, // 0.75..1.35
     val homeShowSearchShortcut: Boolean = true,
     val homeKeepWatchingStyle: String = "Wide Backdrop", // Portrait, Wide Backdrop
     // 6. Subtitles & Audio

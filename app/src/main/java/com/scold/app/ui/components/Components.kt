@@ -35,10 +35,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1171,3 +1175,324 @@ fun AddRepoDialog(
         }
     )
 }
+
+/**
+ * Clean, modern Liquid Glass replacement for the Keep Watching long-press dialog (Image 2).
+ * Provides Resume, Page Details, and Remove options in a refined card.
+ */
+@Composable
+fun KeepWatchingOptionsModal(
+    item: ContinueWatchingItem,
+    onDismiss: () -> Unit,
+    onResume: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
+        when {
+            item.season != null && item.episode != null -> "Season ${item.season} · Episode ${item.episode}"
+            !item.episodeLabel.isNullOrBlank() -> item.episodeLabel
+            else -> item.type
+        }
+    }
+    LiquidModalBackdrop(onDismiss = onDismiss) {
+        LiquidGlassPanel(
+            elevated = true,
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusForSheen = 28.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header with thumbnail + title + progress
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ScoldImage(
+                        url = item.posterUrl ?: item.backgroundUrl,
+                        contentDescription = item.title,
+                        sizePx = 220,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(82.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = ScoldColors.TextPrimary
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = listOfNotNull(episodeLine, item.remainingLabel).joinToString(" · "),
+                            fontSize = 11.5.sp,
+                            color = ScoldColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.durationMs > 0L) {
+                            Spacer(Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(item.progress.coerceIn(0.04f, 1f))
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(ScoldColors.AccentBrush)
+                                )
+                            }
+                        }
+                    }
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss,
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        containerColor = ScoldColors.GlassFillElevated
+                    )
+                }
+
+                // Clean Action Rows
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.PlayArrow,
+                        title = "Resume Watching",
+                        subtitle = item.remainingLabel ?: "Continue where you left off",
+                        accentColor = ScoldColors.CrimsonBright,
+                        onClick = {
+                            onDismiss()
+                            onResume()
+                        }
+                    )
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.Info,
+                        title = "Page Details",
+                        subtitle = "Open full info, episodes & sources",
+                        accentColor = ScoldColors.TextPrimary,
+                        onClick = {
+                            onDismiss()
+                            onOpenDetails()
+                        }
+                    )
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        title = "Remove from Keep Watching",
+                        subtitle = "Hide this title from your continue row",
+                        accentColor = ScoldColors.Danger,
+                        destructive = true,
+                        onClick = {
+                            onDismiss()
+                            onRemove()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Small sleek Liquid Glass popup triggered when holding (long-pressing) any poster.
+ * Includes Resume (only when in Keep Watching), Choose Stream, Add/Remove My List, and Details.
+ */
+@Composable
+fun PosterQuickActionsModal(
+    item: MediaItem,
+    inMyList: Boolean,
+    keepWatchingItem: ContinueWatchingItem? = null,
+    onDismiss: () -> Unit,
+    onResume: (() -> Unit)? = null,
+    onChooseStream: () -> Unit,
+    onToggleMyList: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    LiquidModalBackdrop(onDismiss = onDismiss) {
+        LiquidGlassPanel(
+            elevated = true,
+            shape = RoundedCornerShape(26.dp),
+            cornerRadiusForSheen = 26.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 26.dp)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    ScoldImage(
+                        url = item.posterUrl ?: item.backgroundUrl,
+                        headers = item.posterHeaders,
+                        contentDescription = item.title,
+                        sizePx = 200,
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(70.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = ScoldColors.TextPrimary
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = listOfNotNull(
+                            item.type.takeIf { it.isNotBlank() },
+                            item.year?.toString(),
+                            item.rating?.let { "★ $it" }
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, fontSize = 11.sp, color = ScoldColors.TextSecondary, maxLines = 1)
+                        }
+                    }
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss,
+                        size = 30.dp,
+                        iconSize = 15.dp,
+                        containerColor = ScoldColors.GlassFillElevated
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (keepWatchingItem != null && onResume != null) {
+                        val resumeSub = listOfNotNull(
+                            keepWatchingItem.episodeLabel ?: keepWatchingItem.let {
+                                if (it.season != null && it.episode != null) "S${it.season} E${it.episode}" else null
+                            },
+                            keepWatchingItem.remainingLabel
+                        ).joinToString(" · ").ifBlank { "Continue playback" }
+                        QuickActionOptionRow(
+                            icon = Icons.Rounded.PlayArrow,
+                            title = "Resume",
+                            subtitle = resumeSub,
+                            accentColor = ScoldColors.CrimsonBright,
+                            onClick = {
+                                onDismiss()
+                                onResume()
+                            }
+                        )
+                    }
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "Choose Stream",
+                        subtitle = "Pick server & quality manually",
+                        accentColor = ScoldColors.TextPrimary,
+                        onClick = {
+                            onDismiss()
+                            onChooseStream()
+                        }
+                    )
+                    QuickActionOptionRow(
+                        icon = if (inMyList) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                        title = if (inMyList) "Remove from My List" else "Add to My List",
+                        subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
+                        accentColor = if (inMyList) ScoldColors.Warning else ScoldColors.CrimsonBright,
+                        onClick = {
+                            onDismiss()
+                            onToggleMyList()
+                        }
+                    )
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.Info,
+                        title = "Page Details",
+                        subtitle = "Open full info & episodes",
+                        accentColor = ScoldColors.TextSecondary,
+                        onClick = {
+                            onDismiss()
+                            onOpenDetails()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        destructive -> ScoldColors.Danger.copy(alpha = 0.14f)
+        ScoldColors.isLightMode -> Color.Black.copy(alpha = 0.04f)
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val border = if (destructive) ScoldColors.Danger.copy(alpha = 0.42f) else ScoldColors.Border.copy(alpha = 0.72f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg, RoundedCornerShape(16.dp))
+            .border(0.8.dp, border, RoundedCornerShape(16.dp))
+            .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = title, tint = accentColor, modifier = Modifier.size(19.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (destructive) ScoldColors.Danger else ScoldColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = if (destructive) ScoldColors.Danger.copy(alpha = 0.78f) else ScoldColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

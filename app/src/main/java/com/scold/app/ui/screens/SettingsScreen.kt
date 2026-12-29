@@ -2468,6 +2468,14 @@ private fun HomeScreenSectionContent(
                     listOf("Left", "Right"),
                     s.homeTopSourcePillPosition
                 ) { pos -> onUpdate { it.copy(homeTopSourcePillPosition = pos) } }
+                Spacer(Modifier.height(8.dp))
+                SliderSettingRow(
+                    title = "Source Pill Size",
+                    valueLabel = "${(s.homeSourcePillScale * 100f).roundToInt()}%",
+                    value = s.homeSourcePillScale,
+                    valueRange = 0.75f..1.35f,
+                    subtitle = "Scale the Home All Sources switcher pill height, icon & text"
+                ) { v -> onUpdate { it.copy(homeSourcePillScale = (v * 20f).roundToInt() / 20f) } }
                 Spacer(Modifier.height(6.dp))
             }
             ToggleRow("Bottom Black Vignette", "Show soft black vignette fade behind the bottom dock", s.homeShowBottomVignette) { v ->
@@ -2558,6 +2566,7 @@ private fun HomeScreenSectionContent(
                         homeShowRankNumbers = true,
                         homeShowTopSourcePill = true,
                         homeTopSourcePillPosition = "Left",
+                        homeSourcePillScale = 1.0f,
                         homeShowSearchShortcut = true,
                         homeKeepWatchingStyle = "Wide Backdrop",
                         showContinueWatching = true,
@@ -2584,8 +2593,8 @@ private fun HomePreviewCard(settings: ScoldSettings) {
     val isEditorial = settings.homeHeroStyle == "Editorial Card"
     val isMinimal = settings.homeHeroStyle == "Minimal"
     val heroDp = when (settings.homeHeroHeight) {
-        "Compact" -> 86.dp
-        "Standard" -> 108.dp
+        "Compact" -> 96.dp
+        "Standard" -> 112.dp
         "Full" -> 142.dp
         else -> 124.dp
     }
@@ -2638,24 +2647,33 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             )
                         )
                 )
-                // Mini top header pills (reflects Left/Right Source Pill Position)
+                // Mini top header pills (reflects Appearance theme, Left/Right Position, and Size Slider)
                 val pillOnRight = settings.homeTopSourcePillPosition == "Right"
+                val pScale = settings.homeSourcePillScale.coerceIn(0.75f, 1.35f)
+                val miniPillBg = when (ScoldColors.surfaceStyle) {
+                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                    "Frosted Glass" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.88f), ScoldColors.Surface.copy(alpha = 0.82f)))
+                    else -> if (ScoldColors.gradientsEnabled) {
+                        Brush.linearGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.80f), ScoldColors.Crimson.copy(alpha = 0.26f)))
+                    } else {
+                        Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.78f), ScoldColors.GlassFill.copy(alpha = 0.74f)))
+                    }
+                }
+                val miniPillInk = if (ScoldColors.isLightMode) ScoldColors.TextPrimary else Color.White
                 val miniPill: @Composable () -> Unit = {
                     if (settings.homeShowTopSourcePill) {
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(listOf(Color(0xB04A3D31), Color(0xC06B3E14)))
-                                )
-                                .border(0.6.dp, Color.White.copy(alpha = 0.38f), CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                .background(miniPillBg, CircleShape)
+                                .border(0.65.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f), CircleShape)
+                                .padding(horizontal = (7f * pScale).dp, vertical = (3f * pScale).dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy((3f * pScale).dp)
                         ) {
-                            Icon(Icons.Rounded.GridView, contentDescription = null, tint = Color.White, modifier = Modifier.size(8.dp))
-                            Text("ALL SOURCES", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(0.85f), modifier = Modifier.size(8.dp))
+                            Icon(Icons.Rounded.GridView, contentDescription = null, tint = miniPillInk, modifier = Modifier.size((8f * pScale).dp))
+                            Text("ALL SOURCES", color = miniPillInk, fontSize = (6.5f * pScale).sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = miniPillInk.copy(0.85f), modifier = Modifier.size((8f * pScale).dp))
                         }
                     } else Spacer(Modifier.width(1.dp))
                 }

@@ -179,10 +179,16 @@ fun DetailsOverlay(
     onStreamDownload: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onDismissStreamPicker: () -> Unit,
     onRecommendationClick: (MediaItem) -> Unit,
-    onCastClick: (CastMember) -> Unit
+    onCastClick: (CastMember) -> Unit,
+    onScanEpisodeStreams: suspend (MediaDetails, EpisodeItem) -> Result<List<StreamSource>> = { _, _ -> Result.success(emptyList()) },
+    onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
-    BackHandler { onDismiss() }
+    var showBatchDownloadSheet by remember { mutableStateOf(false) }
+    BackHandler {
+        if (showBatchDownloadSheet) showBatchDownloadSheet = false
+        else onDismiss()
+    }
 
     val preview = state.selectedPreviewItem
     val listState = rememberLazyListState()
@@ -791,7 +797,9 @@ fun DetailsOverlay(
                                     icon = Icons.Rounded.Download,
                                     contentDescription = "Download",
                                     onClick = {
-                                        if (!primaryData.isNullOrBlank()) {
+                                        if (details.episodes.size > 1) {
+                                            showBatchDownloadSheet = true
+                                        } else if (!primaryData.isNullOrBlank()) {
                                             onPlayClicked(details, primaryData, primaryEp, true, false)
                                         } else {
                                             onTriggerPrimaryAction(mediaItem, true, false)
@@ -1328,6 +1336,19 @@ fun DetailsOverlay(
                         onDownloadClick = { stream ->
                             onStreamDownload(details, stream, state.pendingEpisodeItem)
                         }
+                    )
+                }
+
+                // Slide-up Batch Episode Download Sheet (triggered ONLY by marked header Download icon)
+                if (showBatchDownloadSheet && details.episodes.isNotEmpty()) {
+                    BatchEpisodeDownloadSheet(
+                        details = details,
+                        existingDownloads = state.downloads,
+                        onScanEpisodeStreams = onScanEpisodeStreams,
+                        onConfirmBatchDownload = { eps, quality, source ->
+                            onBatchDownload(details, eps, quality, source)
+                        },
+                        onDismiss = { showBatchDownloadSheet = false }
                     )
                 }
             }

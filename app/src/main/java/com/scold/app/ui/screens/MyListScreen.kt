@@ -7,16 +7,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,8 +34,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
@@ -40,10 +46,12 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -67,8 +76,10 @@ import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.DownloadStatus
 import com.scold.app.data.model.MediaItem
 import com.scold.app.ui.components.ContinueWatchingCard
+import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidGlassPill
+import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.liquidClickable
@@ -90,6 +101,7 @@ fun MyListScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
+    var selectedPlaylistMediaId by remember { mutableStateOf<String?>(null) }
 
     if (showClearDownloadsDialog) {
         AlertDialog(
@@ -254,36 +266,186 @@ fun MyListScreen(
                             subtitle = "Tap Download on any movie, episode, or stream to watch offline."
                         )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item(key = "dl_header", contentType = "dl_header") {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    LiquidGlassPill {
-                                        Text(
-                                            "Storage: ${formatBytes(state.downloadStorageBytes)}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                        val activeDownloads = remember(state.downloads) {
+                            state.downloads.filter {
+                                it.status == DownloadStatus.DOWNLOADING ||
+                                    it.status == DownloadStatus.QUEUED ||
+                                    it.status == DownloadStatus.PAUSED
+                            }
+                        }
+                        val failedDownloads = remember(state.downloads) {
+                            state.downloads.filter { it.status == DownloadStatus.FAILED }
+                        }
+                        val completedDownloads = remember(state.downloads) {
+                            state.downloads.filter { it.status == DownloadStatus.COMPLETED }
+                        }
+                        val hasActiveDownloading = activeDownloads.isNotEmpty()
+                        val groupedCompleted = remember(completedDownloads) {
+                            completedDownloads.groupBy { it.mediaId }
+                                .values
+                                .map { eps ->
+                                    eps.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }, { it.createdAt }))
+                                }
+                                .sortedByDescending { list -> list.maxOf { it.createdAt } }
+                        }
+                        val gridCols = state.settings.posterGridColumns.coerceIn(2, 4)
+
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                item(key = "dl_header", contentType = "dl_header") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        LiquidGlassPill {
+                                            Text(
+                                                "Storage: ${formatBytes(state.downloadStorageBytes)}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                        TextButton(onClick = { showClearDownloadsDialog = true }) {
+                                            Text("Clear All", color = ScoldColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                // 1. Active Downloading section (shown whenever files are downloading/queued/paused)
+                                if (hasActiveDownloading) {
+                                    item(key = "dl_active_hdr", contentType = "dl_sec_hdr") {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Downloading,
+                                                contentDescription = null,
+                                                tint = ScoldColors.CrimsonBright,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Downloading (${activeDownloads.size})",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ScoldColors.TextPrimary
+                                                )
+                                            )
+                                        }
+                                    }
+                                    items(activeDownloads, key = { "act_${it.id}" }, contentType = { "dl_row" }) { dl ->
+                                        DownloadRowCard(
+                                            item = dl,
+                                            onPause = { onPauseDownload(dl.id) },
+                                            onResume = { onResumeDownload(dl.id) },
+                                            onDelete = { onDeleteDownload(dl.id) },
+                                            onPlay = { onPlayOffline(dl) }
                                         )
                                     }
-                                    TextButton(onClick = { showClearDownloadsDialog = true }) {
-                                        Text("Clear All", color = ScoldColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                // 2. Failed items (if any)
+                                if (failedDownloads.isNotEmpty()) {
+                                    item(key = "dl_failed_hdr", contentType = "dl_sec_hdr") {
+                                        Text(
+                                            text = "Failed (${failedDownloads.size})",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = ScoldColors.Danger
+                                            )
+                                        )
+                                    }
+                                    items(failedDownloads, key = { "fail_${it.id}" }, contentType = { "dl_row" }) { dl ->
+                                        DownloadRowCard(
+                                            item = dl,
+                                            onPause = { onPauseDownload(dl.id) },
+                                            onResume = { onResumeDownload(dl.id) },
+                                            onDelete = { onDeleteDownload(dl.id) },
+                                            onPlay = { onPlayOffline(dl) }
+                                        )
+                                    }
+                                }
+
+                                // 3. "Download Complete" header — ONLY shown when a file is actively downloading!
+                                if (hasActiveDownloading && completedDownloads.isNotEmpty()) {
+                                    item(key = "dl_complete_hdr", contentType = "dl_sec_hdr") {
+                                        Spacer(Modifier.height(2.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.DownloadDone,
+                                                contentDescription = null,
+                                                tint = ScoldColors.Success,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Download Complete (${completedDownloads.size})",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ScoldColors.TextPrimary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 4. Grouped Poster Playlist Grid (shows episode count badge in corner!)
+                                val rows = groupedCompleted.chunked(gridCols)
+                                items(rows, key = { row -> "grp_row_${row.first().first().mediaId}" }) { rowGroups ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowGroups.forEach { group ->
+                                            val first = group.first()
+                                            val isSeriesGroup = group.size > 1
+                                            DownloadGroupPosterCard(
+                                                items = group,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    if (isSeriesGroup) {
+                                                        selectedPlaylistMediaId = first.mediaId
+                                                    } else {
+                                                        onPlayOffline(first)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        repeat((gridCols - rowGroups.size).coerceAtLeast(0)) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
 
-                            items(state.downloads, key = { it.id }, contentType = { "dl_row" }) { dl ->
-                                DownloadRowCard(
-                                    item = dl,
-                                    onPause = { onPauseDownload(dl.id) },
-                                    onResume = { onResumeDownload(dl.id) },
-                                    onDelete = { onDeleteDownload(dl.id) },
-                                    onPlay = { onPlayOffline(dl) }
+                            // Simple Playlist Modal when clicking a multi-episode downloaded poster
+                            val playlistItems = remember(selectedPlaylistMediaId, completedDownloads) {
+                                val targetId = selectedPlaylistMediaId ?: return@remember emptyList()
+                                completedDownloads
+                                    .filter { it.mediaId == targetId }
+                                    .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }, { it.createdAt }))
+                            }
+                            if (selectedPlaylistMediaId != null && playlistItems.isNotEmpty()) {
+                                DownloadPlaylistModal(
+                                    episodes = playlistItems,
+                                    onDismiss = { selectedPlaylistMediaId = null },
+                                    onPlayEpisode = { ep ->
+                                        selectedPlaylistMediaId = null
+                                        onPlayOffline(ep)
+                                    },
+                                    onDeleteEpisode = { ep ->
+                                        onDeleteDownload(ep.id)
+                                        if (playlistItems.size <= 1) selectedPlaylistMediaId = null
+                                    },
+                                    onDeleteAll = {
+                                        playlistItems.forEach { onDeleteDownload(it.id) }
+                                        selectedPlaylistMediaId = null
+                                    }
                                 )
                             }
                         }
@@ -484,3 +646,252 @@ fun formatBytes(bytes: Long): String {
     }
     return String.format("%.1f %s", value, units[idx])
 }
+
+@Composable
+private fun DownloadGroupPosterCard(
+    items: List<DownloadItem>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val first = items.first()
+    val count = items.size
+    val totalBytes = remember(items) { items.sumOf { it.bytesDownloaded } }
+    val shape = RoundedCornerShape(16.dp)
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .liquidClickable(pressedScale = 0.95f, haptic = true, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
+        ) {
+            ScoldImage(
+                url = first.posterUrl ?: first.backgroundUrl,
+                contentDescription = first.title,
+                sizePx = 420,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0705))))
+            )
+
+            // Top-right corner badge: Episode count for multi-episode playlists, or quality badge for single movie
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (count > 1) ScoldColors.Crimson else Color(0xCC0E121A))
+                    .border(
+                        0.7.dp,
+                        if (count > 1) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (count > 1) "$count EP" else first.qualityLabel,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            // Bottom-left size pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB80A0C12))
+                    .padding(horizontal = 7.dp, vertical = 2.5.dp)
+            ) {
+                Text(
+                    text = formatBytes(totalBytes),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = first.title,
+            color = ScoldColors.TextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (count > 1) "$count episodes · Tap for playlist" else "${first.qualityLabel} · Offline",
+            color = ScoldColors.TextSecondary,
+            fontSize = 10.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DownloadPlaylistModal(
+    episodes: List<DownloadItem>,
+    onDismiss: () -> Unit,
+    onPlayEpisode: (DownloadItem) -> Unit,
+    onDeleteEpisode: (DownloadItem) -> Unit,
+    onDeleteAll: () -> Unit
+) {
+    val first = episodes.first()
+    val totalBytes = remember(episodes) { episodes.sumOf { it.bytesDownloaded } }
+
+    LiquidModalBackdrop(onDismiss = onDismiss) {
+        LiquidGlassPanel(
+            elevated = true,
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusForSheen = 28.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ScoldImage(
+                        url = first.posterUrl ?: first.backgroundUrl,
+                        contentDescription = first.title,
+                        sizePx = 220,
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(76.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = first.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                color = ScoldColors.TextPrimary
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${episodes.size} episode${if (episodes.size == 1) "" else "s"} · ${formatBytes(totalBytes)}",
+                            fontSize = 11.5.sp,
+                            color = ScoldColors.TextSecondary
+                        )
+                    }
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss,
+                        size = 34.dp,
+                        iconSize = 17.dp,
+                        containerColor = ScoldColors.GlassFillElevated
+                    )
+                }
+
+                HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.6f))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(episodes, key = { it.id }) { ep ->
+                        Surface(
+                            shape = RoundedCornerShape(15.dp),
+                            color = ScoldColors.GlassFill,
+                            border = BorderStroke(0.7.dp, ScoldColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidClickable(pressedScale = 0.98f, haptic = true) { onPlayEpisode(ep) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(ScoldColors.CrimsonSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, "Play", tint = ScoldColors.CrimsonBright, modifier = Modifier.size(19.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = ep.subtitle.ifBlank {
+                                            if (ep.season != null && ep.episode != null) "S${ep.season} E${ep.episode}" else ep.title
+                                        },
+                                        color = ScoldColors.TextPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${ep.qualityLabel} · ${formatBytes(ep.bytesDownloaded)}",
+                                        color = ScoldColors.TextSecondary,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteEpisode(ep) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Delete, "Delete episode", tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { onPlayEpisode(episodes.first()) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Play First", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                    TextButton(onClick = onDeleteAll) {
+                        Text("Delete All", color = ScoldColors.Danger, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+

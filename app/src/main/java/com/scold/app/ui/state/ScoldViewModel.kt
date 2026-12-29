@@ -937,6 +937,109 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Scans a sample episode so the Batch Episode Download sheet can display real available
+     * source hosts and quality tiers before queueing multiple episodes.
+     */
+    suspend fun scanEpisodeStreamsForBatch(
+        details: MediaDetails,
+        episode: EpisodeItem
+    ): Result<List<StreamSource>> {
+        return mediaRepo.loadLinks(
+            data = episode.data,
+            providerName = details.providerName,
+            fastMode = false
+        ).map { (streams, _) -> sortByPreferredQuality(streams) }
+    }
+
+    /**
+     * Resolves and enqueues multiple episodes using the SAME preferred quality and source.
+     */
+    fun startBatchDownload(
+        details: MediaDetails,
+        episodes: List<EpisodeItem>,
+        preferredQuality: String,
+        preferredSource: String
+    ) {
+        if (episodes.isEmpty()) return
+        val wifiOnly = _uiState.value.settings.wifiOnlyDownloads
+        if (wifiOnly && !downloadManager.isOnWifi()) {
+            showStatus("Wi-Fi only downloads enabled. Switch network or change in Settings.")
+            return
+        }
+        viewModelScope.launch {
+            showStatus("Queueing ${episodes.size} episode${if (episodes.size == 1) "" else "s"}…")
+            var queued = 0
+            var failed = 0
+            val targetQ = preferredQuality.trim()
+            val targetS = preferredSource.trim()
+            val normTargetS = targetS.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+            for (ep in episodes) {
+                val res = mediaRepo.loadLinks(
+                    data = ep.data,
+                    providerName = details.providerName,
+                    fastMode = false,
+                    preferredSourceKey = if (targetS.equals("Auto", true) || targetS.isBlank()) null else targetS
+                )
+                val streams = res.getOrNull()?.first.orEmpty()
+                if (streams.isEmpty()) {
+                    failed++
+                    continue
+                }
+                val chosen = pickBatchStream(streams, targetQ, normTargetS)
+                val enqueueRes = downloadManager.enqueue(
+                    details = details,
+                    stream = chosen,
+                    episode = ep,
+                    wifiOnly = wifiOnly
+                )
+                if (enqueueRes.isSuccess) queued++ else failed++
+            }
+            val msg = when {
+                queued > 0 && failed == 0 -> "Started $queued episode download${if (queued == 1) "" else "s"}"
+                queued > 0 && failed > 0 -> "Started $queued, failed $failed episode${if (failed == 1) "" else "s"}"
+                else -> "No matching streams found for selected episodes"
+            }
+            showStatus(msg)
+        }
+    }
+
+    private fun pickBatchStream(
+        streams: List<StreamSource>,
+        preferredQuality: String,
+        normPreferredSource: String
+    ): StreamSource {
+        val wantAutoQ = preferredQuality.isBlank() || preferredQuality.equals("Auto", true)
+        val wantAutoS = normPreferredSource.isBlank() || normPreferredSource == "auto"
+        val targetHeight = when (preferredQuality.uppercase()) {
+            "4K", "2160P" -> 2160
+            "1440P" -> 1440
+            "1080P" -> 1080
+            "720P" -> 720
+            "480P" -> 480
+            "360P" -> 360
+            else -> 0
+        }
+        return streams.maxByOrNull { s ->
+            var score = 0
+            val srcNorm = "${s.source} ${s.name}".lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (!wantAutoS && srcNorm.contains(normPreferredSource)) score += 1000
+            if (!wantAutoQ && targetHeight > 0) {
+                if (s.qualityLabel.equals(preferredQuality, ignoreCase = true) || s.quality == targetHeight) {
+                    score += 500
+                } else if (s.quality > 0) {
+                    val diff = kotlin.math.abs(s.quality - targetHeight)
+                    score += (300 - (diff / 10)).coerceAtLeast(0)
+                }
+            } else {
+                score += (s.quality / 10).coerceAtMost(250)
+            }
+            if (!s.isM3u8 && !s.isDash) score += 20 // prefer direct files for reliable offline download
+            score
+        } ?: streams.first()
+    }
+
     fun pauseDownload(id: String) = downloadManager.pause(id)
 
     fun resumeDownload(id: String) {
