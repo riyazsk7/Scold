@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hd
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -83,6 +84,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -155,6 +157,7 @@ import com.scold.app.data.model.PlayerLaunchRequest
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.PlayerActionRegistry
+import com.scold.app.ui.components.PlayerEdgeIconRail
 import com.scold.app.ui.components.PlayerVerticalSlider
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
@@ -1206,7 +1209,10 @@ fun PlayerOverlay(
             val design = PlayerActionRegistry.resolveDesignSpec(
                 layoutStyle = settings.playerLayoutStyle,
                 seekBarStyle = settings.playerSeekBarStyle,
-                opacity = opacity
+                opacity = opacity,
+                seekBarHeightOverride = settings.playerSeekBarHeight,
+                controlBarStyle = settings.playerControlBarStyle,
+                scrimStrength = settings.playerScrimStrength
             )
             val isMinimalLayout = design.isFlatControls
             val btnShape: Shape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 14.dp)
@@ -1217,6 +1223,11 @@ fun PlayerOverlay(
             val vPad = 14.dp
             val barHeight = 46.dp
             val cScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
+            val iScale = settings.playerIconSizeScale.coerceIn(0.80f, 1.30f)
+            val showLabels = settings.playerUseIconLabels || design.useIconLabelsByDefault
+            val hiddenIconIds = remember(settings.playerTopIcons, settings.playerBottomIcons, settings.playerEdgeIcons) {
+                PlayerActionRegistry.hiddenIcons(settings)
+            }
 
             val dispatchPlayerAction: (String) -> Unit = { id ->
                 when (id) {
@@ -1245,15 +1256,77 @@ fun PlayerOverlay(
                 }
             }
 
+            val closePlayerNow: () -> Unit = {
+                onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                onClose()
+            }
+
+            val leftTimeText = formatTime(positionMs)
+            val rightTimeText = if (durationMs > 0L) {
+                if (settings.playerShowTimeRemaining) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
+                else formatTime(durationMs)
+            } else "--:--"
+
+            @Composable
+            fun ActionIconWithOptionalLabel(id: String, forceLabel: Boolean = false) {
+                PlayerActionRegistry.get(id)?.let { spec ->
+                    val withLbl = forceLabel || showLabels
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
+                            .padding(horizontal = if (withLbl) 8.dp else 6.dp, vertical = if (withLbl) 4.dp else 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = spec.icon,
+                            contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
+                            tint = iconTintFor(id),
+                            modifier = Modifier.size((20f * iScale).dp)
+                        )
+                        if (withLbl) {
+                            Text(
+                                text = spec.label,
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = (9.5f * iScale.coerceAtMost(1.15f)).sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun HiddenTabShortcutButton() {
+                if (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size((34f * iScale).dp)
+                            .clip(CircleShape)
+                            .liquidClickable(pressedScale = 0.88f, haptic = true) { activeMenuTab = PlayerMenuTab.Hidden },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Widgets,
+                            contentDescription = "Hidden Icons",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size((18f * iScale).dp)
+                        )
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = (design.topScrimAlpha * opacity).coerceIn(0.28f, 0.86f)),
+                            0.0f to Color.Black.copy(alpha = design.topScrimAlpha.coerceIn(0f, 0.90f)),
                             0.35f to Color.Transparent,
                             0.68f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = (design.bottomScrimAlpha * opacity).coerceIn(0.35f, 0.90f))
+                            1.0f to Color.Black.copy(alpha = design.bottomScrimAlpha.coerceIn(0f, 0.92f))
                         )
                     )
                     .displayCutoutPadding()
@@ -1276,56 +1349,29 @@ fun PlayerOverlay(
                         }
                     }
                 } else {
-                    // --- TOP BAR (centered title for Netflix, X-Ray tag for Prime Video, flat for YouTube/Minimal) ---
-                    if (design.centerTitleTop) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .align(Alignment.CenterStart)
-                                    .clip(CircleShape)
-                                    .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                        onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                                        onClose()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            if (settings.playerShowTitleLogo) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                    // ===== TOP BAR (Varies structurally per Layout Design!) =====
+                    when (design.id) {
+                        "Netflix" -> {
+                            Box(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+                                Box(
                                     modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .widthIn(max = 320.dp)
+                                        .size(40.dp)
+                                        .align(Alignment.CenterStart)
+                                        .clip(CircleShape)
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = request.title,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = episodeSubtitle,
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        fontSize = 11.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(24.dp))
                                 }
-                            }
-                            if (settings.playerTopIcons.isNotEmpty()) {
+                                if (settings.playerShowTitleLogo) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp)
+                                    ) {
+                                        Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(episodeSubtitle, color = Color.White.copy(alpha = 0.78f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.align(Alignment.CenterEnd),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1333,185 +1379,322 @@ fun PlayerOverlay(
                                 ) {
                                     settings.playerTopIcons.forEach { id ->
                                         PlayerActionRegistry.get(id)?.let { spec ->
-                                            TopBarIconButton(
-                                                icon = spec.icon,
-                                                contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
-                                                tint = iconTintFor(id)
-                                            ) { dispatchPlayerAction(id) }
+                                            TopBarIconButton(spec.icon, if (id == "aspect") "Aspect ($aspectLabel)" else spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                         }
                                     }
+                                    HiddenTabShortcutButton()
                                 }
                             }
                         }
-                    } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            Surface(
-                                shape = if (isMinimalLayout) CircleShape else RoundedCornerShape(if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp),
-                                color = if (isMinimalLayout) Color.Transparent else surfaceBg,
-                                border = if (isMinimalLayout) null else borderStroke,
-                                modifier = Modifier
-                                    .widthIn(max = 390.dp)
-                                    .let { m ->
-                                        if (!isMinimalLayout && design.useGlassSheen) {
-                                            m.adaptiveGlassSheen(cornerRadius = if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp, topAlpha = 0.19f, isLight = false)
-                                        } else m
-                                    }
+                        "YouTube" -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(
-                                        start = if (isMinimalLayout) 2.dp else 10.dp,
-                                        end = if (settings.playerShowTitleLogo) 18.dp else 6.dp,
-                                        top = 8.dp,
-                                        bottom = 9.dp
-                                    ),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f, fill = false)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(40.dp)
                                             .clip(CircleShape)
-                                            .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                                onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                                                onClose()
-                                            },
+                                            .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = "Back",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(21.dp)
-                                        )
+                                        Icon(Icons.Rounded.KeyboardArrowDown, "Back", tint = Color.White, modifier = Modifier.size(28.dp))
                                     }
-
                                     if (settings.playerShowTitleLogo) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            com.scold.app.ui.components.ScoldLogoImage(
-                                                url = request.logoUrl,
-                                                title = request.title,
-                                                alignment = Alignment.CenterStart,
-                                                modifier = Modifier
-                                                    .height(36.dp)
-                                                    .widthIn(min = 90.dp, max = 240.dp)
-                                            ) {
-                                                Text(
-                                                    text = request.title.uppercase(),
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 18.sp,
-                                                    letterSpacing = 0.6.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = episodeSubtitle,
-                                                    color = Color.White.copy(alpha = 0.85f),
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                if (design.showXRayTag) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .border(0.7.dp, Color(0xFF00A8E1).copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                                                            .background(Color(0xFF00A8E1).copy(alpha = 0.16f), RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                    ) {
-                                                        Text(
-                                                            "X-Ray",
-                                                            color = Color(0xFF4CD3FF),
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.ExtraBold
-                                                        )
-                                                    }
-                                                }
-                                                if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank()) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                    ) {
-                                                        Text(
-                                                            request.contentRating,
-                                                            color = Color.White.copy(alpha = 0.9f),
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.SemiBold
-                                                        )
-                                                    }
-                                                }
-                                                activeStream?.qualityLabel?.let { q ->
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                    ) {
-                                                        Text(
-                                                            q,
-                                                            color = Color.White.copy(alpha = 0.9f),
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.SemiBold
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(episodeSubtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        Spacer(Modifier.width(12.dp))
-
-                        // Top-right customizable icon pill (Section 1: TOP)
-                        if (settings.playerTopIcons.isNotEmpty()) {
-                            Surface(
-                                shape = btnShape,
-                                color = surfaceBg,
-                                border = borderStroke,
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .height(barHeight)
-                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     settings.playerTopIcons.forEach { id ->
                                         PlayerActionRegistry.get(id)?.let { spec ->
-                                            TopBarIconButton(
-                                                icon = spec.icon,
-                                                contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
-                                                tint = iconTintFor(id)
-                                            ) { dispatchPlayerAction(id) }
+                                            TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
+                                        }
+                                    }
+                                    HiddenTabShortcutButton()
+                                }
+                            }
+                        }
+                        "Apple TV" -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = surfaceBg,
+                                        border = borderStroke,
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 21.dp, topAlpha = 0.2f, isLight = false) else m }
+                                            .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    if (settings.playerShowTitleLogo) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = surfaceBg,
+                                            border = borderStroke,
+                                            modifier = Modifier
+                                                .widthIn(max = 360.dp)
+                                                .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                if (settings.playerShowQualityBadge && activeStream != null) {
+                                                    Text(activeStream.qualityLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (settings.playerTopIcons.isNotEmpty() || (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty())) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = surfaceBg,
+                                        border = borderStroke,
+                                        modifier = Modifier.height(42.dp)
+                                            .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 21.dp, topAlpha = 0.2f, isLight = false) else m }
+                                    ) {
+                                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            settings.playerTopIcons.forEach { id ->
+                                                PlayerActionRegistry.get(id)?.let { spec ->
+                                                    TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
+                                                }
+                                            }
+                                            HiddenTabShortcutButton()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "Stremio" -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f, fill = false)) {
+                                    Box(
+                                        modifier = Modifier.size(38.dp).clip(CircleShape).liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(22.dp))
+                                    }
+                                    if (settings.playerShowTitleLogo) {
+                                        Column {
+                                            Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(episodeSubtitle, color = Color(0xFFA78BFA), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (settings.playerShowQualityBadge && activeStream != null) {
+                                        Text(
+                                            activeStream.qualityLabel,
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF7B5BF5).copy(alpha = 0.55f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    settings.playerTopIcons.forEach { id ->
+                                        PlayerActionRegistry.get(id)?.let { spec ->
+                                            TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
+                                        }
+                                    }
+                                    HiddenTabShortcutButton()
+                                }
+                            }
+                        }
+                        "Minimal Clean" -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier.size(36.dp).clip(CircleShape).liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White.copy(0.88f), modifier = Modifier.size(20.dp))
+                                    }
+                                    if (settings.playerShowTitleLogo) {
+                                        Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    settings.playerTopIcons.forEach { id ->
+                                        PlayerActionRegistry.get(id)?.let { spec ->
+                                            TopBarIconButton(spec.icon, spec.label, iconTintFor(id).copy(0.85f)) { dispatchPlayerAction(id) }
+                                        }
+                                    }
+                                    HiddenTabShortcutButton()
+                                }
+                            }
+                        }
+                        else -> { // Cinema Glass, Prime Video, Nuvio
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Surface(
+                                    shape = if (isMinimalLayout) CircleShape else RoundedCornerShape(if (settings.playerButtonShape == "Rounded") 18.dp else if (settings.playerButtonShape == "Square") 8.dp else 26.dp),
+                                    color = if (isMinimalLayout) Color.Transparent else surfaceBg,
+                                    border = if (isMinimalLayout) null else borderStroke,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .widthIn(max = 390.dp)
+                                        .let { m ->
+                                            if (!isMinimalLayout && design.useGlassSheen) {
+                                                m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.19f, isLight = false)
+                                            } else m
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            start = if (isMinimalLayout) 2.dp else 10.dp,
+                                            end = if (settings.playerShowTitleLogo) 18.dp else 6.dp,
+                                            top = 8.dp,
+                                            bottom = 9.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(21.dp))
+                                        }
+                                        if (settings.playerShowTitleLogo) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                com.scold.app.ui.components.ScoldLogoImage(
+                                                    url = request.logoUrl,
+                                                    title = request.title,
+                                                    alignment = Alignment.CenterStart,
+                                                    modifier = Modifier.height(34.dp).widthIn(min = 90.dp, max = 240.dp)
+                                                ) {
+                                                    Text(request.title.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(episodeSubtitle, color = Color.White.copy(0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                    if (design.showXRayTag) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .border(0.7.dp, Color(0xFF00A8E1).copy(0.65f), RoundedCornerShape(4.dp))
+                                                                .background(Color(0xFF00A8E1).copy(0.16f), RoundedCornerShape(4.dp))
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        ) {
+                                                            Text("X-Ray", color = Color(0xFF4CD3FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                                                        }
+                                                    }
+                                                    if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .border(0.6.dp, Color.White.copy(0.45f), RoundedCornerShape(4.dp))
+                                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        ) {
+                                                            Text(request.contentRating, color = Color.White.copy(0.9f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                                        }
+                                                    }
+                                                    if (settings.playerShowQualityBadge) {
+                                                        activeStream?.qualityLabel?.let { q ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .border(0.6.dp, Color.White.copy(0.45f), RoundedCornerShape(4.dp))
+                                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            ) {
+                                                                Text(q, color = Color.White.copy(0.9f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                if (settings.playerTopIcons.isNotEmpty() || (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty())) {
+                                    Surface(
+                                        shape = btnShape,
+                                        color = surfaceBg,
+                                        border = borderStroke,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .height(barHeight)
+                                            .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
+                                    ) {
+                                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            settings.playerTopIcons.forEach { id ->
+                                                PlayerActionRegistry.get(id)?.let { spec ->
+                                                    TopBarIconButton(spec.icon, if (id == "aspect") "Aspect ($aspectLabel)" else spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
+                                                }
+                                            }
+                                            HiddenTabShortcutButton()
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
+                    // ===== EDGE ICON RAILS (Left / Right / Both) =====
+                    val edgeOn = settings.playerEdgeIconsEnabled && settings.playerEdgeIcons.isNotEmpty()
+                    val edgeLeft = edgeOn && (settings.playerEdgeIconsSide == "Left" || settings.playerEdgeIconsSide == "Both")
+                    val edgeRight = edgeOn && (settings.playerEdgeIconsSide == "Right" || settings.playerEdgeIconsSide == "Both")
+
+                    if (edgeLeft) {
+                        PlayerEdgeIconRail(
+                            iconIds = settings.playerEdgeIcons,
+                            design = design,
+                            buttonShape = settings.playerButtonShape,
+                            iconSizeScale = iScale,
+                            compact = false,
+                            tintProvider = iconTintFor,
+                            onActionClick = dispatchPlayerAction,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 2.dp)
+                        )
+                    }
+                    if (edgeRight) {
+                        PlayerEdgeIconRail(
+                            iconIds = settings.playerEdgeIcons,
+                            design = design,
+                            buttonShape = settings.playerButtonShape,
+                            iconSizeScale = iScale,
+                            compact = false,
+                            tintProvider = iconTintFor,
+                            onActionClick = dispatchPlayerAction,
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)
+                        )
                     }
 
-                    // --- LEFT INTERACTIVE BRIGHTNESS SLIDER ---
+                    // ===== LEFT & RIGHT SIDE SLIDERS (shifted inward when Edge Rail is on!) =====
                     val hasAccentSeek = design.seekFillColors.first() != Color.White
                     if (settings.playerShowSideSliders && settings.playerBrightnessGesture) {
                         PlayerVerticalSlider(
@@ -1524,11 +1707,9 @@ fun PlayerOverlay(
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(start = 4.dp)
+                                .padding(start = if (edgeLeft) 58.dp else 4.dp)
                         )
                     }
-
-                    // --- RIGHT INTERACTIVE VOLUME SLIDER ---
                     if (settings.playerShowSideSliders && settings.playerVolumeGesture) {
                         PlayerVerticalSlider(
                             value = volumeLevel,
@@ -1540,101 +1721,110 @@ fun PlayerOverlay(
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp)
+                                .padding(end = if (edgeRight) 58.dp else 4.dp)
                         )
                     }
 
-                    // --- CENTER CONTROLS (-10s / Play / +10s) ---
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((18 * cScale).dp)
-                    ) {
-
-                        Surface(
-                            shape = btnShape,
-                            color = design.centerBtnBg,
-                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .size((54 * cScale).dp)
-                                .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
-                                .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                    val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
-                                    exoPlayer.seekTo(target)
-                                    positionMs = target
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                    val togglePlayPause: () -> Unit = {
+                        if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
+                            exoPlayer.pause()
+                        } else {
+                            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                                exoPlayer.seekTo(0L)
+                                positionMs = 0L
                             }
-                        }
-
-                        Box(contentAlignment = Alignment.Center) {
-                            if (isBuffering && settings.playerShowBufferSpinner) {
-                                CircularProgressIndicator(
-                                    color = design.spinnerColor,
-                                    strokeWidth = 2.6.dp,
-                                    modifier = Modifier.size((88 * cScale).dp)
-                                )
-                            }
-                            Surface(
-                                shape = btnShape,
-                                color = design.playBtnBg,
-                                border = if (isMinimalBtn) null else BorderStroke(1.05.dp, design.displayAccent.copy(alpha = 0.50f)),
-                                modifier = Modifier
-                                    .size((76 * cScale).dp)
-                                    .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 14.dp, shape = btnShape, ambientAlpha = 0.72f) else m }
-                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
-                                    .liquidClickable(pressedScale = 0.92f, haptic = true) {
-                                        if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
-                                            exoPlayer.pause()
-                                        } else {
-                                            if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                                                exoPlayer.seekTo(0L)
-                                                positionMs = 0L
-                                            }
-                                            exoPlayer.play()
-                                        }
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play/Pause",
-                                        tint = Color.White,
-                                        modifier = Modifier.size((40 * cScale).dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            shape = btnShape,
-                            color = design.centerBtnBg,
-                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .size((54 * cScale).dp)
-                                .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
-                                .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                    val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                    val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
-                                    exoPlayer.seekTo(target)
-                                    positionMs = target
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
-                            }
+                            exoPlayer.play()
                         }
                     }
 
-                    // --- BOTTOM SEEK BAR + TIME PILL + CUSTOMIZABLE BOTTOM ICONS (Section 3: BOTTOM) ---
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    // ===== CENTER CONTROLS (Stremio puts transport inside bottom dock!) =====
+                    if (design.id != "Stremio") {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((if (design.id == "Netflix") 34 else 18).dp * cScale)
+                        ) {
+                            if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
+                                Surface(
+                                    shape = btnShape,
+                                    color = design.centerBtnBg,
+                                    border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .size((54 * cScale).dp)
+                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) {
+                                            val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
+                                            exoPlayer.seekTo(target)
+                                            positionMs = target
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                                    }
+                                }
+                            }
+
+                            Box(contentAlignment = Alignment.Center) {
+                                if (isBuffering && settings.playerShowBufferSpinner) {
+                                    CircularProgressIndicator(
+                                        color = design.spinnerColor,
+                                        strokeWidth = 2.6.dp,
+                                        modifier = Modifier.size((88 * cScale).dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = btnShape,
+                                    color = design.playBtnBg,
+                                    border = if (design.id == "Netflix" || design.id == "YouTube" || isMinimalBtn) null
+                                    else BorderStroke(1.05.dp, design.displayAccent.copy(alpha = 0.50f)),
+                                    modifier = Modifier
+                                        .size((76 * cScale).dp)
+                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 14.dp, shape = btnShape, ambientAlpha = 0.72f) else m }
+                                        .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
+                                        .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = togglePlayPause)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            "Play/Pause",
+                                            tint = Color.White,
+                                            modifier = Modifier.size((if (design.id == "Netflix") 54 else 40).dp * cScale)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
+                                Surface(
+                                    shape = btnShape,
+                                    color = design.centerBtnBg,
+                                    border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .size((54 * cScale).dp)
+                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) {
+                                            val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                            val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
+                                            exoPlayer.seekTo(target)
+                                            positionMs = target
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                                    }
+                                }
+                            }
+                        }
+                    } else if (isBuffering && settings.playerShowBufferSpinner) {
+                        CircularProgressIndicator(
+                            color = design.spinnerColor,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.align(Alignment.Center).size(52.dp)
+                        )
+                    }
+
+                    // ===== BOTTOM CONTROLS (Truly Distinct Layouts Per Design!) =====
+                    val seekElem: @Composable (Modifier) -> Unit = { mod ->
                         ReferenceSeekBar(
                             positionMs = positionMs,
                             bufferedMs = bufferedMs,
@@ -1645,111 +1835,317 @@ fun PlayerOverlay(
                                 exoPlayer.seekTo(targetMs)
                             },
                             onDragActiveChange = { isDraggingSlider = it },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = mod
                         )
+                    }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            // Left floating time pill (supports Elapsed / Total or Elapsed / -Remaining)
-                            val rightTimeLabel = if (durationMs > 0L) {
-                                if (settings.playerShowTimeRemaining) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
-                                else formatTime(durationMs)
-                            } else "--:--"
-                            Surface(
-                                shape = btnShape,
-                                color = surfaceBg,
-                                border = borderStroke,
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 15.dp),
-                                    contentAlignment = Alignment.Center
+                    val sourceBadgeChip: @Composable () -> Unit = {
+                        if (settings.playerShowSourceBadge) {
+                            activeStream?.let { s ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { activeMenuTab = PlayerMenuTab.Sources }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Text(
-                                        text = "${formatTime(positionMs)} / $rightTimeLabel",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    Box(modifier = Modifier.size(6.5.dp).clip(CircleShape).background(LiveGreen))
+                                    Text(s.name.ifBlank { s.source }, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                                    if (settings.playerShowQualityBadge) {
+                                        Text(
+                                            s.qualityLabel,
+                                            color = Color(0xFF0A0C0F),
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White).padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        )
+                                    }
                                 }
                             }
+                        }
+                    }
 
-                            Spacer(Modifier.width(10.dp))
-
-                            // Right cluster: Bottom customizable icons + optional live source pill
-                            if (settings.playerBottomIcons.isNotEmpty() || settings.playerShowSourceBadge) {
+                    when (design.id) {
+                        "Stremio" -> {
+                            // Unified Stremio bottom dock: seekbar on top, transport + time left, icons + source right
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = surfaceBg,
+                                border = borderStroke,
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    seekElem(Modifier.fillMaxWidth())
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF7B5BF5))
+                                                    .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = togglePlayPause),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Color.White, modifier = Modifier.size(22.dp))
+                                            }
+                                            TopBarIconButton(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", Color.White) {
+                                                val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
+                                                exoPlayer.seekTo(target)
+                                                positionMs = target
+                                            }
+                                            TopBarIconButton(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", Color.White) {
+                                                val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
+                                                exoPlayer.seekTo(target)
+                                                positionMs = target
+                                            }
+                                            if (settings.playerShowTimestamp) {
+                                                Text("$leftTimeText / $rightTimeText", color = Color.White.copy(0.88f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                            sourceBadgeChip()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "YouTube" -> {
+                            // YouTube signature: timestamp ABOVE red seekbar, flat action row BELOW
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (settings.playerShowTimestamp) {
+                                    Text("$leftTimeText / $rightTimeText", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                seekElem(Modifier.fillMaxWidth())
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()).weight(1f, fill = false),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it, forceLabel = false) }
+                                    }
+                                    sourceBadgeChip()
+                                }
+                            }
+                        }
+                        "Netflix" -> {
+                            // Netflix signature: red seekbar inline with -remaining, centered icon-over-label bottom bar
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    seekElem(Modifier.weight(1f))
+                                    if (settings.playerShowTimestamp) {
+                                        Text(rightTimeText, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it, forceLabel = showLabels) }
+                                }
+                            }
+                        }
+                        "Apple TV" -> {
+                            // Apple TV signature: glossy floating capsule [time  seek  -rem] + detached icon pill
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Surface(
-                                    shape = btnShape,
+                                    shape = CircleShape,
                                     color = surfaceBg,
                                     border = borderStroke,
                                     modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .height(barHeight)
-                                        .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.2f, isLight = false) else m }
                                 ) {
                                     Row(
-                                        modifier = Modifier
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        settings.playerBottomIcons.forEach { id ->
-                                            PlayerActionRegistry.get(id)?.let { spec ->
-                                                BottomBarIconButton(
-                                                    icon = spec.icon,
-                                                    contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
-                                                    tint = iconTintFor(id)
-                                                ) { dispatchPlayerAction(id) }
+                                        if (settings.playerShowTimestamp) Text(leftTimeText, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        seekElem(Modifier.weight(1f))
+                                        if (settings.playerShowTimestamp) Text(rightTimeText, color = Color.White.copy(0.75f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                if (settings.playerBottomIcons.isNotEmpty() || settings.playerShowSourceBadge) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = surfaceBg,
+                                        border = borderStroke,
+                                        modifier = Modifier.height(48.dp)
+                                            .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.2f, isLight = false) else m }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                            sourceBadgeChip()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "Nuvio" -> {
+                            // Nuvio signature: centered floating pill seek deck ABOVE centered icon strip
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = surfaceBg,
+                                    border = borderStroke,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.2f, isLight = false) else m }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (settings.playerShowTimestamp) Text(leftTimeText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        seekElem(Modifier.weight(1f))
+                                        if (settings.playerShowTimestamp) Text(rightTimeText, color = design.displayAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                    sourceBadgeChip()
+                                }
+                            }
+                        }
+                        "Prime Video" -> {
+                            // Prime Video signature: blue seekbar flanked by timestamps + right-aligned icons
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (settings.playerShowTimestamp) Text(leftTimeText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    seekElem(Modifier.weight(1f))
+                                    if (settings.playerShowTimestamp) Text(rightTimeText, color = Color.White.copy(0.82f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    sourceBadgeChip()
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                    }
+                                }
+                            }
+                        }
+                        "Minimal Clean" -> {
+                            // Minimal Clean signature: hairline seekbar flush at bottom, subtle ghost timestamps & icons above
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    if (settings.playerShowTimestamp) {
+                                        Text("$leftTimeText / $rightTimeText", color = Color.White.copy(0.78f), fontSize = 11.5.sp)
+                                    } else Spacer(Modifier.width(1.dp))
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                    }
+                                }
+                                seekElem(Modifier.fillMaxWidth())
+                            }
+                        }
+                        else -> { // Cinema Glass
+                            Column(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                seekElem(Modifier.fillMaxWidth())
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    if (settings.playerShowTimestamp) {
+                                        Surface(
+                                            shape = btnShape,
+                                            color = surfaceBg,
+                                            border = borderStroke,
+                                            modifier = Modifier
+                                                .height(42.dp)
+                                                .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
+                                        ) {
+                                            Box(modifier = Modifier.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
+                                                Text("$leftTimeText / $rightTimeText", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                             }
                                         }
-
-                                        if (settings.playerShowSourceBadge) {
-                                            activeStream?.let { s ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { activeMenuTab = PlayerMenuTab.Sources }
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .clip(CircleShape)
-                                                            .background(LiveGreen)
-                                                    )
-                                                    Text(
-                                                        text = s.name.ifBlank { s.source },
-                                                        color = Color.White,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.widthIn(max = 155.dp)
-                                                    )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(Color.White)
-                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = s.qualityLabel,
-                                                            color = Color(0xFF0A0C0F),
-                                                            fontSize = 10.sp,
-                                                            fontWeight = FontWeight.ExtraBold
-                                                        )
-                                                    }
-                                                }
+                                    } else Spacer(Modifier.width(1.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    if (settings.playerBottomIcons.isNotEmpty() || settings.playerShowSourceBadge) {
+                                        Surface(
+                                            shape = btnShape,
+                                            color = surfaceBg,
+                                            border = borderStroke,
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .height(barHeight)
+                                                .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                settings.playerBottomIcons.forEach { ActionIconWithOptionalLabel(it) }
+                                                sourceBadgeChip()
                                             }
                                         }
                                     }
@@ -1935,6 +2331,27 @@ fun PlayerOverlay(
             onRetryStream = {
                 activeMenuTab = null
                 retryCounter++
+            },
+            hiddenIconIds = PlayerActionRegistry.hiddenIcons(settings),
+            hiddenIconsTabEnabled = settings.playerHiddenIconsTabEnabled,
+            onTriggerHiddenAction = { id ->
+                activeMenuTab = null
+                when (id) {
+                    "pip" -> enterPip()
+                    "aspect" -> cycleAspect()
+                    "rotate" -> cycleOrientation()
+                    "lock" -> isLocked = true
+                    "next" -> {
+                        if (request.nextEpisode != null) onPlayNextEpisode(request)
+                        else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
+                    }
+                    "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
+                    "subtitles" -> activeMenuTab = PlayerMenuTab.Subtitles
+                    "audio" -> activeMenuTab = PlayerMenuTab.Audio
+                    "speed" -> activeMenuTab = PlayerMenuTab.More
+                    "sources" -> activeMenuTab = PlayerMenuTab.Sources
+                    "quality" -> activeMenuTab = PlayerMenuTab.Quality
+                }
             }
         )
     }

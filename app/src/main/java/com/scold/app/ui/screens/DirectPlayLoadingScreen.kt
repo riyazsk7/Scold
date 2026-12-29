@@ -60,6 +60,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -93,20 +94,24 @@ import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.DirectPlayOverlayState
 import com.scold.app.ui.theme.ScoldColors
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import java.util.Locale
+import kotlin.math.sin
 
 /**
- * Clean, modern **horizontal full-screen poster** loading screen shown on first watch.
- * - Full-bleed edge-to-edge crisp poster/backdrop filling 100% of the viewport
- * - Minimal floating top bar (Close + compact live status dot pill)
- * - Clean horizontal glass dock along the bottom with Title/Logo, inline Source/Quality/Size
- *   icon chips, Select Source button, Cancel button, and subtle bottom shimmer line
- * - Adaptive layout for both landscape and portrait screens, honoring ALL Appearance themes
+ * Clean, modern **full-screen poster** loading screen supporting 7 distinct animated designs:
+ * Horizontal Dock, Centered Cinema, Minimal Pulse, Orbital Ring, Spotlight Split,
+ * Wave Equalizer, and Neon Glass.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DirectPlayLoadingScreen(
     overlay: DirectPlayOverlayState,
+    loadingDesign: String = "Horizontal Dock",
     onCancel: () -> Unit,
     onOpenSourceSelection: () -> Unit,
     onRefreshSources: () -> Unit,
@@ -320,6 +325,289 @@ fun DirectPlayLoadingScreen(
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+
+        // 2B. ALTERNATE LOADING DESIGNS (6 additional full-screen cinema designs!)
+        val spinAngle by if (reducedMotion) {
+            remember { mutableFloatStateOf(0f) }
+        } else {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+                label = "dp_spin"
+            )
+        }
+        if (!overlay.manualSelectionMode && loadingDesign != "Horizontal Dock") {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 28.dp)
+                    .padding(bottom = 110.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when (loadingDesign) {
+                    "Centered Cinema" -> {
+                        LiquidGlassPanel(
+                            elevated = true,
+                            shape = RoundedCornerShape(28.dp),
+                            cornerRadiusForSheen = 28.dp,
+                            modifier = Modifier.widthIn(max = 380.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(
+                                        color = accentBright,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(64.dp)
+                                    )
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                                Text(
+                                    text = overlay.title,
+                                    color = ScoldColors.TextPrimary,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Black,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$displaySource · $displayQuality · $displaySize",
+                                    color = accentBright,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    "Minimal Pulse" -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Text(
+                                text = overlay.title.uppercase(),
+                                color = Color.White.copy(alpha = pulseAlpha),
+                                fontSize = if (isWide) 30.sp else 24.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 2.6.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 260.dp)
+                                    .fillMaxWidth(0.58f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.45f)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(accentBright.copy(alpha = pulseAlpha))
+                                )
+                            }
+                            Text(
+                                text = overlay.statusText.ifBlank { "Preparing $displayQuality stream…" },
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    "Orbital Ring" -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Canvas(modifier = Modifier.size(116.dp)) {
+                                    rotate(spinAngle) {
+                                        drawArc(
+                                            brush = Brush.sweepGradient(listOf(Color.Transparent, accentBright, Color.White)),
+                                            startAngle = 0f,
+                                            sweepAngle = 230f,
+                                            useCenter = false,
+                                            style = Stroke(width = 8f, cap = StrokeCap.Round)
+                                        )
+                                    }
+                                    rotate(-spinAngle * 0.72f) {
+                                        val inset = 22f
+                                        drawArc(
+                                            color = accent.copy(alpha = 0.78f),
+                                            startAngle = 35f,
+                                            sweepAngle = 155f,
+                                            useCenter = false,
+                                            topLeft = Offset(inset, inset),
+                                            size = Size(size.width - inset * 2, size.height - inset * 2),
+                                            style = Stroke(width = 5.5f, cap = StrokeCap.Round)
+                                        )
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(displayQuality, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                    Text(displaySize, color = Color.White.copy(alpha = 0.7f), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Text(
+                                text = overlay.title,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    "Spotlight Split" -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 680.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "NOW LOADING",
+                                    color = accentBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.6.sp
+                                )
+                                Text(
+                                    text = overlay.title,
+                                    color = Color.White,
+                                    fontSize = if (isWide) 28.sp else 22.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$displaySource · $displayQuality · $displaySize",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.width(18.dp))
+                            LiquidGlassPanel(
+                                elevated = true,
+                                shape = RoundedCornerShape(22.dp),
+                                cornerRadiusForSheen = 22.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(color = accentBright, strokeWidth = 2.8.dp, modifier = Modifier.size(34.dp))
+                                    Text(
+                                        text = if (overlay.streams.isNotEmpty()) "${overlay.streams.size} Ready" else "Scanning",
+                                        color = ScoldColors.TextPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    "Wave Equalizer" -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.height(64.dp)
+                            ) {
+                                repeat(11) { i ->
+                                    val wave = ((sin((spinAngle * Math.PI / 180.0) + i * 0.65) + 1.0) * 0.5).toFloat()
+                                    val h = (14f + wave * 46f).dp
+                                    Box(
+                                        modifier = Modifier
+                                            .width(7.dp)
+                                            .height(h)
+                                            .clip(CircleShape)
+                                            .background(Brush.verticalGradient(listOf(accentBright, accent.copy(alpha = 0.45f))))
+                                    )
+                                }
+                            }
+                            Text(
+                                text = overlay.title,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Syncing $displaySource · $displayQuality",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    "Neon Glass" -> {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = Color.Black.copy(alpha = 0.56f),
+                            border = BorderStroke(
+                                1.6.dp,
+                                Brush.sweepGradient(listOf(accentBright, Color(0xFF4CD3FF), accent, accentBright))
+                            ),
+                            modifier = Modifier.widthIn(max = 380.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF4CD3FF),
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = overlay.title,
+                                        color = Color.White,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$displayQuality · $displaySource · $displaySize",
+                                        color = Color(0xFF4CD3FF),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

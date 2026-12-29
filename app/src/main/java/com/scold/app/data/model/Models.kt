@@ -393,10 +393,15 @@ data class ScoldSettings(
     val preferredSourceKey: String = "",
     // Player UI Customization, Layouts, Sliders & 3-Section Icon Placement
     val playerLayoutStyle: String = "Cinema Glass", // Cinema Glass, Stremio, Nuvio, YouTube, Netflix, Prime Video, Minimal Clean, Apple TV
-    val playerSeekBarStyle: String = "Capsule White", // Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet
-    val playerButtonShape: String = "Circle", // Circle, Rounded, Minimal
+    val playerSeekBarStyle: String = "Auto", // Auto, Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet
+    val playerButtonShape: String = "Circle", // Circle, Rounded, Square, Minimal
+    val playerControlBarStyle: String = "Auto", // Auto, Floating Pills, Docked Bar, Borderless
+    val playerLoadingDesign: String = "Horizontal Dock", // Horizontal Dock, Centered Cinema, Minimal Pulse, Orbital Ring, Spotlight Split, Wave Equalizer, Neon Glass
     val playerControlsOpacity: Float = 0.78f, // 0.35..1.0
     val playerCenterButtonScale: Float = 1.0f, // 0.80..1.25
+    val playerIconSizeScale: Float = 1.0f, // 0.80..1.30
+    val playerSeekBarHeight: Float = 4.0f, // 2.0..8.0 dp
+    val playerScrimStrength: Float = 1.0f, // 0.0..1.0
     val playerAutoHideSeconds: Int = 5, // 0 = Never, else 2..10
     val playerBrightnessGesture: Boolean = true,
     val playerVolumeGesture: Boolean = true,
@@ -404,12 +409,20 @@ data class ScoldSettings(
     val playerGestureSensitivity: Float = 1.0f, // 0.5..2.0
     val playerShowTitleLogo: Boolean = true,
     val playerShowRatingBadge: Boolean = true,
+    val playerShowQualityBadge: Boolean = true,
     val playerShowSourceBadge: Boolean = true,
+    val playerShowTimestamp: Boolean = true,
     val playerShowTimeRemaining: Boolean = false,
     val playerShowBufferSpinner: Boolean = true,
+    val playerShowCenterSeekButtons: Boolean = true,
+    val playerUseIconLabels: Boolean = false,
+    val playerEdgeIconsEnabled: Boolean = false,
+    val playerEdgeIconsSide: String = "Right", // Left, Right, Both
+    val playerHiddenIconsTabEnabled: Boolean = true,
     val playerTopIcons: List<String> = listOf("pip", "aspect", "rotate", "lock", "next"),
     val playerCenterIcons: List<String> = emptyList(),
     val playerBottomIcons: List<String> = listOf("episodes", "subtitles", "speed", "audio"),
+    val playerEdgeIcons: List<String> = emptyList(),
     // 3. Streaming & Network
     val wifiQuality: String = "Auto", // Auto, 4K, 1080p, 720p, 480p
     val mobileDataQuality: String = "720p", // Auto, 1080p, 720p, 480p
@@ -445,6 +458,7 @@ data class ScoldSettings(
     val homeHeroShowSynopsis: Boolean = true,
     val homeHeroSlideSeconds: Int = 7, // 4..12
     val homeHeroVignette: Float = 0.85f, // 0.40..1.0
+    val homeShowBottomVignette: Boolean = true,
     val homeCardStyle: String = "Poster 2:3", // Poster 2:3, Backdrop 16:9, Square
     val homeCardSize: String = "Standard", // Compact, Standard, Large
     val homeCardCornerRadius: Int = 16, // 8..24
@@ -458,6 +472,7 @@ data class ScoldSettings(
     val homeShowViewMore: Boolean = true,
     val homeShowRankNumbers: Boolean = true,
     val homeShowTopSourcePill: Boolean = true,
+    val homeTopSourcePillPosition: String = "Left", // Left, Right
     val homeShowSearchShortcut: Boolean = true,
     val homeKeepWatchingStyle: String = "Wide Backdrop", // Portrait, Wide Backdrop
     // 6. Subtitles & Audio

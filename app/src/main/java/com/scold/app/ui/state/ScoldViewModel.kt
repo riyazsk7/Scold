@@ -121,6 +121,7 @@ data class ScoldUiState(
     val isSyncing: Boolean = false,
     val authError: String? = null,
     val authSuccessToken: Int = 0,
+    val googleSignInFallbackToken: Int = 0,
     val pendingDriveConsentIntent: android.content.Intent? = null,
     val selectedPreviewItem: MediaItem? = null,
     val selectedDetails: MediaDetails? = null,
@@ -415,22 +416,42 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             )
         }.onFailure { err ->
             val apiEx = err as? com.google.android.gms.common.api.ApiException
-            val sha1 = authSyncManager.getAppSigningSha1()
-            val msg = when (apiEx?.statusCode) {
+            when (apiEx?.statusCode) {
                 com.google.android.gms.common.api.CommonStatusCodes.CANCELED, 12501 -> {
                     _uiState.update { it.copy(isAuthBusy = false) }
                     return
                 }
-                10 -> "Cloud Google Sign-In needs Android OAuth client for com.scold.app with SHA-1:\n$sha1\nYou can also tap \"Use Device Google Account\" below right now."
-                7 -> "Network error while signing in with Google"
-                else -> err.message ?: "Google Sign-In failed"
-            }
-            _uiState.update {
-                it.copy(
-                    isAuthBusy = false,
-                    authError = msg,
-                    statusMessage = if (apiEx?.statusCode == 10) "Tap Use Device Google Account or register SHA-1 in Cloud Console" else msg
-                )
+                10 -> {
+                    // Android OAuth client + SHA-1 is not yet registered in Google Cloud Console.
+                    // Seamlessly open the native device Google account chooser instead of showing
+                    // a blocking red error box and duplicate toast.
+                    _uiState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            authError = null,
+                            googleSignInFallbackToken = it.googleSignInFallbackToken + 1
+                        )
+                    }
+                    return
+                }
+                7 -> {
+                    _uiState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            authError = "Network error while signing in with Google"
+                        )
+                    }
+                    return
+                }
+                else -> {
+                    val msg = err.message ?: "Google Sign-In failed"
+                    _uiState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            authError = msg
+                        )
+                    }
+                }
             }
         }
     }

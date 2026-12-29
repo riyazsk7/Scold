@@ -228,6 +228,74 @@ fun ScoldImage(
 }
 
 /**
+ * Resolves the best available icon URL (typically PNG) for a CloudStream provider name,
+ * checking installed plugin registeredProviders/names first and falling back to remote plugins.
+ */
+fun resolveProviderIconUrl(
+    providerName: String,
+    installedPlugins: List<com.scold.app.data.model.InstalledPlugin>,
+    remotePlugins: List<com.scold.app.data.model.RemotePlugin> = emptyList()
+): String? {
+    if (providerName.isBlank() || providerName.equals("All", ignoreCase = true)) return null
+    val norm = providerName.lowercase().replace(Regex("[^a-z0-9]"), "")
+    val installedMatch = installedPlugins.firstOrNull { plugin ->
+        plugin.registeredProviders.any { it.equals(providerName, ignoreCase = true) }
+    } ?: installedPlugins.firstOrNull { plugin ->
+        plugin.name.equals(providerName, ignoreCase = true) ||
+            plugin.internalName.equals(providerName, ignoreCase = true)
+    } ?: installedPlugins.firstOrNull { plugin ->
+        val pNorm = plugin.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val iNorm = plugin.internalName.lowercase().replace(Regex("[^a-z0-9]"), "")
+        (pNorm.isNotEmpty() && (pNorm == norm || pNorm.contains(norm) || norm.contains(pNorm))) ||
+            (iNorm.isNotEmpty() && (iNorm == norm || iNorm.contains(norm) || norm.contains(iNorm)))
+    }
+    val installedIcon = installedMatch?.iconUrl?.trim()?.takeIf { it.isNotBlank() }
+    if (installedIcon != null) return installedIcon
+
+    val remoteMatch = remotePlugins.firstOrNull { rp ->
+        rp.name.equals(providerName, ignoreCase = true) ||
+            rp.internalName.equals(providerName, ignoreCase = true)
+    } ?: remotePlugins.firstOrNull { rp ->
+        val pNorm = rp.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+        pNorm.isNotEmpty() && (pNorm == norm || pNorm.contains(norm) || norm.contains(pNorm))
+    }
+    return remoteMatch?.iconUrl?.trim()?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * Loads a provider's icon PNG cleanly on a transparent background with Fit scaling so logos
+ * never clip awkwardly or display opaque square boxes inside pills.
+ */
+@Composable
+fun ProviderPngIcon(
+    iconUrl: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    if (iconUrl.isNullOrBlank()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) { fallback() }
+    } else {
+        val request = remember(iconUrl) {
+            ImageRequest.Builder(context)
+                .data(iconUrl)
+                .crossfade(true)
+                .size(160)
+                .build()
+        }
+        coil.compose.SubcomposeAsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+            loading = { Box(contentAlignment = Alignment.Center) { fallback() } },
+            error = { Box(contentAlignment = Alignment.Center) { fallback() } }
+        )
+    }
+}
+
+/**
  * Transparent PNG title logo loader with NO background fill and automatic fallback
  * to crisp styled typography if the URL is missing, blank, or fails to decode.
  */

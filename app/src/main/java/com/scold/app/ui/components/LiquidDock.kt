@@ -378,8 +378,7 @@ fun LiquidGlassDock(
                             )
                         }
                     }
-                    else -> { // "Liquid Lens" — translucent circular/pill optical glass lens with soft illumination
-                        val lensSize = if (settings.dockShowLabels) slotWidth * 0.90f else (baseHeight - 12.dp)
+                    else -> { // "Liquid Lens" — Glow Pill shape with translucent optical glass lens & soft illumination
                         Box(
                             modifier = Modifier
                                 .offset(x = indicatorOffsetDp)
@@ -387,8 +386,8 @@ fun LiquidGlassDock(
                                 .fillMaxHeight(),
                             contentAlignment = Alignment.Center
                         ) {
-                            val lensShape = if (settings.dockShowLabels) RoundedCornerShape((cornerRadius - 4.dp).coerceAtLeast(12.dp)) else CircleShape
-                            val lensRadius = if (settings.dockShowLabels) (cornerRadius - 4.dp).coerceAtLeast(12.dp) else (baseHeight - 12.dp) / 2
+                            val lensShape = RoundedCornerShape(cornerRadius)
+                            val lensRadius = cornerRadius
                             val lensBg = when (surfaceStyle) {
                                 "Solid" -> Brush.verticalGradient(
                                     listOf(
@@ -417,8 +416,8 @@ fun LiquidGlassDock(
                             }
                             Box(
                                 modifier = Modifier
-                                    .width(lensSize)
-                                    .fillMaxHeight(0.94f)
+                                    .fillMaxWidth(0.86f)
+                                    .fillMaxHeight(0.88f)
                                     .graphicsLayer {
                                         scaleX = lensScaleX
                                         scaleY = lensScaleY

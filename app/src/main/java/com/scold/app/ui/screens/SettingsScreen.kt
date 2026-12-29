@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
@@ -385,6 +386,12 @@ fun SettingsScreen(
         }
     }
 
+    LaunchedEffect(state.googleSignInFallbackToken) {
+        if (state.googleSignInFallbackToken > 0) {
+            launchDeviceGoogleAccount()
+        }
+    }
+
     LaunchedEffect(activeSection) {
         if (activeSection == SettingsSection.StoragePerformance ||
             activeSection == SettingsSection.Downloads ||
@@ -508,18 +515,7 @@ fun SettingsScreen(
     AnimatedContent(
         targetState = activeSection,
         transitionSpec = {
-            if (targetState != null) {
-                (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 340f)) { it / 5 } +
-                    fadeIn(tween(180)) +
-                    androidx.compose.animation.scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f))) togetherWith
-                    (slideOutHorizontally(tween(160)) { -it / 7 } + fadeOut(tween(130)))
-            } else {
-                (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 340f)) { -it / 5 } +
-                    fadeIn(tween(180))) togetherWith
-                    (slideOutHorizontally(tween(160)) { it / 6 } +
-                        fadeOut(tween(130)) +
-                        androidx.compose.animation.scaleOut(targetScale = 0.96f, animationSpec = tween(150)))
-            }
+            fadeIn(tween(180)) togetherWith fadeOut(tween(150))
         },
         label = "settings_nav",
         modifier = Modifier.fillMaxSize()
@@ -1215,66 +1211,6 @@ private fun AppearanceSectionContent(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("Liquid Glass Color Tone", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${ScoldColors.glassToneOptions.size} optical tones · tints dock, panels, dialogs & player glass",
-                style = MaterialTheme.typography.bodySmall,
-                color = ScoldColors.TextMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(ScoldColors.glassToneOptions, key = { it.name }) { tone ->
-                    val selected = s.glassColorTone == tone.name
-                    Column(
-                        modifier = Modifier
-                            .width(108.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(tone.fillElevatedDark, tone.tint.copy(alpha = 0.85f))
-                                ),
-                                RoundedCornerShape(15.dp)
-                            )
-                            .border(
-                                width = if (selected) 1.7.dp else 0.9.dp,
-                                color = if (selected) tone.rim else tone.borderLight,
-                                shape = RoundedCornerShape(15.dp)
-                            )
-                            .clickable { onUpdate { it.copy(glassColorTone = tone.name) } }
-                            .padding(horizontal = 9.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(tone.pearl, tone.rim, tone.tint)))
-                                    .border(0.8.dp, tone.pearl.copy(alpha = 0.7f), CircleShape)
-                            )
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = tone.pearl, modifier = Modifier.size(14.dp))
-                            }
-                        }
-                        Text(
-                            text = tone.name,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tone.pearl,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
             ToggleRow(
                 "Gradients",
                 "Enable multi-stop gradient accents, buttons, progress bars & fills",
@@ -1304,78 +1240,10 @@ private fun AppearanceSectionContent(
             ) { v -> onUpdate { it.copy(glowSpread = v) } }
             Spacer(Modifier.height(8.dp))
             ToggleRow(
-                "Shadows",
-                "Add depth shadows behind posters, icons, cards & controls across every page",
-                s.shadowsEnabled
-            ) { v -> onUpdate { it.copy(shadowsEnabled = v) } }
-            Spacer(Modifier.height(8.dp))
-            ToggleRow(
                 "Optical Sheen",
                 "Enable specular meniscus arcs, Fresnel crown highlights & press glints",
                 s.opticalSheenEnabled
             ) { v -> onUpdate { it.copy(opticalSheenEnabled = v) } }
-            Spacer(Modifier.height(14.dp))
-            Text("Gradient Style", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${ScoldColors.gradientStyleOptions.size} styles · changes gradient direction & flow app-wide",
-                style = MaterialTheme.typography.bodySmall,
-                color = ScoldColors.TextMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ScoldColors.AccentBrush, RoundedCornerShape(14.dp))
-                    .border(0.85.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "${s.gradientStyle} · ${s.gradientPreset}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (s.gradientPreset == "Arctic Ice" || s.gradientPreset == "Champagne") Color(0xFF17120E) else Color.White
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(ScoldColors.gradientStyleOptions, key = { it }) { styleName ->
-                    val selected = s.gradientStyle == styleName
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) ScoldColors.AccentBrush
-                                else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated)),
-                                CircleShape
-                            )
-                            .border(
-                                width = if (selected) 1.6.dp else 0.8.dp,
-                                color = if (selected) Color.White.copy(alpha = 0.72f) else ScoldColors.Border,
-                                shape = CircleShape
-                            )
-                            .clickable { onUpdate { it.copy(gradientStyle = styleName) } }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (selected) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                        }
-                        Text(
-                            text = styleName,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.White else ScoldColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
             Spacer(Modifier.height(14.dp))
             Text("Gradient Color Preset", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -1732,14 +1600,17 @@ private fun VideoPlayerSectionContent(
         onUpdate { cur ->
             val top = cur.playerTopIcons.filterNot { it == iconId }.toMutableList()
             val bottom = cur.playerBottomIcons.filterNot { it == iconId }.toMutableList()
+            val edge = cur.playerEdgeIcons.filterNot { it == iconId }.toMutableList()
             when (targetSection) {
                 "Top" -> top.add(iconId)
                 "Bottom" -> bottom.add(iconId)
+                "Edge" -> edge.add(iconId)
             }
             cur.copy(
                 playerTopIcons = top,
                 playerCenterIcons = emptyList(),
-                playerBottomIcons = bottom
+                playerBottomIcons = bottom,
+                playerEdgeIcons = edge
             )
         }
     }
@@ -1748,6 +1619,7 @@ private fun VideoPlayerSectionContent(
         onUpdate { cur ->
             val list = when (section) {
                 "Top" -> cur.playerTopIcons.toMutableList()
+                "Edge" -> cur.playerEdgeIcons.toMutableList()
                 else -> cur.playerBottomIcons.toMutableList()
             }
             val idx = list.indexOf(iconId)
@@ -1758,6 +1630,7 @@ private fun VideoPlayerSectionContent(
             list[newIdx] = tmp
             when (section) {
                 "Top" -> cur.copy(playerTopIcons = list)
+                "Edge" -> cur.copy(playerEdgeIcons = list)
                 else -> cur.copy(playerBottomIcons = list)
             }
         }
@@ -1769,13 +1642,13 @@ private fun VideoPlayerSectionContent(
             PlayerPreviewCard(settings = s)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Tap Play/Pause or drag the Brightness (left) and Volume (right) sliders right in this preview. Every change below updates immediately.",
+                "Tap Play/Pause or drag the Brightness (left) and Volume (right) sliders right in this preview. Every layout and option below updates immediately.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoldColors.TextSecondary
             )
         }
 
-        // 2. Player Layout Design & Visual Style
+        // 2. Player Layout Design & Visual Style (8 Distinct Structural Layouts + Many Customizations)
         SettingsCard("Player Design & Layout") {
             ChipSelector(
                 "Layout Design",
@@ -1788,6 +1661,18 @@ private fun VideoPlayerSectionContent(
                 PlayerActionRegistry.seekBarStyles,
                 s.playerSeekBarStyle
             ) { v -> onUpdate { it.copy(playerSeekBarStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Button Shape",
+                PlayerActionRegistry.buttonShapes,
+                s.playerButtonShape
+            ) { v -> onUpdate { it.copy(playerButtonShape = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Control Bar Style",
+                PlayerActionRegistry.controlBarStyles,
+                s.playerControlBarStyle
+            ) { v -> onUpdate { it.copy(playerControlBarStyle = v) } }
             Spacer(Modifier.height(10.dp))
             val autoHideOptions = listOf("2s" to 2, "3s" to 3, "5s" to 5, "8s" to 8, "Never" to 0)
             val currentHideLabel = autoHideOptions.firstOrNull { it.second == s.playerAutoHideSeconds }?.first ?: "${s.playerAutoHideSeconds}s"
@@ -1815,6 +1700,41 @@ private fun VideoPlayerSectionContent(
                 valueRange = 0.80f..1.25f,
                 subtitle = "Scale Play/Pause, -10s, +10s & center icons"
             ) { v -> onUpdate { it.copy(playerCenterButtonScale = (v * 20f).roundToInt() / 20f) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Icon Size Scale",
+                valueLabel = "${(s.playerIconSizeScale * 100f).roundToInt()}%",
+                value = s.playerIconSizeScale,
+                valueRange = 0.80f..1.30f,
+                subtitle = "Adjust size of player action icons across all bars"
+            ) { v -> onUpdate { it.copy(playerIconSizeScale = (v * 20f).roundToInt() / 20f) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Seek Bar Thickness",
+                valueLabel = String.format(Locale.US, "%.1f dp", s.playerSeekBarHeight),
+                value = s.playerSeekBarHeight,
+                valueRange = 2.0f..8.0f,
+                subtitle = "Customize playback progress track height"
+            ) { v -> onUpdate { it.copy(playerSeekBarHeight = (v * 2f).roundToInt() / 2f) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Overlay Scrim Darkness",
+                valueLabel = "${(s.playerScrimStrength * 100f).roundToInt()}%",
+                value = s.playerScrimStrength,
+                valueRange = 0.0f..1.0f,
+                subtitle = "Dark fade strength behind top and bottom player controls"
+            ) { v -> onUpdate { it.copy(playerScrimStrength = v) } }
+        }
+
+        // 2B. Loading Design (7 Animated Styles + Live Preview!)
+        SettingsCard("Loading Design") {
+            com.scold.app.ui.components.LoadingDesignPreviewCard(designName = s.playerLoadingDesign)
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Choose Loading Animation",
+                PlayerActionRegistry.loadingDesigns,
+                s.playerLoadingDesign
+            ) { v -> onUpdate { it.copy(playerLoadingDesign = v) } }
         }
 
         // 3. Brightness & Volume Sliders (Fixed + On/Off Toggles)
@@ -1844,26 +1764,48 @@ private fun VideoPlayerSectionContent(
             ) { v -> onUpdate { it.copy(playerGestureSensitivity = (v * 10f).roundToInt() / 10f) } }
         }
 
-        // 4. Icon Placement Editor (Top / Bottom / Hidden)
-        SettingsCard("Icon Positions (Top · Bottom)") {
+        // 4. Icon Placement Editor (Top / Bottom / Edge / Hidden)
+        SettingsCard("Icon Positions (Top · Bottom · Edge · Hidden)") {
+            ToggleRow(
+                "Edge Icons Rail",
+                "Display vertical quick-access icons along the player screen edge",
+                s.playerEdgeIconsEnabled
+            ) { v -> onUpdate { it.copy(playerEdgeIconsEnabled = v) } }
+            if (s.playerEdgeIconsEnabled) {
+                Spacer(Modifier.height(6.dp))
+                ChipSelector(
+                    "Edge Rail Position",
+                    PlayerActionRegistry.edgeSides,
+                    s.playerEdgeIconsSide
+                ) { side -> onUpdate { it.copy(playerEdgeIconsSide = side) } }
+            }
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(
+                "Hidden Icons Tab",
+                "Add a Hidden tab inside the player menu to access hidden icons anytime",
+                s.playerHiddenIconsTabEnabled
+            ) { v -> onUpdate { it.copy(playerHiddenIconsTabEnabled = v) } }
+            Spacer(Modifier.height(8.dp))
             Text(
-                "Tap any icon chip below to reorder it (← →) or move it between Top, Bottom, or Hidden.",
+                "Tap any icon chip below to reorder it (← →) or move it between Top, Bottom, Edge, or Hidden.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoldColors.TextSecondary
             )
             Spacer(Modifier.height(8.dp))
             ChipSelector(
                 "Quick Layout Presets",
-                listOf("Default", "Cinema", "All Bottom", "All Top", "Minimal"),
+                listOf("Default", "Cinema", "Edge Pro", "All Bottom", "All Top", "Minimal"),
                 ""
             ) { preset ->
-                val (top, _, bottom) = PlayerActionRegistry.presetPlacement(preset)
+                val (top, edge, bottom) = PlayerActionRegistry.presetPlacement(preset)
                 selectedIconId = null
                 onUpdate {
                     it.copy(
                         playerTopIcons = top,
                         playerCenterIcons = emptyList(),
-                        playerBottomIcons = bottom
+                        playerBottomIcons = bottom,
+                        playerEdgeIcons = edge,
+                        playerEdgeIconsEnabled = if (preset == "Edge Pro") true else it.playerEdgeIconsEnabled
                     )
                 }
             }
@@ -1891,7 +1833,17 @@ private fun VideoPlayerSectionContent(
             )
             Spacer(Modifier.height(10.dp))
             PlayerIconZoneEditor(
-                title = "Hidden Icons",
+                title = "Edge Rail (${s.playerEdgeIconsSide})",
+                sectionKey = "Edge",
+                iconIds = s.playerEdgeIcons,
+                selectedIconId = selectedIconId,
+                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                onMove = ::moveIconTo,
+                onShift = ::shiftIconInSection
+            )
+            Spacer(Modifier.height(10.dp))
+            PlayerIconZoneEditor(
+                title = "Hidden Icons (Player Hidden Tab)",
                 sectionKey = "Hidden",
                 iconIds = hidden,
                 selectedIconId = selectedIconId,
@@ -1905,7 +1857,7 @@ private fun VideoPlayerSectionContent(
         SettingsCard("Display Elements") {
             ToggleRow(
                 "Show Title & Logo",
-                "Display movie/series logo or title capsule in top-left",
+                "Display movie/series logo or title capsule in top bar",
                 s.playerShowTitleLogo
             ) { v -> onUpdate { it.copy(playerShowTitleLogo = v) } }
             ToggleRow(
@@ -1914,15 +1866,35 @@ private fun VideoPlayerSectionContent(
                 s.playerShowRatingBadge
             ) { v -> onUpdate { it.copy(playerShowRatingBadge = v) } }
             ToggleRow(
+                "Show Quality Badge",
+                "Display resolution badge (4K / 1080p) inside player controls",
+                s.playerShowQualityBadge
+            ) { v -> onUpdate { it.copy(playerShowQualityBadge = v) } }
+            ToggleRow(
                 "Show Live Source Pill",
                 "Display green-dot server name & quality badge in bottom bar",
                 s.playerShowSourceBadge
             ) { v -> onUpdate { it.copy(playerShowSourceBadge = v) } }
             ToggleRow(
+                "Show Timestamp",
+                "Display elapsed and total/remaining playback clock",
+                s.playerShowTimestamp
+            ) { v -> onUpdate { it.copy(playerShowTimestamp = v) } }
+            ToggleRow(
                 "Show Time Remaining",
                 "Display -MM:SS remaining instead of total duration",
                 s.playerShowTimeRemaining
             ) { v -> onUpdate { it.copy(playerShowTimeRemaining = v) } }
+            ToggleRow(
+                "Show Center -10s / +10s",
+                "Show skip back and forward buttons beside Play/Pause",
+                s.playerShowCenterSeekButtons
+            ) { v -> onUpdate { it.copy(playerShowCenterSeekButtons = v) } }
+            ToggleRow(
+                "Show Icon Labels",
+                "Display mini text labels below bottom bar icons",
+                s.playerUseIconLabels
+            ) { v -> onUpdate { it.copy(playerUseIconLabels = v) } }
             ToggleRow(
                 "Show Buffering Spinner",
                 "Display circular ring around Play button while buffering",
@@ -1936,10 +1908,15 @@ private fun VideoPlayerSectionContent(
                 onUpdate {
                     it.copy(
                         playerLayoutStyle = "Cinema Glass",
-                        playerSeekBarStyle = "Capsule White",
+                        playerSeekBarStyle = "Auto",
                         playerButtonShape = "Circle",
+                        playerControlBarStyle = "Auto",
+                        playerLoadingDesign = "Horizontal Dock",
                         playerControlsOpacity = 0.78f,
                         playerCenterButtonScale = 1.0f,
+                        playerIconSizeScale = 1.0f,
+                        playerSeekBarHeight = 4.0f,
+                        playerScrimStrength = 1.0f,
                         playerAutoHideSeconds = 5,
                         playerBrightnessGesture = true,
                         playerVolumeGesture = true,
@@ -1947,12 +1924,20 @@ private fun VideoPlayerSectionContent(
                         playerGestureSensitivity = 1.0f,
                         playerShowTitleLogo = true,
                         playerShowRatingBadge = true,
+                        playerShowQualityBadge = true,
                         playerShowSourceBadge = true,
+                        playerShowTimestamp = true,
                         playerShowTimeRemaining = false,
+                        playerShowCenterSeekButtons = true,
+                        playerUseIconLabels = false,
                         playerShowBufferSpinner = true,
+                        playerEdgeIconsEnabled = false,
+                        playerEdgeIconsSide = "Right",
+                        playerHiddenIconsTabEnabled = true,
                         playerTopIcons = listOf("pip", "aspect", "rotate", "lock", "next"),
                         playerCenterIcons = emptyList(),
-                        playerBottomIcons = listOf("episodes", "subtitles", "speed", "audio")
+                        playerBottomIcons = listOf("episodes", "subtitles", "speed", "audio"),
+                        playerEdgeIcons = emptyList()
                     )
                 }
             },
@@ -2201,7 +2186,7 @@ private fun PlayerIconZoneEditor(
                             }
                         }
                     }
-                    listOf("Top", "Bottom", "Hidden").filter { it != sectionKey }.forEach { dest ->
+                    listOf("Top", "Bottom", "Edge", "Hidden").filter { it != sectionKey }.forEach { dest ->
                         Surface(
                             shape = CircleShape,
                             color = if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.16f) else ScoldColors.Crimson.copy(alpha = 0.18f),
@@ -2473,10 +2458,22 @@ private fun HomeScreenSectionContent(
             ToggleRow("Show View More Button", "Allow expanding any Home rail into unlimited scroll", s.homeShowViewMore) { v ->
                 onUpdate { it.copy(homeShowViewMore = v) }
             }
-            ToggleRow("Show Top Source Pill", "Show active provider switcher on top-left of Home", s.homeShowTopSourcePill) { v ->
+            ToggleRow("Show Top Source Pill", "Show active provider switcher pill on Home", s.homeShowTopSourcePill) { v ->
                 onUpdate { it.copy(homeShowTopSourcePill = v) }
             }
-            ToggleRow("Show Quick Search Button", "Show floating Search circle on top-right of Home", s.homeShowSearchShortcut) { v ->
+            if (s.homeShowTopSourcePill) {
+                Spacer(Modifier.height(6.dp))
+                ChipSelector(
+                    "Source Pill Position",
+                    listOf("Left", "Right"),
+                    s.homeTopSourcePillPosition
+                ) { pos -> onUpdate { it.copy(homeTopSourcePillPosition = pos) } }
+                Spacer(Modifier.height(6.dp))
+            }
+            ToggleRow("Bottom Black Vignette", "Show soft black vignette fade behind the bottom dock", s.homeShowBottomVignette) { v ->
+                onUpdate { it.copy(homeShowBottomVignette = v) }
+            }
+            ToggleRow("Show Quick Search Button", "Show floating Search circle on Home top bar", s.homeShowSearchShortcut) { v ->
                 onUpdate { it.copy(homeShowSearchShortcut = v) }
             }
         }
@@ -2546,6 +2543,7 @@ private fun HomeScreenSectionContent(
                         homeHeroShowSynopsis = true,
                         homeHeroSlideSeconds = 7,
                         homeHeroVignette = 0.85f,
+                        homeShowBottomVignette = true,
                         homeCardStyle = "Poster 2:3",
                         homeCardSize = "Standard",
                         homeCardCornerRadius = 16,
@@ -2559,6 +2557,7 @@ private fun HomeScreenSectionContent(
                         homeShowViewMore = true,
                         homeShowRankNumbers = true,
                         homeShowTopSourcePill = true,
+                        homeTopSourcePillPosition = "Left",
                         homeShowSearchShortcut = true,
                         homeKeepWatchingStyle = "Wide Backdrop",
                         showContinueWatching = true,
@@ -2633,29 +2632,34 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                1f to ScoldColors.Background.copy(alpha = settings.homeHeroVignette.coerceIn(0.45f, 1f))
+                                0.55f to if (settings.homeShowBottomVignette) Color.Black.copy(alpha = 0.28f) else Color.Transparent,
+                                1f to if (settings.homeShowBottomVignette) Color.Black.copy(alpha = 0.90f)
+                                else ScoldColors.Background.copy(alpha = settings.homeHeroVignette.coerceIn(0.45f, 1f))
                             )
                         )
                 )
-                // Mini top header pills
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // Mini top header pills (reflects Left/Right Source Pill Position)
+                val pillOnRight = settings.homeTopSourcePillPosition == "Right"
+                val miniPill: @Composable () -> Unit = {
                     if (settings.homeShowTopSourcePill) {
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0x8814161B))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(listOf(Color(0xB04A3D31), Color(0xC06B3E14)))
+                                )
+                                .border(0.6.dp, Color.White.copy(alpha = 0.38f), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            Icon(Icons.Rounded.GridView, contentDescription = null, tint = Color.White, modifier = Modifier.size(8.dp))
                             Text("ALL SOURCES", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(0.85f), modifier = Modifier.size(8.dp))
                         }
                     } else Spacer(Modifier.width(1.dp))
+                }
+                val miniSearch: @Composable () -> Unit = {
                     if (settings.homeShowSearchShortcut) {
                         Box(
                             modifier = Modifier
@@ -2667,6 +2671,21 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                         ) {
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
                         }
+                    } else Spacer(Modifier.width(1.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (pillOnRight) {
+                        miniSearch()
+                        miniPill()
+                    } else {
+                        miniPill()
+                        miniSearch()
                     }
                 }
 

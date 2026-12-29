@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -447,8 +448,9 @@ fun HomeScreen(
             }
         }
 
-        // Floating Translucent Top Header (Left Source Switcher Pill + optional Search Shortcut; NO profile icon)
+        // Floating Translucent Top Header (Image 6 pill style + Left/Right setting + optional Search Shortcut)
         if (s.homeShowTopSourcePill || s.homeShowSearchShortcut) {
+            val pillOnRight = s.homeTopSourcePillPosition == "Right"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -461,97 +463,133 @@ fun HomeScreen(
                 val gradOn = ScoldColors.gradientsEnabled
                 val isLightSolid = ScoldColors.isLightMode && surfaceStyle == "Solid"
                 val topContentColor = if (isLightSolid) ScoldColors.TextPrimary else Color.White
-                val leftPillFill = when (surfaceStyle) {
+                val pillFill = when (surfaceStyle) {
                     "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
                     "Frosted Glass" -> {
-                        val top = ScoldColors.SurfaceElevated.copy(alpha = 0.90f)
-                        val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.84f) else top
-                        Brush.verticalGradient(listOf(top, bot))
+                        val top = Color(0xFF4A3B2B).copy(alpha = 0.72f)
+                        val bot = Color(0xFF33281D).copy(alpha = 0.76f)
+                        Brush.horizontalGradient(listOf(top, bot))
                     }
                     else -> {
-                        val top = ScoldColors.GlassFillElevated.copy(alpha = 0.72f)
-                        val bot = if (gradOn) ScoldColors.Background.copy(alpha = 0.56f) else top
-                        Brush.verticalGradient(listOf(top, bot))
+                        val left = Color(0xFF4A3D31).copy(alpha = 0.68f)
+                        val mid = if (gradOn) Color(0xFF563E26).copy(alpha = 0.72f) else left
+                        val right = if (gradOn) Color(0xFF6B3E14).copy(alpha = 0.78f) else left
+                        Brush.horizontalGradient(listOf(left, mid, right))
                     }
                 }
-                val topPillBorder = when (surfaceStyle) {
-                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    "Frosted Glass" -> if (gradOn) {
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), ScoldColors.Border))
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    }
-                    else -> if (gradOn) {
-                        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.14f)))
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    }
-                }
-
-                if (s.homeShowTopSourcePill) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(end = 10.dp)
-                            .height(42.dp)
-                            .clip(CircleShape)
-                            .background(leftPillFill, CircleShape)
-                            .border(0.85.dp, topPillBorder, CircleShape)
-                            .adaptiveGlassSheen(cornerRadius = 21.dp, topAlpha = 0.20f)
-                            .liquidClickable(pressedScale = 0.94f, haptic = true) { providerMenuExpanded = true }
-                            .padding(start = 12.dp, end = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(ScoldColors.CrimsonBright)
-                            )
-                            Text(
-                                text = sourceMonogram,
-                                color = topContentColor,
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 11.5.sp,
-                                letterSpacing = (-0.6).sp
-                            )
-                            Text(
-                                text = sourceLabel,
-                                color = topContentColor,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                letterSpacing = 0.3.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Switch source",
-                                tint = topContentColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.width(1.dp))
-                }
-
-                if (s.homeShowSearchShortcut) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        onClick = onNavigateToSearch,
-                        size = 42.dp,
-                        iconSize = 19.dp,
-                        tint = topContentColor,
-                        containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated else Color(0x88241C17)
+                val topPillBorder = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isLightSolid) 0.22f else 0.44f),
+                        Color.White.copy(alpha = if (isLightSolid) 0.14f else 0.22f)
                     )
+                )
+
+                val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
+                    com.scold.app.ui.components.resolveProviderIconUrl(
+                        providerName = state.selectedHomeProvider,
+                        installedPlugins = state.installedPlugins,
+                        remotePlugins = state.remotePlugins
+                    )
+                }
+
+                val sourcePillComposable: @Composable () -> Unit = {
+                    if (s.homeShowTopSourcePill) {
+                        Box(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .widthIn(max = 260.dp)
+                                .clip(CircleShape)
+                                .background(pillFill, CircleShape)
+                                .border(1.dp, topPillBorder, CircleShape)
+                                .adaptiveGlassSheen(cornerRadius = 23.dp, topAlpha = 0.16f)
+                                .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true }
+                                .padding(start = 13.dp, end = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // Source icon PNG (or clean GridView for All Sources)
+                                if (state.selectedHomeProvider == "All") {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GridView,
+                                            contentDescription = "All Sources",
+                                            tint = topContentColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                } else {
+                                    com.scold.app.ui.components.ProviderPngIcon(
+                                        iconUrl = activeSourceIconUrl,
+                                        contentDescription = state.selectedHomeProvider,
+                                        modifier = Modifier
+                                            .size(width = 34.dp, height = 26.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                    ) {
+                                        Text(
+                                            text = sourceMonogram,
+                                            color = topContentColor,
+                                            fontWeight = FontWeight.Black,
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 12.sp,
+                                            letterSpacing = (-0.5).sp
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = sourceLabel,
+                                    color = topContentColor,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    letterSpacing = 0.45.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Switch source",
+                                    tint = topContentColor.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                }
+
+                val searchButtonComposable: @Composable () -> Unit = {
+                    if (s.homeShowSearchShortcut) {
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            onClick = onNavigateToSearch,
+                            size = 44.dp,
+                            iconSize = 20.dp,
+                            tint = topContentColor,
+                            containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated else Color(0x88241C17)
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                }
+
+                if (pillOnRight) {
+                    searchButtonComposable()
+                    Spacer(Modifier.width(10.dp))
+                    sourcePillComposable()
+                } else {
+                    sourcePillComposable()
+                    Spacer(Modifier.width(10.dp))
+                    searchButtonComposable()
                 }
             }
         }
@@ -639,6 +677,7 @@ fun HomeScreen(
                                 isSelected = state.selectedHomeProvider == "All",
                                 accentColor = ScoldColors.Crimson,
                                 isAllIcon = true,
+                                iconUrl = null,
                                 onClick = {
                                     providerMenuExpanded = false
                                     onSelectProvider("All")
@@ -649,12 +688,20 @@ fun HomeScreen(
                                 val sectionCount = state.homeSections.count {
                                     it.providerName.equals(name, ignoreCase = true)
                                 }
+                                val providerIconUrl = remember(name, state.installedPlugins, state.remotePlugins) {
+                                    com.scold.app.ui.components.resolveProviderIconUrl(
+                                        providerName = name,
+                                        installedPlugins = state.installedPlugins,
+                                        remotePlugins = state.remotePlugins
+                                    )
+                                }
                                 GlassSourceOptionRow(
                                     label = name,
                                     subtitle = if (sectionCount > 0) "$sectionCount rail${if (sectionCount == 1) "" else "s"} loaded" else "Tap to load catalog",
                                     isSelected = state.selectedHomeProvider.equals(name, ignoreCase = true),
                                     accentColor = avatarColor,
                                     isAllIcon = false,
+                                    iconUrl = providerIconUrl,
                                     onClick = {
                                         providerMenuExpanded = false
                                         onSelectProvider(name)
@@ -1544,6 +1591,7 @@ private fun GlassSourceOptionRow(
     isSelected: Boolean,
     accentColor: Color,
     isAllIcon: Boolean,
+    iconUrl: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -1564,9 +1612,12 @@ private fun GlassSourceOptionRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.20f)),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (!isAllIcon && !iconUrl.isNullOrBlank()) Color.White.copy(alpha = 0.08f)
+                        else accentColor.copy(alpha = 0.20f)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (isAllIcon) {
@@ -1577,12 +1628,20 @@ private fun GlassSourceOptionRow(
                         modifier = Modifier.size(19.dp)
                     )
                 } else {
-                    Text(
-                        text = label.take(2).uppercase(),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = accentColor
-                    )
+                    com.scold.app.ui.components.ProviderPngIcon(
+                        iconUrl = iconUrl,
+                        contentDescription = label,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(5.dp)
+                    ) {
+                        Text(
+                            text = label.take(2).uppercase(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.weight(1f)) {

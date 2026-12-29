@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -550,11 +551,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             }
         }
 
-        // Slide-in / Icon-Expand Liquid Glass Overlay: Settings (expands from Settings gear)
+        // Fade Liquid Glass Overlay: Settings
+        val settingsEnter = fadeIn(tween(if (reducedMotion) 100 else 220))
+        val settingsExit = fadeOut(tween(if (reducedMotion) 100 else 180))
         AnimatedVisibility(
             visible = subOverlay == SubOverlay.Settings && !showDetails && !showPlayer,
-            enter = overlayEnter,
-            exit = overlayExit
+            enter = settingsEnter,
+            exit = settingsExit
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 LiquidAtmosphereBackdrop(subtleOrbs = true)
@@ -589,12 +592,35 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             }
         }
 
+        // Optional Bottom Black Vignette behind the floating dock
+        val showDockChrome = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
+        AnimatedVisibility(
+            visible = showDockChrome && state.settings.homeShowBottomVignette,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.38f to Color.Black.copy(alpha = 0.36f),
+                            0.74f to Color.Black.copy(alpha = 0.74f),
+                            1.0f to Color.Black.copy(alpha = 0.94f)
+                        )
+                    )
+            )
+        }
+
         // Ultra-Realistic iOS 27 Sliding Liquid Glass Dock (Home, Search, Library + optional Settings gear)
         val dockItems = remember {
             ScoldTab.entries.map { DockItemSpec(it.name, it.label, it.icon, it.selectedIcon) }
         }
         AnimatedVisibility(
-            visible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None,
+            visible = showDockChrome,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.76f, stiffness = 340f)) { it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -696,6 +722,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             state.directPlayOverlay?.let { overlay ->
                 DirectPlayLoadingScreen(
                     overlay = overlay,
+                    loadingDesign = state.settings.playerLoadingDesign,
                     onCancel = viewModel::cancelDirectPlay,
                     onOpenSourceSelection = viewModel::enableDirectPlaySourceSelection,
                     onRefreshSources = viewModel::refreshDirectPlaySources,
@@ -805,12 +832,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = if (dockVisible) (dockHeightDp + dockBottomDp + 12).dp else 18.dp)
+                .padding(bottom = if (dockVisible) (dockHeightDp + dockBottomDp + 14).dp else 20.dp)
         ) { data ->
-            LiquidGlassPanel(
-                elevated = true,
-                shape = CircleShape,
-                cornerRadiusForSheen = 28.dp
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(ScoldColors.SurfaceElevated.copy(alpha = 0.96f), CircleShape)
+                    .border(0.9.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f), CircleShape)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),

@@ -169,26 +169,48 @@ class ScoldStore(context: Context) {
             fullscreenOrientation = raw.fullscreenOrientation?.ifBlank { def.fullscreenOrientation } ?: def.fullscreenOrientation,
             sourceUnavailableBehavior = raw.sourceUnavailableBehavior?.ifBlank { def.sourceUnavailableBehavior } ?: def.sourceUnavailableBehavior,
             preferredSourceKey = raw.preferredSourceKey ?: "",
-            playerLayoutStyle = raw.playerLayoutStyle?.takeIf {
-                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV", "Compact Pro")
+            playerLayoutStyle = raw.playerLayoutStyle?.let {
+                when (it) {
+                    "Netflix Classic" -> "Netflix"
+                    "Compact Pro" -> "Minimal Clean"
+                    else -> it
+                }
+            }?.takeIf {
+                it in setOf("Cinema Glass", "Stremio", "Nuvio", "YouTube", "Netflix", "Prime Video", "Minimal Clean", "Apple TV")
             } ?: def.playerLayoutStyle,
             playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
-                it in setOf("Capsule White", "Accent Glow", "Thin Line", "Segmented")
+                it in setOf("Auto", "Capsule White", "Accent Glow", "Thin Line", "Segmented", "YouTube Red", "Netflix Red", "Prime Blue", "Stremio Violet")
             } ?: def.playerSeekBarStyle,
             playerButtonShape = raw.playerButtonShape?.takeIf {
-                it in setOf("Circle", "Rounded", "Minimal")
+                it in setOf("Circle", "Rounded", "Square", "Minimal")
             } ?: def.playerButtonShape,
+            playerControlBarStyle = raw.playerControlBarStyle?.takeIf {
+                it in setOf("Auto", "Floating Pills", "Docked Bar", "Borderless")
+            } ?: def.playerControlBarStyle,
+            playerLoadingDesign = raw.playerLoadingDesign?.takeIf {
+                it in setOf("Horizontal Dock", "Centered Cinema", "Minimal Pulse", "Orbital Ring", "Spotlight Split", "Wave Equalizer", "Neon Glass")
+            } ?: def.playerLoadingDesign,
             playerControlsOpacity = if (raw.playerControlsOpacity <= 0f) def.playerControlsOpacity
                 else raw.playerControlsOpacity.coerceIn(0.35f, 1.0f),
             playerCenterButtonScale = if (raw.playerCenterButtonScale <= 0f) def.playerCenterButtonScale
                 else raw.playerCenterButtonScale.coerceIn(0.80f, 1.25f),
+            playerIconSizeScale = if (raw.playerIconSizeScale <= 0f) def.playerIconSizeScale
+                else raw.playerIconSizeScale.coerceIn(0.80f, 1.30f),
+            playerSeekBarHeight = if (raw.playerSeekBarHeight <= 0f) def.playerSeekBarHeight
+                else raw.playerSeekBarHeight.coerceIn(2.0f, 8.0f),
+            playerScrimStrength = if (raw.playerScrimStrength < 0f) def.playerScrimStrength
+                else raw.playerScrimStrength.coerceIn(0.0f, 1.0f),
             playerAutoHideSeconds = if (raw.playerAutoHideSeconds < 0) def.playerAutoHideSeconds
                 else raw.playerAutoHideSeconds.coerceIn(0, 10),
             playerGestureSensitivity = if (raw.playerGestureSensitivity <= 0f) def.playerGestureSensitivity
                 else raw.playerGestureSensitivity.coerceIn(0.5f, 2.0f),
+            playerEdgeIconsSide = raw.playerEdgeIconsSide?.takeIf {
+                it in setOf("Left", "Right", "Both")
+            } ?: def.playerEdgeIconsSide,
             playerTopIcons = raw.playerTopIcons?.distinct() ?: def.playerTopIcons,
             playerCenterIcons = raw.playerCenterIcons?.distinct() ?: def.playerCenterIcons,
             playerBottomIcons = raw.playerBottomIcons?.distinct() ?: def.playerBottomIcons,
+            playerEdgeIcons = raw.playerEdgeIcons?.distinct() ?: def.playerEdgeIcons,
             wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
             mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,
             bufferingProfile = raw.bufferingProfile?.ifBlank { def.bufferingProfile } ?: def.bufferingProfile,
@@ -230,6 +252,9 @@ class ScoldStore(context: Context) {
             homeSectionSpacing = raw.homeSectionSpacing?.takeIf {
                 it in setOf("Compact", "Balanced", "Spacious")
             } ?: def.homeSectionSpacing,
+            homeTopSourcePillPosition = raw.homeTopSourcePillPosition?.takeIf {
+                it in setOf("Left", "Right")
+            } ?: def.homeTopSourcePillPosition,
             homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
                 it in setOf("Portrait", "Wide Backdrop")
             } ?: def.homeKeepWatchingStyle,

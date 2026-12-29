@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -86,6 +87,7 @@ import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.PlayerLaunchRequest
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.PlayerActionRegistry
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
@@ -99,7 +101,8 @@ internal enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
     Episodes("Episodes", Icons.Rounded.VideoLibrary),
     Subtitles("Subtitles", Icons.Rounded.ClosedCaption),
     Audio("Audio", Icons.Rounded.GraphicEq),
-    More("More", Icons.Rounded.Tune)
+    More("More", Icons.Rounded.Tune),
+    Hidden("Hidden", Icons.Rounded.Widgets)
 }
 
 internal data class AudioTrackOption(
@@ -239,7 +242,10 @@ internal fun PlayerSidebarOverlay(
     onChangeSpeed: (Float) -> Unit,
     onChangeResizeMode: (Int) -> Unit,
     onOpenExternal: (StreamSource) -> Unit,
-    onRetryStream: () -> Unit
+    onRetryStream: () -> Unit,
+    hiddenIconIds: List<String> = emptyList(),
+    hiddenIconsTabEnabled: Boolean = true,
+    onTriggerHiddenAction: (String) -> Unit = {}
 ) {
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
@@ -312,6 +318,12 @@ internal fun PlayerSidebarOverlay(
                 PlayerMenuTab.Subtitles -> "${request.preloadedSubtitles.size} track${if (request.preloadedSubtitles.size == 1) "" else "s"}"
                 PlayerMenuTab.Audio -> "${audioTracks.size.coerceAtLeast(1)} track${if (audioTracks.size <= 1) "" else "s"}"
                 PlayerMenuTab.More -> "Controls"
+                PlayerMenuTab.Hidden -> "${hiddenIconIds.size} icon${if (hiddenIconIds.size == 1) "" else "s"}"
+            }
+
+            val visibleTabs = remember(hiddenIconsTabEnabled, hiddenIconIds.size) {
+                if (hiddenIconsTabEnabled && hiddenIconIds.isNotEmpty()) PlayerMenuTab.entries
+                else PlayerMenuTab.entries.filter { it != PlayerMenuTab.Hidden }
             }
 
             Column(
@@ -334,7 +346,7 @@ internal fun PlayerSidebarOverlay(
                     ) {},
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Floating Theme-Adaptive 6-Tab Glass Bar
+                // 1. Floating Theme-Adaptive Glass Tab Bar
                 LiquidGlassPanel(
                     shape = RoundedCornerShape(24.dp),
                     cornerRadiusForSheen = 24.dp,
@@ -348,7 +360,7 @@ internal fun PlayerSidebarOverlay(
                             .padding(5.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        PlayerMenuTab.entries.forEach { item ->
+                        visibleTabs.forEach { item ->
                             val selected = item == tab
                             val activeBrush = if (gradOn) {
                                 Brush.linearGradient(listOf(accent, accentEnd))
@@ -929,6 +941,65 @@ internal fun PlayerSidebarOverlay(
                                                     onClick = onRetryStream,
                                                     modifier = Modifier.weight(1f)
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            PlayerMenuTab.Hidden -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "hidden_hint") {
+                                        Text(
+                                            text = "Quick access to player icons hidden from Top, Bottom, and Edge bars.",
+                                            color = textSecondary,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                    if (hiddenIconIds.isEmpty()) {
+                                        item(key = "hidden_empty") {
+                                            Text(
+                                                text = "No hidden icons. Customize placement in Settings → Video Player.",
+                                                color = textMuted,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    } else {
+                                        items(hiddenIconIds, key = { it }) { id ->
+                                            val spec = PlayerActionRegistry.get(id) ?: return@items
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.06f),
+                                                border = BorderStroke(0.8.dp, ScoldColors.Border),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .liquidClickable(pressedScale = 0.97f, haptic = true) {
+                                                        onTriggerHiddenAction(id)
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(CircleShape)
+                                                            .background(accent.copy(alpha = 0.18f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(spec.icon, contentDescription = spec.label, tint = accentBright, modifier = Modifier.size(19.dp))
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(spec.label, color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                                        Text("Tap to trigger", color = textMuted, fontSize = 10.5.sp)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
