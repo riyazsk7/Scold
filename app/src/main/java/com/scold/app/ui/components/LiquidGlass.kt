@@ -141,7 +141,7 @@ fun Modifier.liquidClickable(
         }
         .drawWithContent {
             drawContent()
-            if (pressGlow > 0.01f && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
+            if (pressGlow > 0.01f && ScoldColors.opticalSheenEnabled && ScoldColors.surfaceStyle != "Solid") {
                 val r = minOf(size.width, size.height) * 0.45f
                 drawRoundRect(
                     brush = Brush.radialGradient(
@@ -200,7 +200,7 @@ fun Modifier.liquidCombinedClickable(
         }
         .drawWithContent {
             drawContent()
-            if (pressGlow > 0.01f && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
+            if (pressGlow > 0.01f && ScoldColors.opticalSheenEnabled && ScoldColors.surfaceStyle != "Solid") {
                 val r = minOf(size.width, size.height) * 0.45f
                 drawRoundRect(
                     brush = Brush.radialGradient(
@@ -443,9 +443,13 @@ fun rememberGlassSpec(
     accentColor: Color = ScoldColors.Crimson
 ): LiquidGlassSpec {
     val isLight = ScoldColors.isLightMode
+    val isAmoled = ScoldColors.isAmoledMode
+    val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
     val style = ScoldColors.surfaceStyle
     val gradOn = ScoldColors.gradientsEnabled
     val glowOn = ScoldColors.glowEnabled
+    val sheenOn = ScoldColors.opticalSheenEnabled
+    val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
     val baseSurface = if (elevated) ScoldColors.SurfaceElevated else ScoldColors.Surface
     val baseGlass = if (elevated) ScoldColors.GlassFillElevated else ScoldColors.GlassFill
     val borderColor = ScoldColors.Border
@@ -455,7 +459,7 @@ fun rememberGlassSpec(
     val warmTint = ScoldColors.GlassWarmTint
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
 
-    return remember(isLight, style, gradOn, glowOn, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd, pearl, amber, warmTint, refraction) {
+    return remember(isLight, isAmoled, isLightTone, style, gradOn, glowOn, sheenOn, glowAmt, elevated, accentTinted, accentColor, baseSurface, baseGlass, borderColor, accentEnd, pearl, amber, warmTint, refraction) {
         val fill = when (style) {
             "Solid" -> when {
                 accentTinted -> {
@@ -476,18 +480,25 @@ fun rememberGlassSpec(
                     val c = accentColor.copy(alpha = if (isLight) 0.16f else 0.20f)
                     Brush.verticalGradient(listOf(c, c))
                 }
+                isAmoled && !isLightTone -> {
+                    val top = if (elevated) Color(0xF5050507) else Color(0xF0000000)
+                    Brush.verticalGradient(listOf(top, Color(0xF0000000)))
+                }
+                isLightTone && !isLight -> {
+                    Brush.verticalGradient(listOf(Color(0x42FFFFFF), Color(0x2AE8EEF6)))
+                }
                 else -> {
                     val top = baseSurface.copy(alpha = if (elevated) 0.94f else 0.88f)
                     val bot = if (gradOn) baseGlass.copy(alpha = if (elevated) 0.90f else 0.84f) else top
                     Brush.verticalGradient(listOf(top, bot))
                 }
             }
-            else -> when { // Liquid Glass — dimensional warm smoky optical glass
+            else -> when { // Liquid Glass — adapts cleanly to AMOLED, Dark Translucent, Light Translucent, and all glass tones
                 accentTinted -> if (gradOn) {
                     Brush.linearGradient(
                         listOf(
                             accentColor.copy(alpha = if (isLight) 0.20f else 0.26f),
-                            warmTint.copy(alpha = if (isLight) 0.08f else 0.24f),
+                            (if (isAmoled) Color.Black else warmTint).copy(alpha = if (isLight) 0.08f else 0.24f),
                             accentEnd.copy(alpha = if (isLight) 0.10f else 0.14f)
                         )
                     )
@@ -495,15 +506,27 @@ fun rememberGlassSpec(
                     val c = accentColor.copy(alpha = if (isLight) 0.16f else 0.22f)
                     Brush.verticalGradient(listOf(c, c))
                 }
+                isLightTone && !isLight -> {
+                    // Airy frosted milky-white translucent glass overlay keeping white text readable
+                    val top = Color(if (elevated) 0x45FFFFFF else 0x33FFFFFF)
+                    val bot = if (gradOn) Color(if (elevated) 0x26E6EDF7 else 0x1CDCE5F2) else top
+                    Brush.verticalGradient(listOf(top, bot))
+                }
+                isAmoled -> {
+                    // Pure OLED pitch-black translucent glass surface
+                    val top = if (elevated) Color(0xE0060608) else Color(0xD4000000)
+                    val bot = if (gradOn && elevated) Color(0xEB000000) else Color(0xE6000000)
+                    Brush.verticalGradient(listOf(top, bot))
+                }
                 isLight -> {
-                    val top = baseGlass.copy(alpha = if (elevated) 0.86f else 0.78f)
-                    val mid = if (gradOn) ScoldColors.Surface.copy(alpha = if (elevated) 0.76f else 0.66f) else top
-                    val bot = if (gradOn) amber.copy(alpha = if (elevated) 0.16f else 0.10f) else top
+                    val top = baseGlass.copy(alpha = if (elevated) 0.88f else 0.80f)
+                    val mid = if (gradOn) ScoldColors.Surface.copy(alpha = if (elevated) 0.78f else 0.68f) else top
+                    val bot = if (gradOn) amber.copy(alpha = if (elevated) 0.12f else 0.08f) else top
                     Brush.verticalGradient(listOf(top, mid, bot))
                 }
                 else -> {
                     val top = baseGlass.copy(alpha = if (elevated) 0.82f else 0.72f)
-                    val mid = if (gradOn) ScoldColors.Background.copy(alpha = if (elevated) 0.72f else 0.62f) else top
+                    val mid = if (gradOn) ScoldColors.Background.copy(alpha = if (elevated) 0.70f else 0.60f) else top
                     val bot = if (gradOn) warmTint.copy(alpha = if (elevated) 0.56f else 0.44f) else top
                     Brush.verticalGradient(listOf(top, mid, bot))
                 }
@@ -598,13 +621,13 @@ fun LiquidGlassPanel(
         accentTinted = accentTinted,
         accentColor = accentColor
     )
-    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.glowEnabled
-    val shadowMod = if (elevated && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid") {
+    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.opticalSheenEnabled
+    val shadowMod = if (elevated && ScoldColors.glowEnabled && ScoldColors.glowIntensity > 0.05f && ScoldColors.surfaceStyle != "Solid" && !ScoldColors.isAmoledMode) {
         modifier.shadow(
-            elevation = spec.shadowElevation,
+            elevation = (spec.shadowElevation.value * ScoldColors.glowIntensity.coerceIn(0.2f, 1.8f)).dp,
             shape = shape,
             clip = false,
-            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = 0.65f),
+            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = (0.55f * ScoldColors.glowIntensity).coerceAtMost(0.85f)),
             spotColor = Color.Black.copy(alpha = 0.72f)
         )
     } else modifier
@@ -740,9 +763,11 @@ fun LiquidAtmosphereBackdrop(
     subtleOrbs: Boolean = true
 ) {
     val isLight = ScoldColors.isLightMode
+    val isAmoled = ScoldColors.isAmoledMode
     val style = ScoldColors.surfaceStyle
     val bg = ScoldColors.Background
-    val showOrbs = ScoldColors.glowEnabled && style != "Solid" && (subtleOrbs || isLight)
+    val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
+    val showOrbs = ScoldColors.glowEnabled && glowAmt > 0.02f && style != "Solid" && (subtleOrbs || isLight) && !(isAmoled && glowAmt < 0.25f)
 
     if (!showOrbs) {
         Box(
@@ -767,12 +792,12 @@ fun LiquidAtmosphereBackdrop(
         anim
     } else 0.35f
 
-    val orbScale = if (style == "Frosted Glass") 0.52f else 1.0f
+    val orbScale = (if (style == "Frosted Glass") 0.52f else 1.0f) * glowAmt * (if (isAmoled) 0.32f else 1.0f)
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glass Tone
-    val warmOrb = ScoldColors.ThemeOrbA.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.32f))
-    val espressoOrb = ScoldColors.ThemeOrbB.copy(alpha = ((if (isLight) 0.12f else 0.34f) * orbScale * refraction).coerceAtMost(0.46f))
-    val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.14f) * orbScale * refraction).coerceAtMost(0.24f))
+    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glow Intensity
+    val warmOrb = ScoldColors.ThemeOrbA.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.45f))
+    val espressoOrb = ScoldColors.ThemeOrbB.copy(alpha = ((if (isLight) 0.12f else 0.30f) * orbScale * refraction).coerceAtMost(0.55f))
+    val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.14f) * orbScale * refraction).coerceAtMost(0.36f))
 
     Canvas(
         modifier = modifier
@@ -815,9 +840,9 @@ fun LiquidAtmosphereBackdrop(
             radius = w * 0.66f,
             center = Offset(x3, y3)
         )
-        // Subtle diagonal warm champagne refractive caustic sweep across Liquid Glass canvas
-        if (style == "Liquid Glass") {
-            val causticAlpha = ((if (isLight) 0.14f else 0.065f) * refraction).coerceAtMost(0.18f)
+        // Subtle diagonal refractive caustic sweep across Liquid Glass canvas
+        if (style == "Liquid Glass" && ScoldColors.opticalSheenEnabled && !isAmoled) {
+            val causticAlpha = ((if (isLight) 0.12f else 0.055f) * refraction * glowAmt.coerceAtMost(1.4f)).coerceAtMost(0.18f)
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
@@ -845,7 +870,7 @@ fun LiquidModalBackdrop(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (ScoldColors.isLightMode) Color(0x661A1512) else Color(0xA8080605))
+            .background(if (ScoldColors.isLightMode) Color(0x660E121B) else Color(0xB3000000))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -857,14 +882,14 @@ fun LiquidModalBackdrop(
 }
 
 /**
- * Convenience modifier that applies the ultra-realistic 5-layer Liquid Glass sheen ONLY when
- * Surface Style is "Liquid Glass" and Gradients & Glow is enabled.
+ * Convenience modifier that applies the ultra-realistic optical Liquid Glass sheen ONLY when
+ * Surface Style is "Liquid Glass" and Optical Sheen is enabled.
  */
 fun Modifier.adaptiveGlassSheen(
     cornerRadius: Dp = 22.dp,
     topAlpha: Float = 0.16f,
     isLight: Boolean = ScoldColors.isLightMode
-): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.glowEnabled) {
+): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.opticalSheenEnabled) {
     this.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = topAlpha, isLight = isLight)
 } else {
     this

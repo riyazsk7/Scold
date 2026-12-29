@@ -71,6 +71,7 @@ import com.scold.app.data.model.StreamSource
 import com.scold.app.data.model.SubtitleItem
 import com.scold.app.data.store.SelectedSourceTempStore
 import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.async
@@ -315,31 +316,57 @@ internal fun StreamPickerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ScoldColors.SurfaceElevated,
-        scrimColor = if (isLight) Color(0x661A1512) else Color(0xA8080605),
+        containerColor = Color.Transparent,
+        scrimColor = if (isLight) Color(0x660E121B) else Color(0xB3000000),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isLight) Color.Black.copy(alpha = 0.16f)
-                        else Color.White.copy(alpha = 0.22f)
-                    )
-            )
-        }
+        dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        LiquidGlassPanel(
+            shape = sheetShape,
+            cornerRadiusForSheen = 28.dp,
+            elevated = true,
+            borderWidth = 0.95.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // 1. Sleek Header Row
+            // Soft ambient theme glow behind sheet header when Glow is active
+            if (ScoldColors.glowEnabled && ScoldColors.glowIntensity > 0.02f && ScoldColors.surfaceStyle != "Solid" && !ScoldColors.isAmoledMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    ScoldColors.ThemeOrbA.copy(alpha = (0.14f * ScoldColors.glowIntensity).coerceAtMost(0.28f)),
+                                    ScoldColors.Crimson.copy(alpha = (0.08f * ScoldColors.glowIntensity).coerceAtMost(0.18f)),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Sleek glass drag handle inside the themed panel
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 12.dp, bottom = 2.dp)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isLight) Color.Black.copy(alpha = 0.16f)
+                            else ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f)
+                        )
+                )
+                // 1. Sleek Header Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -450,7 +477,10 @@ internal fun StreamPickerBottomSheet(
                                     if (gradOn) Brush.linearGradient(listOf(accent, accentEnd))
                                     else Brush.verticalGradient(listOf(accent, accent))
                                 } else {
-                                    val c = if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f)
+                                    val c = if (isLight) Color.Black.copy(alpha = 0.05f)
+                                    else if (ScoldColors.glassColorTone == "Light Translucent") Color.White.copy(alpha = 0.22f)
+                                    else if (ScoldColors.isAmoledMode) Color(0xFF0A0A0D)
+                                    else ScoldColors.GlassFill.copy(alpha = 0.58f)
                                     Brush.verticalGradient(listOf(c, c))
                                 }
                                 Box(
@@ -458,11 +488,12 @@ internal fun StreamPickerBottomSheet(
                                         .clip(CircleShape)
                                         .background(chipBrush, CircleShape)
                                         .border(
-                                            0.7.dp,
-                                            if (sel) Color.White.copy(alpha = if (gradOn) 0.34f else 0.14f)
+                                            0.75.dp,
+                                            if (sel) Color.White.copy(alpha = if (gradOn) 0.40f else 0.16f)
                                             else ScoldColors.Border,
                                             CircleShape
                                         )
+                                        .adaptiveGlassSheen(cornerRadius = 16.dp, topAlpha = if (sel) 0.22f else 0.14f, isLight = isLight)
                                         .liquidClickable(pressedScale = 0.94f, haptic = true) {
                                             selectedCategory = cat
                                         }
@@ -719,6 +750,7 @@ internal fun StreamPickerBottomSheet(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -748,13 +780,16 @@ private fun SortOptionPill(
     val accent = ScoldColors.Crimson
     val accentBright = ScoldColors.CrimsonBright
     val bgColor by animateColorAsState(
-        targetValue = if (selected) accent.copy(alpha = if (isLight) 0.14f else 0.22f)
-        else if (isLight) Color.Black.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.06f),
+        targetValue = if (selected) accent.copy(alpha = if (isLight) 0.16f else 0.24f)
+        else if (isLight) Color.Black.copy(alpha = 0.045f)
+        else if (ScoldColors.glassColorTone == "Light Translucent") Color.White.copy(alpha = 0.20f)
+        else if (ScoldColors.isAmoledMode) Color(0xFF0A0A0D)
+        else ScoldColors.GlassFill.copy(alpha = 0.56f),
         animationSpec = tween(150),
         label = "sort_pill_bg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) accentBright.copy(alpha = 0.55f) else ScoldColors.Border.copy(alpha = 0.8f),
+        targetValue = if (selected) accentBright.copy(alpha = 0.58f) else ScoldColors.Border.copy(alpha = 0.85f),
         animationSpec = tween(150),
         label = "sort_pill_border"
     )
@@ -768,7 +803,8 @@ private fun SortOptionPill(
         modifier = Modifier
             .clip(CircleShape)
             .background(bgColor, CircleShape)
-            .border(0.7.dp, borderColor, CircleShape)
+            .border(0.75.dp, borderColor, CircleShape)
+            .adaptiveGlassSheen(cornerRadius = 16.dp, topAlpha = if (selected) 0.20f else 0.12f, isLight = isLight)
             .liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -868,15 +904,20 @@ private fun CleanStreamSourceRow(
         else -> "Direct"
     }
     val techTags = remember(stream.name, stream.source) { streamTechTags(stream) }
-    val cardBg = if (isLight) Color.Black.copy(alpha = 0.032f) else Color.White.copy(alpha = 0.042f)
+    val cardShape = RoundedCornerShape(16.dp)
 
+    LiquidGlassPanel(
+        shape = cardShape,
+        cornerRadiusForSheen = 16.dp,
+        elevated = false,
+        borderWidth = 0.75.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPrimaryClick)
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(cardBg, RoundedCornerShape(16.dp))
-            .border(0.7.dp, ScoldColors.Border.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
-            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPrimaryClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)
@@ -1006,6 +1047,7 @@ private fun CleanStreamSourceRow(
                 }
             }
         }
+    }
     }
 }
 

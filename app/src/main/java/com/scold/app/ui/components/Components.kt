@@ -132,7 +132,7 @@ fun GlassCircleButton(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
     tint: Color = Color.White,
-    containerColor: Color = Color(0x88241C17)
+    containerColor: Color = Color(0x8816181E)
 ) {
     val pearl = ScoldColors.GlassPearlHighlight
     val amber = ScoldColors.GlassAmberRim

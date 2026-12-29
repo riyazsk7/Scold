@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,7 +94,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -313,8 +318,8 @@ fun DetailsOverlay(
 
                 val heroBackdrop = details.backgroundUrl ?: details.posterUrl
 
-                val showDetailsAmbient = ScoldColors.detailsAmbientEnabled && ScoldColors.glowEnabled && ScoldColors.surfaceStyle != "Solid"
-                val showPosterBottomBlur = ScoldColors.detailsPosterBlurEnabled
+                val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
+                val showDetailsAmbient = ScoldColors.glowEnabled && glowAmt > 0.02f && ScoldColors.surfaceStyle != "Solid"
                 val reducedMotion = rememberReducedMotion()
                 val ambientPulse = if (showDetailsAmbient && !reducedMotion) {
                     val ambientTransition = rememberInfiniteTransition(label = "details_ambient")
@@ -330,9 +335,10 @@ fun DetailsOverlay(
                     p
                 } else 0.5f
 
-                // iOS 26/27 Real-Time Blurred Ambient Backdrop extending smoothly across full screen
+                // Seamless full-screen ambient backdrop (controlled by Glow toggle & Glow Intensity slider)
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showDetailsAmbient) {
+                        val backdropAlpha = ((0.34f + 0.08f * ambientPulse) * glowAmt.coerceAtMost(1.5f)).coerceAtMost(0.58f)
                         ScoldImage(
                             url = heroBackdrop,
                             headers = details.posterHeaders,
@@ -340,12 +346,22 @@ fun DetailsOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(620.dp)
-                                .alpha(0.46f + 0.08f * ambientPulse)
-                                .let {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(42.dp) else it
+                                .alpha(backdropAlpha)
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0.00f to Color.White,
+                                            0.45f to Color.White.copy(alpha = 0.55f),
+                                            0.80f to Color.White.copy(alpha = 0.14f),
+                                            1.00f to Color.Transparent
+                                        ),
+                                        blendMode = BlendMode.DstIn
+                                    )
                                 }
+                                .liquidBlur(42.dp)
                         )
-                        // Soft breathing cinematic ambient light aura
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -354,11 +370,12 @@ fun DetailsOverlay(
                         ) {
                             val w = size.width
                             val h = size.height
+                            val auraScale = glowAmt * (if (ScoldColors.isAmoledMode) 0.40f else 1.0f)
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        ScoldColors.ThemeOrbA.copy(alpha = 0.24f + 0.08f * ambientPulse),
-                                        ScoldColors.ThemeOrbB.copy(alpha = 0.14f),
+                                        ScoldColors.ThemeOrbA.copy(alpha = ((0.22f + 0.08f * ambientPulse) * auraScale).coerceAtMost(0.45f)),
+                                        ScoldColors.ThemeOrbB.copy(alpha = (0.14f * auraScale).coerceAtMost(0.32f)),
                                         Color.Transparent
                                     ),
                                     center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f),
@@ -370,14 +387,14 @@ fun DetailsOverlay(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        ScoldColors.Crimson.copy(alpha = 0.18f + 0.07f * (1f - ambientPulse)),
+                                        ScoldColors.Crimson.copy(alpha = ((0.16f + 0.07f * (1f - ambientPulse)) * auraScale).coerceAtMost(0.36f)),
                                         Color.Transparent
                                     ),
-                                    center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.52f),
+                                    center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f),
                                     radius = w * 0.68f
                                 ),
                                 radius = w * 0.68f,
-                                center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.52f)
+                                center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f)
                             )
                         }
                     }
@@ -385,21 +402,12 @@ fun DetailsOverlay(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                if (ScoldColors.gradientsEnabled) {
-                                    Brush.verticalGradient(
-                                        0f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.22f else 0.78f),
-                                        0.38f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.68f else 0.92f),
-                                        0.72f to ScoldColors.Background.copy(alpha = 0.94f),
-                                        1f to ScoldColors.Background
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.76f else 0.92f),
-                                            ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.76f else 0.92f)
-                                        )
-                                    )
-                                }
+                                Brush.verticalGradient(
+                                    0f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.24f else 0.85f),
+                                    0.38f to ScoldColors.Background.copy(alpha = if (showDetailsAmbient) 0.68f else 0.96f),
+                                    0.72f to ScoldColors.Background.copy(alpha = 0.96f),
+                                    1f to ScoldColors.Background
+                                )
                             )
                     )
                 }
@@ -409,9 +417,10 @@ fun DetailsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
-                    // 1. Edge-to-Edge Immersive Hero + Progressive Bottom Gaussian Blur + Floating Glass Poster
+                    // 1. Edge-to-Edge Immersive Hero with Zero Visible Bottom Edge (Always Feathered Gaussian Blur)
                     item(key = "details_hero") {
                         Box(modifier = Modifier.fillMaxWidth()) {
+                            // Crisp upper hero poster fading cleanly to 0% alpha BEFORE bottom edge
                             ScoldImage(
                                 url = heroBackdrop,
                                 headers = details.posterHeaders,
@@ -419,58 +428,66 @@ fun DetailsOverlay(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(356.dp)
+                                    .height(388.dp)
+                                    .graphicsLayer {
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.00f to Color.White,
+                                                0.44f to Color.White,
+                                                0.68f to Color.White.copy(alpha = 0.45f),
+                                                0.88f to Color.White.copy(alpha = 0.08f),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
                             )
-                            // Progressive Gaussian Blur melting the bottom edge of the hero poster smoothly
-                            if (showPosterBottomBlur) {
-                                ScoldImage(
-                                    url = heroBackdrop,
-                                    headers = details.posterHeaders,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(356.dp)
-                                        .graphicsLayer {
-                                            compositingStrategy = CompositingStrategy.Offscreen
-                                        }
-                                        .drawWithContent {
-                                            drawContent()
-                                            drawRect(
-                                                brush = Brush.verticalGradient(
-                                                    0.00f to Color.Transparent,
-                                                    0.38f to Color.Transparent,
-                                                    0.66f to Color.White.copy(alpha = 0.62f),
-                                                    0.88f to Color.White,
-                                                    1.00f to Color.White
-                                                ),
-                                                blendMode = BlendMode.DstIn
-                                            )
-                                        }
-                                        .liquidBlur(26.dp)
-                                )
-                            }
+                            // Feathered Gaussian-blurred continuation fading smoothly to 0% alpha (zero hard seam!)
+                            ScoldImage(
+                                url = heroBackdrop,
+                                headers = details.posterHeaders,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(404.dp)
+                                    .graphicsLayer {
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.36f to Color.Transparent,
+                                                0.58f to Color.White.copy(alpha = 0.72f),
+                                                0.78f to Color.White.copy(alpha = 0.36f),
+                                                0.94f to Color.White.copy(alpha = 0.06f),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                                    .liquidBlur(30.dp)
+                            )
+                            // Always-smooth vertical fade scrim (never a flat rectangle cutoff!)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(356.dp)
+                                    .height(404.dp)
                                     .background(
-                                        if (ScoldColors.gradientsEnabled) {
-                                            Brush.verticalGradient(
-                                                0f to ScoldColors.Background.copy(alpha = 0.56f),
-                                                0.30f to ScoldColors.Background.copy(alpha = 0.12f),
-                                                0.64f to ScoldColors.Background.copy(alpha = if (showPosterBottomBlur) 0.42f else 0.68f),
-                                                0.86f to ScoldColors.Background.copy(alpha = 0.84f),
-                                                1f to ScoldColors.Background
-                                            )
-                                        } else {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    ScoldColors.Background.copy(alpha = 0.52f),
-                                                    ScoldColors.Background.copy(alpha = 0.52f)
-                                                )
-                                            )
-                                        }
+                                        Brush.verticalGradient(
+                                            0.00f to ScoldColors.Background.copy(alpha = 0.50f),
+                                            0.28f to ScoldColors.Background.copy(alpha = 0.08f),
+                                            0.56f to ScoldColors.Background.copy(alpha = 0.28f),
+                                            0.78f to ScoldColors.Background.copy(alpha = 0.74f),
+                                            0.95f to ScoldColors.Background.copy(alpha = 0.96f),
+                                            1.00f to ScoldColors.Background
+                                        )
                                     )
                             )
 
@@ -499,7 +516,7 @@ fun DetailsOverlay(
                                     details.rating?.let { r ->
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = Color(0xCC16100C),
+                                            color = Color(0xCC111318),
                                             border = BorderStroke(0.6.dp, ScoldColors.Gold.copy(alpha = 0.45f)),
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
@@ -853,24 +870,35 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 4. iOS-Style Sliding Liquid Glass Segmented Tab Bar (Overview | Episodes | Related)
+                    // 4. iOS-Style Movable & Scrubbable Liquid Glass Segmented Tab Bar (Overview | Episodes | Related)
                     if (tabs.size > 1) {
                         item(key = "segmented_tabs") {
                             val reducedMotion = rememberReducedMotion()
+                            val haptics = LocalHapticFeedback.current
                             val safeIndex = activeTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                            var isDragging by remember { mutableStateOf(false) }
+                            var dragFraction by remember { mutableFloatStateOf(safeIndex.toFloat()) }
+                            var lastHapticSlot by remember { mutableIntStateOf(safeIndex) }
+
+                            val targetPos = if (isDragging) dragFraction else safeIndex.toFloat()
                             val animatedTabPos by animateFloatAsState(
-                                targetValue = safeIndex.toFloat(),
-                                animationSpec = if (reducedMotion) spring(stiffness = 1400f) else LiquidMotion.SpringDockStretch,
+                                targetValue = targetPos,
+                                animationSpec = if (isDragging || reducedMotion) {
+                                    spring(dampingRatio = 0.95f, stiffness = 1400f)
+                                } else {
+                                    LiquidMotion.SpringDockStretch
+                                },
                                 label = "details_tab_slide_pos"
                             )
-                            val travel = kotlin.math.abs(animatedTabPos - safeIndex.toFloat()).coerceIn(0f, 1.0f)
+                            val travel = kotlin.math.abs(animatedTabPos - targetPos).coerceIn(0f, 1.0f)
+                            val dragStretch = if (isDragging && !reducedMotion) 0.14f else 0f
                             val stretchX by animateFloatAsState(
-                                targetValue = if (!reducedMotion) 1f + travel * 0.18f else 1f,
+                                targetValue = if (!reducedMotion) 1f + maxOf(travel * 0.18f, dragStretch) else 1f,
                                 animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f),
                                 label = "details_tab_sx"
                             )
                             val stretchY by animateFloatAsState(
-                                targetValue = if (!reducedMotion) 1f - travel * 0.08f else 1f,
+                                targetValue = if (!reducedMotion) 1f - maxOf(travel * 0.08f, dragStretch * 0.4f) else 1f,
                                 animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
                                 label = "details_tab_sy"
                             )
@@ -898,11 +926,41 @@ fun DetailsOverlay(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(4.dp)
+                                        .pointerInput(tabs.size) {
+                                            val slotPx = (size.width / tabs.size.toFloat()).coerceAtLeast(1f)
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { offset ->
+                                                    isDragging = true
+                                                    val frac = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+                                                    dragFraction = frac
+                                                    lastHapticSlot = kotlin.math.round(frac).toInt().coerceIn(0, tabs.lastIndex)
+                                                },
+                                                onDragEnd = {
+                                                    val target = kotlin.math.round(dragFraction).toInt().coerceIn(0, tabs.lastIndex)
+                                                    isDragging = false
+                                                    activeTabIndex = target
+                                                },
+                                                onDragCancel = {
+                                                    isDragging = false
+                                                },
+                                                onHorizontalDrag = { change, _ ->
+                                                    change.consume()
+                                                    val frac = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+                                                    dragFraction = frac
+                                                    val nearest = kotlin.math.round(frac).toInt().coerceIn(0, tabs.lastIndex)
+                                                    if (nearest != lastHapticSlot) {
+                                                        lastHapticSlot = nearest
+                                                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                                        activeTabIndex = nearest
+                                                    }
+                                                }
+                                            )
+                                        }
                                 ) {
                                     val slotWidth = maxWidth / tabs.size
                                     val pillOffset = slotWidth * animatedTabPos
 
-                                    // Smoothly sliding iOS active pill indicator
+                                    // Smoothly sliding iOS active pill indicator (tap OR finger drag!)
                                     Box(
                                         modifier = Modifier
                                             .offset(x = pillOffset)
@@ -913,7 +971,7 @@ fun DetailsOverlay(
                                                 scaleY = stretchY
                                             }
                                             .shadow(
-                                                elevation = if (ScoldColors.glowEnabled) 8.dp else 2.dp,
+                                                elevation = if (ScoldColors.glowEnabled && ScoldColors.glowIntensity > 0.05f) (8f * ScoldColors.glowIntensity.coerceIn(0.3f, 1.5f)).dp else 2.dp,
                                                 shape = CircleShape,
                                                 clip = false,
                                                 ambientColor = Color.White.copy(alpha = 0.25f),
@@ -933,14 +991,14 @@ fun DetailsOverlay(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         tabs.forEachIndexed { idx, label ->
-                                            val selected = idx == safeIndex
+                                            val visualSelected = kotlin.math.round(animatedTabPos).toInt().coerceIn(0, tabs.lastIndex) == idx
                                             val textColor by animateColorAsState(
-                                                targetValue = if (selected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
-                                                animationSpec = tween(180),
+                                                targetValue = if (visualSelected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
+                                                animationSpec = tween(150),
                                                 label = "tab_pill_text"
                                             )
                                             val labelScale by animateFloatAsState(
-                                                targetValue = if (selected && !reducedMotion) 1.04f else 1f,
+                                                targetValue = if (visualSelected && !reducedMotion) 1.04f else 1f,
                                                 animationSpec = LiquidMotion.SpringSnappy,
                                                 label = "tab_label_scale"
                                             )
@@ -952,13 +1010,18 @@ fun DetailsOverlay(
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication = null
-                                                    ) { activeTabIndex = idx },
+                                                    ) {
+                                                        if (activeTabIndex != idx) {
+                                                            runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                                        }
+                                                        activeTabIndex = idx
+                                                    },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     text = label,
                                                     fontSize = 12.sp,
-                                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                    fontWeight = if (visualSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                                     color = textColor,
                                                     textAlign = TextAlign.Center,
                                                     maxLines = 1,

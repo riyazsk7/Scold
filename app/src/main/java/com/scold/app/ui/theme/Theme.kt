@@ -59,10 +59,19 @@ object ScoldColors {
     var glowEnabled by mutableStateOf(true)
         private set
 
+    var opticalSheenEnabled by mutableStateOf(true)
+        private set
+
+    var glowIntensity by mutableStateOf(1.0f)
+        private set
+
+    var isAmoledMode by mutableStateOf(false)
+        private set
+
     var gradientPreset by mutableStateOf("Auto")
         private set
 
-    var glassColorTone by mutableStateOf("Smoked Amber")
+    var glassColorTone by mutableStateOf("Dark Translucent")
         private set
 
     var detailsAmbientEnabled by mutableStateOf(true)
@@ -76,28 +85,28 @@ object ScoldColors {
 
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
 
-    var GlassSurface by mutableStateOf(Color(0xBD181310))
+    var GlassSurface by mutableStateOf(Color(0xBD121316))
         private set
-    val GlassSurfaceLight = Color(0x2EFFF8EE)
-    var GlassBorder by mutableStateOf(Color(0x2BFFF9F0))
+    val GlassSurfaceLight = Color(0x2EFFFFFF)
+    var GlassBorder by mutableStateOf(Color(0x2BFFFFFF))
         private set
-    var GlassBorderStrong by mutableStateOf(Color(0x4DFFF9F0))
+    var GlassBorderStrong by mutableStateOf(Color(0x4DFFFFFF))
         private set
 
     // Optical glass tone accents (updated live by glassColorTone)
-    var GlassWarmTint by mutableStateOf(Color(0xFF3A2A1E))
+    var GlassWarmTint by mutableStateOf(Color(0xFF1A1B1F))
         private set
-    var GlassAmberRim by mutableStateOf(Color(0xFFD9A773))
+    var GlassAmberRim by mutableStateOf(Color(0xFFC8CED6))
         private set
-    var GlassPearlHighlight by mutableStateOf(Color(0xFFFFF8EE))
+    var GlassPearlHighlight by mutableStateOf(Color(0xFFFFFFFF))
         private set
-    var GlassShadowColor by mutableStateOf(Color(0xFF140D08))
+    var GlassShadowColor by mutableStateOf(Color(0xFF000000))
         private set
 
     // Ambient backdrop orb colors (driven by selected movie/background theme)
-    var ThemeOrbA by mutableStateOf(Color(0xFFD9A773))
+    var ThemeOrbA by mutableStateOf(Color(0xFF6B7280))
         private set
-    var ThemeOrbB by mutableStateOf(Color(0xFF3A2A1E))
+    var ThemeOrbB by mutableStateOf(Color(0xFF1F242D))
         private set
 
     var Crimson by mutableStateOf(Color(0xFF4DA3FF))
@@ -118,6 +127,8 @@ object ScoldColors {
     private var lastSurfaceStyle: String = ""
     private var lastGradientsEnabled: Boolean? = null
     private var lastGlowEnabled: Boolean? = null
+    private var lastSheenEnabled: Boolean? = null
+    private var lastGlowIntensity: Float? = null
     private var lastGradientPreset: String = ""
     private var lastGlassColorTone: String = ""
     private var lastDetailsAmbient: Boolean? = null
@@ -199,33 +210,43 @@ object ScoldColors {
 
     val glassToneOptions = listOf(
         GlassTonePalette(
-            name = "Smoked Amber",
-            tint = Color(0xFF3A2A1E),
-            rim = Color(0xFFD9A773),
-            pearl = Color(0xFFFFF8EE),
-            shadow = Color(0xFF140D08),
-            fillDark = Color(0xA61D1714),
-            fillElevatedDark = Color(0xC228201B),
-            borderLight = Color(0x2EFFF9F0)
+            name = "Dark Translucent",
+            tint = Color(0xFF141518),
+            rim = Color(0xFFD0D5DD),
+            pearl = Color(0xFFFFFFFF),
+            shadow = Color(0xFF000000),
+            fillDark = Color(0x88101114),
+            fillElevatedDark = Color(0xA616181D),
+            borderLight = Color(0x28FFFFFF)
+        ),
+        GlassTonePalette(
+            name = "Light Translucent",
+            tint = Color(0xFFE8ECF2),
+            rim = Color(0xFFFFFFFF),
+            pearl = Color(0xFFFFFFFF),
+            shadow = Color(0xFF0B0E14),
+            fillDark = Color(0x30FFFFFF),
+            fillElevatedDark = Color(0x42F4F7FC),
+            borderLight = Color(0x4AFFFFFF)
         ),
         GlassTonePalette(
             name = "Crystal Clear",
-            tint = Color(0xFF262A30),
+            tint = Color(0xFF1E2228),
             rim = Color(0xFFE5EEF7),
             pearl = Color(0xFFFFFFFF),
-            shadow = Color(0xFF05070A),
-            fillDark = Color(0x8816191E),
-            fillElevatedDark = Color(0xA820252C),
-            borderLight = Color(0x38FFFFFF)
+            shadow = Color(0xFF04060A),
+            fillDark = Color(0x5212151A),
+            fillElevatedDark = Color(0x6E181C22),
+            borderLight = Color(0x3AFFFFFF)
         ),
         GlassTonePalette(
             name = "Obsidian Smoke",
-            tint = Color(0xFF1D1D20),
+            tint = Color(0xFF0D0D10),
             rim = Color(0xFF9EA0A8),
             pearl = Color(0xFFF2F2F5),
             shadow = Color(0xFF000000),
-            fillDark = Color(0xB8111113),
-            fillElevatedDark = Color(0xD41B1B1F),
+            fillDark = Color(0xAD08080A),
+            fillElevatedDark = Color(0xCC111114),
             borderLight = Color(0x26FFFFFF)
         ),
         GlassTonePalette(
@@ -234,9 +255,9 @@ object ScoldColors {
             rim = Color(0xFF7CC4FF),
             pearl = Color(0xFFF0F8FF),
             shadow = Color(0xFF06111F),
-            fillDark = Color(0xA6101E30),
-            fillElevatedDark = Color(0xC2182C45),
-            borderLight = Color(0x30CBE6FF)
+            fillDark = Color(0x88101E30),
+            fillElevatedDark = Color(0xA8182C45),
+            borderLight = Color(0x32CBE6FF)
         ),
         GlassTonePalette(
             name = "Rose Quartz",
@@ -244,9 +265,9 @@ object ScoldColors {
             rim = Color(0xFFF2A7B8),
             pearl = Color(0xFFFFF1F4),
             shadow = Color(0xFF190A10),
-            fillDark = Color(0xA624151B),
-            fillElevatedDark = Color(0xC2331E26),
-            borderLight = Color(0x30FFD8E2)
+            fillDark = Color(0x8824151B),
+            fillElevatedDark = Color(0xA8331E26),
+            borderLight = Color(0x32FFD8E2)
         ),
         GlassTonePalette(
             name = "Emerald Mist",
@@ -254,9 +275,9 @@ object ScoldColors {
             rim = Color(0xFF66D9B8),
             pearl = Color(0xFFEEFFF9),
             shadow = Color(0xFF05140F),
-            fillDark = Color(0xA60F221C),
-            fillElevatedDark = Color(0xC2163028),
-            borderLight = Color(0x30C8FFE9)
+            fillDark = Color(0x880F221C),
+            fillElevatedDark = Color(0xA8163028),
+            borderLight = Color(0x32C8FFE9)
         ),
         GlassTonePalette(
             name = "Royal Amethyst",
@@ -264,19 +285,9 @@ object ScoldColors {
             rim = Color(0xFFC4A1FF),
             pearl = Color(0xFFF7F0FF),
             shadow = Color(0xFF110A1E),
-            fillDark = Color(0xA61C142B),
-            fillElevatedDark = Color(0xC2281D3D),
-            borderLight = Color(0x30E4D2FF)
-        ),
-        GlassTonePalette(
-            name = "Bronze Dusk",
-            tint = Color(0xFF42291A),
-            rim = Color(0xFFE09F67),
-            pearl = Color(0xFFFFF3E6),
-            shadow = Color(0xFF180C05),
-            fillDark = Color(0xA6241811),
-            fillElevatedDark = Color(0xC2352218),
-            borderLight = Color(0x30FFDDC2)
+            fillDark = Color(0x881C142B),
+            fillElevatedDark = Color(0xA8281D3D),
+            borderLight = Color(0x32E4D2FF)
         ),
         GlassTonePalette(
             name = "Midnight Teal",
@@ -284,9 +295,9 @@ object ScoldColors {
             rim = Color(0xFF56CFE1),
             pearl = Color(0xFFEBFCFF),
             shadow = Color(0xFF041418),
-            fillDark = Color(0xA60D2126),
-            fillElevatedDark = Color(0xC2142F36),
-            borderLight = Color(0x30C2F4FF)
+            fillDark = Color(0x880D2126),
+            fillElevatedDark = Color(0xA8142F36),
+            borderLight = Color(0x32C2F4FF)
         ),
         GlassTonePalette(
             name = "Crimson Velvet",
@@ -294,19 +305,9 @@ object ScoldColors {
             rim = Color(0xFFF2798F),
             pearl = Color(0xFFFFEEF1),
             shadow = Color(0xFF1A070B),
-            fillDark = Color(0xA6261116),
-            fillElevatedDark = Color(0xC236181F),
-            borderLight = Color(0x30FFD0D9)
-        ),
-        GlassTonePalette(
-            name = "Champagne Gold",
-            tint = Color(0xFF3D3220),
-            rim = Color(0xFFEAD29A),
-            pearl = Color(0xFFFFFBF0),
-            shadow = Color(0xFF171209),
-            fillDark = Color(0xA6241E15),
-            fillElevatedDark = Color(0xC2332A1C),
-            borderLight = Color(0x32FFF0CC)
+            fillDark = Color(0x88261116),
+            fillElevatedDark = Color(0xA836181F),
+            borderLight = Color(0x32FFD0D9)
         ),
         GlassTonePalette(
             name = "Titanium",
@@ -314,8 +315,8 @@ object ScoldColors {
             rim = Color(0xFFB8C2CE),
             pearl = Color(0xFFF2F5F8),
             shadow = Color(0xFF0D0F12),
-            fillDark = Color(0xAD1D2026),
-            fillElevatedDark = Color(0xC9282C33),
+            fillDark = Color(0x941D2026),
+            fillElevatedDark = Color(0xB5282C33),
             borderLight = Color(0x32E0E8F0)
         )
     )
@@ -335,16 +336,16 @@ object ScoldColors {
 
     val movieThemes = listOf(
         MovieThemePalette(
-            "Obsidian", "Classic smoky dark",
-            Color(0xFF0A0807), Color(0xFF161210), Color(0xFF211B17), Color(0xFF2E251F),
-            Color(0xFFD9A773), Color(0xFF3A2A1E),
-            Color(0xFFF0EBE4), Color(0xFFF7F3EE)
+            "Obsidian", "Classic neutral dark",
+            Color(0xFF08090C), Color(0xFF111318), Color(0xFF191C23), Color(0xFF242832),
+            Color(0xFF6B7B93), Color(0xFF1E2530),
+            Color(0xFFEDEFF3), Color(0xFFF7F8FA)
         ),
         MovieThemePalette(
             "AMOLED", "Pure pitch black",
-            Color(0xFF000000), Color(0xFF0C0908), Color(0xFF15110E), Color(0xFF211B16),
-            Color(0xFFD9A773), Color(0xFF2A2018),
-            Color(0xFFFAF8F5), Color(0xFFF3EFEA)
+            Color(0xFF000000), Color(0xFF000000), Color(0xFF060608), Color(0xFF101014),
+            Color(0xFF22242A), Color(0xFF0E0E12),
+            Color(0xFFFFFFFF), Color(0xFFF5F5F7)
         ),
         MovieThemePalette(
             "Midnight", "Deep indigo sky",
@@ -353,10 +354,10 @@ object ScoldColors {
             Color(0xFFE2EBF8), Color(0xFFD9E5F5)
         ),
         MovieThemePalette(
-            "Graphite", "Warm gunmetal matte",
-            Color(0xFF1A1715), Color(0xFF24201C), Color(0xFF2F2A25), Color(0xFF3C352E),
-            Color(0xFFC8B6A6), Color(0xFF4A4038),
-            Color(0xFFE8E4DF), Color(0xFFF0ECE7)
+            "Graphite", "Neutral slate matte",
+            Color(0xFF16181C), Color(0xFF202328), Color(0xFF2A2E35), Color(0xFF363B44),
+            Color(0xFF9AA3B0), Color(0xFF373D47),
+            Color(0xFFE6E8EC), Color(0xFFF0F2F5)
         ),
         MovieThemePalette(
             "Interstellar", "Cosmic indigo & gold dust",
@@ -430,8 +431,10 @@ object ScoldColors {
         uiSurfaceStyle: String = "Liquid Glass",
         gradientsOn: Boolean = true,
         glowOn: Boolean = true,
+        sheenOn: Boolean = true,
+        glowLevel: Float = 1.0f,
         gradPresetName: String = "Auto",
-        glassToneName: String = "Smoked Amber",
+        glassToneName: String = "Dark Translucent",
         detailsAmbientOn: Boolean = true,
         detailsPosterBlurOn: Boolean = true,
         refractionStrength: Float = 1.0f
@@ -443,6 +446,8 @@ object ScoldColors {
             lastSurfaceStyle == uiSurfaceStyle &&
             lastGradientsEnabled == gradientsOn &&
             lastGlowEnabled == glowOn &&
+            lastSheenEnabled == sheenOn &&
+            lastGlowIntensity == glowLevel &&
             lastGradientPreset == gradPresetName &&
             lastGlassColorTone == glassToneName &&
             lastDetailsAmbient == detailsAmbientOn &&
@@ -456,6 +461,8 @@ object ScoldColors {
         lastSurfaceStyle = uiSurfaceStyle
         lastGradientsEnabled = gradientsOn
         lastGlowEnabled = glowOn
+        lastSheenEnabled = sheenOn
+        lastGlowIntensity = glowLevel
         lastGradientPreset = gradPresetName
         lastGlassColorTone = glassToneName
         lastDetailsAmbient = detailsAmbientOn
@@ -465,6 +472,8 @@ object ScoldColors {
         surfaceStyle = uiSurfaceStyle
         gradientsEnabled = gradientsOn
         glowEnabled = glowOn
+        opticalSheenEnabled = sheenOn
+        glowIntensity = glowLevel.coerceIn(0f, 2.0f)
         gradientPreset = gradPresetName
         glassColorTone = glassToneName
         detailsAmbientEnabled = detailsAmbientOn
@@ -478,6 +487,7 @@ object ScoldColors {
         GlassShadowColor = tone.shadow
 
         val theme = movieThemes.firstOrNull { it.name == backgroundStyle } ?: movieThemes.first()
+        isAmoledMode = !useLight && theme.name == "AMOLED"
         ThemeOrbA = theme.orbA
         ThemeOrbB = theme.orbB
 
@@ -485,31 +495,46 @@ object ScoldColors {
         if (useLight) {
             Background = theme.lightBackground
             Surface = theme.lightSurface
-            SurfaceElevated = Color(0xFFFFFCFA)
+            SurfaceElevated = Color(0xFFFFFFFF)
             SurfaceBright = theme.lightBackground.copy(alpha = 0.85f)
-            GlassFill = Color.White.copy(alpha = 0.82f)
-            GlassFillElevated = Color.White.copy(alpha = 0.92f)
-            GlassSurface = Color.White.copy(alpha = 0.86f)
-            GlassBorder = Color(0x261B140E)
-            GlassBorderStrong = Color(0x401B140E)
-            Border = Color(0x241B140E)
-            TextPrimary = Color(0xFF17120E)
-            TextSecondary = Color(0xFF564A40)
-            TextMuted = Color(0xFF817366)
+            GlassFill = if (tone.name == "Dark Translucent" || tone.name == "Obsidian Smoke") {
+                Color(0x2414161A)
+            } else {
+                Color.White.copy(alpha = 0.76f)
+            }
+            GlassFillElevated = if (tone.name == "Dark Translucent" || tone.name == "Obsidian Smoke") {
+                Color(0x3614161A)
+            } else {
+                Color.White.copy(alpha = 0.88f)
+            }
+            GlassSurface = GlassFillElevated
+            GlassBorder = Color(0x220E121B)
+            GlassBorderStrong = Color(0x3C0E121B)
+            Border = Color(0x220E121B)
+            TextPrimary = Color(0xFF0E1116)
+            TextSecondary = Color(0xFF4A505C)
+            TextMuted = Color(0xFF727A88)
         } else {
             Background = theme.background
             Surface = theme.surface
             SurfaceElevated = theme.surfaceElevated
             SurfaceBright = theme.surfaceBright
-            Border = tone.borderLight
-            GlassFill = tone.fillDark
-            GlassFillElevated = tone.fillElevatedDark
-            GlassSurface = tone.fillDark.copy(alpha = 0.78f)
-            GlassBorder = tone.borderLight
+            Border = if (isAmoledMode) Color(0x26FFFFFF) else tone.borderLight
+            if (isAmoledMode && tone.name != "Light Translucent") {
+                // Keep AMOLED genuinely OLED pitch-black (#000000) across cards & glass!
+                GlassFill = Color(0xCC000000)
+                GlassFillElevated = Color(0xE6050507)
+                GlassSurface = Color(0xD9000000)
+            } else {
+                GlassFill = tone.fillDark
+                GlassFillElevated = tone.fillElevatedDark
+                GlassSurface = tone.fillDark.copy(alpha = 0.78f)
+            }
+            GlassBorder = Border
             GlassBorderStrong = tone.pearl.copy(alpha = 0.34f)
-            TextPrimary = tone.pearl.copy(alpha = 0.98f)
-            TextSecondary = Color(0xFFC2B7AC)
-            TextMuted = Color(0xFF8A7E73)
+            TextPrimary = Color(0xFFF6F7F9)
+            TextSecondary = Color(0xFFAAB0BC)
+            TextMuted = Color(0xFF737985)
         }
 
         // Accent base colors
@@ -667,8 +692,10 @@ fun ScoldTheme(
     uiSurfaceStyle: String = "Liquid Glass",
     gradientsEnabled: Boolean = true,
     glowEnabled: Boolean = true,
+    opticalSheenEnabled: Boolean = true,
+    glowIntensity: Float = 1.0f,
     gradientPreset: String = "Auto",
-    glassColorTone: String = "Smoked Amber",
+    glassColorTone: String = "Dark Translucent",
     detailsAmbientEnabled: Boolean = true,
     detailsPosterBlurEnabled: Boolean = true,
     glassRefractionStrength: Float = 1.0f,
@@ -694,6 +721,8 @@ fun ScoldTheme(
         uiSurfaceStyle = uiSurfaceStyle,
         gradientsOn = gradientsEnabled,
         glowOn = glowEnabled,
+        sheenOn = opticalSheenEnabled,
+        glowLevel = glowIntensity,
         gradPresetName = gradientPreset,
         glassToneName = glassColorTone,
         detailsAmbientOn = detailsAmbientEnabled,

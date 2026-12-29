@@ -89,6 +89,10 @@ fun LiquidGlassDock(
     val surfaceStyle = ScoldColors.surfaceStyle
     val gradOn = ScoldColors.gradientsEnabled
     val glowOn = ScoldColors.glowEnabled
+    val sheenOn = ScoldColors.opticalSheenEnabled
+    val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
+    val isAmoled = ScoldColors.isAmoledMode
+    val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
     val reducedMotion = rememberReducedMotion()
     val haptics = LocalHapticFeedback.current
 
@@ -174,10 +178,15 @@ fun LiquidGlassDock(
             if (isLight) {
                 val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.98f).coerceIn(0.32f, 0.92f))
                 val mid = if (gradOn) ScoldColors.Surface.copy(alpha = (baseA * 0.86f).coerceIn(0.28f, 0.86f)) else top
-                val bot = if (gradOn) amber.copy(alpha = (baseA * 0.18f).coerceIn(0.06f, 0.22f)) else top
+                val bot = if (gradOn) amber.copy(alpha = (baseA * 0.14f).coerceIn(0.05f, 0.18f)) else top
                 Brush.verticalGradient(listOf(top, mid, bot))
+            } else if (isLightTone) {
+                val top = Color.White.copy(alpha = (baseA * 0.42f).coerceIn(0.20f, 0.56f))
+                val bot = Color(0xFFE8EEF7).copy(alpha = (baseA * 0.28f).coerceIn(0.14f, 0.40f))
+                Brush.verticalGradient(listOf(top, bot))
+            } else if (isAmoled) {
+                Brush.verticalGradient(listOf(Color(0xEB050507), Color(0xF5000000)))
             } else {
-                // Warm smoky charcoal-espresso top -> translucent dark core -> subtle warm brown/amber depth
                 val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.88f).coerceIn(0.30f, 0.92f))
                 val mid = if (gradOn) ScoldColors.Background.copy(alpha = (baseA * 0.76f).coerceIn(0.24f, 0.86f)) else top
                 val bot = if (gradOn) warmTint.copy(alpha = (baseA * 0.68f).coerceIn(0.20f, 0.78f)) else top
@@ -192,7 +201,7 @@ fun LiquidGlassDock(
         surfaceStyle == "Frosted Glass" -> if (gradOn) {
             Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.90f else 0.26f), ScoldColors.Border))
         } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        else -> if (gradOn) {
+        else -> if (gradOn || sheenOn) {
             val strength = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
             Brush.linearGradient(
                 listOf(
@@ -213,7 +222,7 @@ fun LiquidGlassDock(
         else -> 26.dp
     }
 
-    val showSheen = surfaceStyle == "Liquid Glass" && glowOn && !isMinimal
+    val showSheen = surfaceStyle == "Liquid Glass" && sheenOn && !isMinimal
 
     val hMargin = if (isPreview || isFullWidth) 0.dp else settings.dockHorizontalMargin.coerceIn(10, 44).dp
     val bOffset = if (isPreview || isFullWidth) 0.dp else settings.dockBottomOffset.coerceIn(6, 28).dp
@@ -417,12 +426,12 @@ fun LiquidGlassDock(
                                     }
                                     .drawWithContent {
                                         // Soft internal illumination halo beneath active optical glass lens
-                                        if (glowOn && surfaceStyle != "Solid" && !isLight) {
+                                        if (glowOn && glowAmt > 0.02f && surfaceStyle != "Solid" && !isLight) {
                                             drawCircle(
                                                 brush = Brush.radialGradient(
                                                     colors = listOf(
-                                                        pearl.copy(alpha = 0.22f),
-                                                        amber.copy(alpha = 0.10f),
+                                                        pearl.copy(alpha = (0.22f * glowAmt).coerceAtMost(0.48f)),
+                                                        amber.copy(alpha = (0.10f * glowAmt).coerceAtMost(0.28f)),
                                                         Color.Transparent
                                                     ),
                                                     center = Offset(size.width * 0.5f, size.height * 0.48f),

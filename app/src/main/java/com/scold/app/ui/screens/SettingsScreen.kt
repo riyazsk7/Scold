@@ -996,25 +996,40 @@ private fun AppearanceSectionContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val options = listOf(
-                    Triple("Liquid Glass", "Translucent & glossy", Brush.linearGradient(listOf(Color(0xA63B2D22), Color(0x7016110D)))),
-                    Triple("Frosted Glass", "Soft matte blur", Brush.verticalGradient(listOf(Color(0xE8322922), Color(0xE01E1814)))),
-                    Triple("Solid", "Opaque & crisp", Brush.verticalGradient(listOf(Color(0xFF221C18), Color(0xFF171310))))
+                    Triple(
+                        "Liquid Glass",
+                        "Translucent & glossy",
+                        if (ScoldColors.isAmoledMode) Brush.linearGradient(listOf(Color(0xD90A0A0E), Color(0xD9000000)))
+                        else if (ScoldColors.glassColorTone == "Light Translucent") Brush.linearGradient(listOf(Color(0x48FFFFFF), Color(0x28E2E8F0)))
+                        else Brush.linearGradient(listOf(ScoldColors.GlassFillElevated, ScoldColors.GlassFill))
+                    ),
+                    Triple(
+                        "Frosted Glass",
+                        "Soft matte blur",
+                        if (ScoldColors.isAmoledMode) Brush.verticalGradient(listOf(Color(0xF008080A), Color(0xF0000000)))
+                        else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.94f), ScoldColors.Surface.copy(alpha = 0.90f)))
+                    ),
+                    Triple(
+                        "Solid",
+                        "Opaque & crisp",
+                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
+                    )
                 )
                 options.forEach { (name, desc, previewBrush) ->
                     val selected = s.uiSurfaceStyle == name
                     val previewFill = if (ScoldColors.isLightMode) {
                         when (name) {
                             "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
-                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEFAF7F2), Color(0xE4EDE5DC)))
-                            else -> Brush.linearGradient(listOf(Color(0xCCFFFDF9), Color(0x99EBDCCD)))
+                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEF5F6F8), Color(0xE4E8EBEF)))
+                            else -> Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0xAAE2E8F0)))
                         }
                     } else previewBrush
                     val previewBorder = when {
                         selected -> ScoldColors.Crimson
-                        ScoldColors.isLightMode -> Color(0x241B140E)
-                        name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f)
-                        name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.20f)
-                        else -> Color(0xFF3A3028)
+                        ScoldColors.isLightMode -> Color(0x220E121B)
+                        name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.36f)
+                        name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.18f)
+                        else -> ScoldColors.Border
                     }
                     Column(
                         modifier = Modifier
@@ -1240,10 +1255,24 @@ private fun AppearanceSectionContent(
             ) { v -> onUpdate { it.copy(gradientsEnabled = v) } }
             Spacer(Modifier.height(8.dp))
             ToggleRow(
-                "Glow & Optical Sheen",
-                "Enable ambient orbs, specular highlights, refractive rims & press glints",
+                "Glow & Ambient",
+                "Enable ambient orbs, active lens glow & soft backlighting",
                 s.glowEnabled
             ) { v -> onUpdate { it.copy(glowEnabled = v) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Glow Intensity",
+                valueLabel = "${(s.glowIntensity * 100f).roundToInt()}%",
+                value = s.glowIntensity,
+                valueRange = 0.0f..2.0f,
+                subtitle = "Adjust ambient glow brightness across dock, panels & detail backdrops"
+            ) { v -> onUpdate { it.copy(glowIntensity = v) } }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow(
+                "Optical Sheen",
+                "Enable specular meniscus arcs, Fresnel crown highlights & press glints",
+                s.opticalSheenEnabled
+            ) { v -> onUpdate { it.copy(opticalSheenEnabled = v) } }
             Spacer(Modifier.height(12.dp))
             Text("Gradient Color Preset", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -1296,18 +1325,6 @@ private fun AppearanceSectionContent(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            ToggleRow(
-                "Details Ambient Effect",
-                "Soft breathing ambient glow behind movie & series detail pages",
-                s.detailsAmbientEnabled
-            ) { v -> onUpdate { it.copy(detailsAmbientEnabled = v) } }
-            Spacer(Modifier.height(8.dp))
-            ToggleRow(
-                "Poster Bottom Gaussian Blur",
-                "Feathered Gaussian blur along the bottom edge of the detail hero poster",
-                s.detailsPosterBlurEnabled
-            ) { v -> onUpdate { it.copy(detailsPosterBlurEnabled = v) } }
-            Spacer(Modifier.height(10.dp))
             SliderSettingRow(
                 title = "Glass Refraction",
                 valueLabel = "${(s.glassRefractionStrength * 100f).roundToInt()}%",
@@ -2529,7 +2546,7 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0x88241C17))
+                                .background(Color(0x8814161B))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                                 .padding(horizontal = 7.dp, vertical = 2.5.dp)
                         ) {
@@ -2541,7 +2558,7 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x88241C17))
+                                .background(Color(0x8814161B))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {

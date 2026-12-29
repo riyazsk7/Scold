@@ -336,8 +336,10 @@ data class ScoldSettings(
     val uiSurfaceStyle: String = "Liquid Glass", // Liquid Glass, Frosted Glass, Solid
     val gradientsEnabled: Boolean = true,
     val glowEnabled: Boolean = true,
+    val opticalSheenEnabled: Boolean = true,
+    val glowIntensity: Float = 1.0f, // 0.0..2.0 ambient glow strength
     val gradientPreset: String = "Auto", // Auto, Sunset Gold, Cyber Neon, Oceanic, Aurora, etc.
-    val glassColorTone: String = "Smoked Amber", // Smoked Amber, Crystal Clear, Obsidian Smoke, etc.
+    val glassColorTone: String = "Dark Translucent", // Dark Translucent, Light Translucent, Crystal Clear, etc.
     val detailsAmbientEnabled: Boolean = true,
     val detailsPosterBlurEnabled: Boolean = true,
     val glassRefractionStrength: Float = 1.0f, // 0.3..1.5 specular & chromatic rim intensity

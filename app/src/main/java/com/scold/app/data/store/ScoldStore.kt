@@ -110,13 +110,18 @@ class ScoldStore(context: Context) {
         val parsed = if (rawText.isNullOrBlank()) ScoldSettings()
         else runCatching { gson.fromJson(rawText, ScoldSettings::class.java) }.getOrNull() ?: ScoldSettings()
         val hasGlowKey = rawText?.contains("\"glowEnabled\"") == true
-        val hasDetailsAmbientKey = rawText?.contains("\"detailsAmbientEnabled\"") == true
-        val hasDetailsBlurKey = rawText?.contains("\"detailsPosterBlurEnabled\"") == true
+        val hasSheenKey = rawText?.contains("\"opticalSheenEnabled\"") == true
+        val hasGlowIntensityKey = rawText?.contains("\"glowIntensity\"") == true
+        val removedWarmTones = setOf("Smoked Amber", "Bronze Dusk", "Champagne Gold")
+        val resolvedTone = parsed.glassColorTone?.takeIf { it.isNotBlank() && it !in removedWarmTones } ?: "Dark Translucent"
         return sanitizeSettings(
             parsed.copy(
                 glowEnabled = if (hasGlowKey) parsed.glowEnabled else true,
-                detailsAmbientEnabled = if (hasDetailsAmbientKey) parsed.detailsAmbientEnabled else true,
-                detailsPosterBlurEnabled = if (hasDetailsBlurKey) parsed.detailsPosterBlurEnabled else true
+                opticalSheenEnabled = if (hasSheenKey) parsed.opticalSheenEnabled else true,
+                glowIntensity = if (hasGlowIntensityKey) parsed.glowIntensity.coerceIn(0f, 2.0f) else 1.0f,
+                glassColorTone = resolvedTone,
+                detailsAmbientEnabled = true,
+                detailsPosterBlurEnabled = true
             )
         )
     }
@@ -133,6 +138,7 @@ class ScoldStore(context: Context) {
             } ?: def.uiSurfaceStyle,
             gradientPreset = raw.gradientPreset?.ifBlank { def.gradientPreset } ?: def.gradientPreset,
             glassColorTone = raw.glassColorTone?.ifBlank { def.glassColorTone } ?: def.glassColorTone,
+            glowIntensity = raw.glowIntensity.coerceIn(0f, 2.0f),
             glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
                 else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
             dockStyle = raw.dockStyle?.takeIf {
