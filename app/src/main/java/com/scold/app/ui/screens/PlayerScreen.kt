@@ -153,24 +153,6 @@ import kotlinx.coroutines.delay
 import java.net.URI
 import kotlin.math.roundToInt
 
-private enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
-    Quality("Quality", Icons.Rounded.Hd),
-    Sources("Sources", Icons.Rounded.Cloud),
-    Episodes("Episodes", Icons.Rounded.VideoLibrary),
-    Subtitles("Subtitles", Icons.Rounded.ClosedCaption),
-    Audio("Audio", Icons.Rounded.GraphicEq),
-    More("More", Icons.Rounded.Tune)
-}
-
-private data class AudioTrackOption(
-    val id: String,
-    val label: String,
-    val subtitle: String,
-    val selected: Boolean,
-    val group: Tracks.Group,
-    val trackIndex: Int
-)
-
 /**
  * Routes video requests with sanitized video headers (Referer + derived Origin) while routing
  * external subtitle URLs cleanly with ONLY their own headers so a subtitle 403/CORS never crashes
@@ -225,10 +207,6 @@ private val PanelSurface: Color
         "Frosted Glass" -> ScoldColors.Surface.copy(alpha = 0.96f)
         else -> ScoldColors.Background.copy(alpha = 0.92f)
     }
-private val PanelSelectedRow: Color
-    get() = ScoldColors.SurfaceBright
-private val PanelDivider: Color
-    get() = ScoldColors.Border
 private val PanelActiveCream: Color
     get() = if (ScoldColors.gradientsEnabled) Color(0xFFF3EFE6) else ScoldColors.Crimson
 private val PanelActiveInk: Color
@@ -1551,364 +1529,77 @@ fun PlayerOverlay(
             }
         }
 
-        // --- EXACT REFERENCE RIGHT-SIDE SPLIT PLAYER MENU PANEL (Image 2) ---
-        AnimatedVisibility(
-            visible = activeMenuTab != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x99000000))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { activeMenuTab = null }
-            ) {
-                val tab = activeMenuTab ?: PlayerMenuTab.Quality
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .displayCutoutPadding()
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.50f)
-                        .widthIn(min = 340.dp, max = 460.dp)
-                        .padding(end = 16.dp, top = 16.dp, bottom = 16.dp)
-                        .animateEnterExit(
-                            enter = slideInHorizontally { it / 2 },
-                            exit = slideOutHorizontally { it / 2 }
+        // --- REDESIGNED THEME-ADAPTIVE MODERN PLAYER SIDEBAR ---
+        PlayerSidebarOverlay(
+            activeTab = activeMenuTab,
+            request = request,
+            activeStream = activeStream,
+            activeStreamIndex = activeStreamIndex,
+            autoQualityMode = autoQualityMode,
+            selectedSubtitleUrl = selectedSubtitleUrl,
+            audioTracks = audioTracks,
+            playbackSpeed = playbackSpeed,
+            resizeMode = resizeMode,
+            onSelectTab = { activeMenuTab = it },
+            onClose = { activeMenuTab = null },
+            onSelectAutoQuality = {
+                autoQualityMode = true
+                triedServersCount = 1
+                activeStreamIndex = 0
+                request.preloadedStreams.firstOrNull()?.let { onSourceSelected(request, it) }
+                activeMenuTab = null
+            },
+            onSelectQualityGroup = { firstIdx, stream ->
+                autoQualityMode = false
+                triedServersCount = 1
+                activeStreamIndex = firstIdx
+                onSourceSelected(request, stream)
+                activeMenuTab = null
+            },
+            onSelectSource = { idx, stream ->
+                autoQualityMode = false
+                triedServersCount = 1
+                activeStreamIndex = idx
+                onSourceSelected(request, stream)
+                activeMenuTab = null
+            },
+            onSelectEpisode = { ep ->
+                val selected = ep.data == request.episodeData
+                activeMenuTab = null
+                if (!selected) onSelectEpisode(request, ep)
+            },
+            onSelectSubtitle = { url ->
+                selectedSubtitleUrl = url
+                activeMenuTab = null
+            },
+            onSelectAudioTrack = { track ->
+                trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                        .setOverrideForType(
+                            TrackSelectionOverride(
+                                track.group.mediaTrackGroup,
+                                track.trackIndex
+                            )
                         )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {},
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Top 6-Tab Pill Bar (Active tab = warm cream pill with dark ink!)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(PanelSurface, RoundedCornerShape(22.dp))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                            .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.16f, isLight = false)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        PlayerMenuTab.entries.forEach { item ->
-                            val selected = item == tab
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (selected) PanelActiveCream else Color.Transparent)
-                                    .clickable { activeMenuTab = item }
-                                    .padding(vertical = 8.dp, horizontal = 2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = if (selected) PanelActiveInk else Color(0xFFB7BBC2),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = item.label,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) PanelActiveInk else Color(0xFFB7BBC2),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    // Rounded Dark Option Card (exact radio list look from Image 2!)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(PanelSurface, RoundedCornerShape(22.dp))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                            .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.12f, isLight = false)
-                    ) {
-                        when (tab) {
-                            PlayerMenuTab.Quality -> {
-                                val grouped = remember(request.preloadedStreams) {
-                                    request.preloadedStreams
-                                        .withIndex()
-                                        .groupBy { it.value.qualityLabel }
-                                        .entries
-                                        .sortedByDescending { it.value.maxOf { s -> s.value.quality } }
-                                }
-                                LazyColumn {
-                                    item(key = "q_auto") {
-                                        RadioOptionRow(
-                                            title = "Auto",
-                                            subtitle = "The best that plays smoothly. Now ${activeStream?.qualityLabel ?: "Auto"}",
-                                            selected = autoQualityMode,
-                                            onClick = {
-                                                autoQualityMode = true
-                                                triedServersCount = 1
-                                                activeStreamIndex = 0
-                                                request.preloadedStreams.firstOrNull()?.let { onSourceSelected(request, it) }
-                                                activeMenuTab = null
-                                            }
-                                        )
-                                        if (grouped.isNotEmpty()) {
-                                            HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                        }
-                                    }
-                                    itemsIndexed(grouped) { gi, entry ->
-                                        val qLabel = entry.key
-                                        val streamsAtQ = entry.value
-                                        val firstIdx = streamsAtQ.first().index
-                                        val serverNames = streamsAtQ.map { it.value.name.ifBlank { it.value.source } }.distinct().joinToString(", ")
-                                        val isSelected = !autoQualityMode && activeStream?.qualityLabel == qLabel
-                                        RadioOptionRow(
-                                            title = qLabel,
-                                            subtitle = serverNames,
-                                            selected = isSelected,
-                                            onClick = {
-                                                autoQualityMode = false
-                                                triedServersCount = 1
-                                                activeStreamIndex = firstIdx
-                                                onSourceSelected(request, streamsAtQ.first().value)
-                                                activeMenuTab = null
-                                            }
-                                        )
-                                        if (gi < grouped.lastIndex) {
-                                            HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.Sources -> {
-                                LazyColumn {
-                                    itemsIndexed(request.preloadedStreams) { idx, stream ->
-                                        val selected = idx == activeStreamIndex
-                                        RadioOptionRow(
-                                            title = "${stream.name.ifBlank { stream.source }} · ${stream.qualityLabel}",
-                                            subtitle = "${stream.source} · ${if (stream.isM3u8) "HLS" else if (stream.isDash) "DASH" else "Direct"}",
-                                            selected = selected,
-                                            onClick = {
-                                                autoQualityMode = false
-                                                triedServersCount = 1
-                                                activeStreamIndex = idx
-                                                onSourceSelected(request, stream)
-                                                activeMenuTab = null
-                                            }
-                                        )
-                                        if (idx < request.preloadedStreams.lastIndex) {
-                                            HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.Episodes -> {
-                                if (request.allEpisodes.isEmpty()) {
-                                    PanelEmptyState("No additional episodes for this title.")
-                                } else {
-                                    LazyColumn {
-                                        itemsIndexed(request.allEpisodes) { idx, ep ->
-                                            val selected = ep.data == request.episodeData
-                                            RadioOptionRow(
-                                                title = "S${ep.season} E${ep.episode} · ${ep.name}",
-                                                subtitle = ep.description?.take(70) ?: "Tap to play",
-                                                selected = selected,
-                                                onClick = {
-                                                    activeMenuTab = null
-                                                    if (!selected) onSelectEpisode(request, ep)
-                                                }
-                                            )
-                                            if (idx < request.allEpisodes.lastIndex) {
-                                                HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.Subtitles -> {
-                                LazyColumn {
-                                    item(key = "sub_off") {
-                                        RadioOptionRow(
-                                            title = "Off",
-                                            subtitle = "Disable external subtitles",
-                                            selected = selectedSubtitleUrl == null,
-                                            onClick = {
-                                                selectedSubtitleUrl = null
-                                                activeMenuTab = null
-                                            }
-                                        )
-                                        if (request.preloadedSubtitles.isNotEmpty()) {
-                                            HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                        }
-                                    }
-                                    itemsIndexed(request.preloadedSubtitles) { idx, sub ->
-                                        RadioOptionRow(
-                                            title = sub.lang,
-                                            subtitle = sub.url.substringAfterLast("/").substringBefore("?").take(42),
-                                            selected = selectedSubtitleUrl == sub.url,
-                                            onClick = {
-                                                selectedSubtitleUrl = sub.url
-                                                activeMenuTab = null
-                                            }
-                                        )
-                                        if (idx < request.preloadedSubtitles.lastIndex) {
-                                            HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.Audio -> {
-                                if (audioTracks.isEmpty()) {
-                                    PanelEmptyState("Default audio track is active for this stream.")
-                                } else {
-                                    LazyColumn {
-                                        itemsIndexed(audioTracks) { idx, track ->
-                                            RadioOptionRow(
-                                                title = track.label,
-                                                subtitle = track.subtitle,
-                                                selected = track.selected,
-                                                onClick = {
-                                                    trackSelector.setParameters(
-                                                        trackSelector.buildUponParameters()
-                                                            .setOverrideForType(
-                                                                TrackSelectionOverride(
-                                                                    track.group.mediaTrackGroup,
-                                                                    track.trackIndex
-                                                                )
-                                                            )
-                                                    )
-                                                    activeMenuTab = null
-                                                }
-                                            )
-                                            if (idx < audioTracks.lastIndex) {
-                                                HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.More -> {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Text("Playback Speed", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { sp ->
-                                            val sel = sp == playbackSpeed
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(CircleShape)
-                                                    .background(if (sel) PanelActiveCream else Color(0xFF23252A))
-                                                    .clickable {
-                                                        playbackSpeed = sp
-                                                        exoPlayer.playbackParameters = PlaybackParameters(sp)
-                                                    }
-                                                    .padding(vertical = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    "${sp}x",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (sel) PanelActiveInk else Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Text("Aspect Ratio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        listOf(
-                                            "Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                                            "Zoom" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                                            "Fill" to AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        ).forEach { (label, mode) ->
-                                            val sel = resizeMode == mode
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(CircleShape)
-                                                    .background(if (sel) PanelActiveCream else Color(0xFF23252A))
-                                                    .clickable { resizeMode = mode }
-                                                    .padding(vertical = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    label,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (sel) PanelActiveInk else Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    HorizontalDivider(color = PanelDivider, thickness = 0.7.dp)
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        activeStream?.let { s ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(Color(0xFF23252A))
-                                                    .clickable {
-                                                        activeMenuTab = null
-                                                        openExternalPlayer(context, s, request.title)
-                                                    }
-                                                    .padding(vertical = 10.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text("External Player", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(Color(0xFF23252A))
-                                                .clickable {
-                                                    activeMenuTab = null
-                                                    retryCounter++
-                                                }
-                                                .padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Retry Stream", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                )
+                activeMenuTab = null
+            },
+            onChangeSpeed = { sp ->
+                playbackSpeed = sp
+                exoPlayer.playbackParameters = PlaybackParameters(sp)
+            },
+            onChangeResizeMode = { mode ->
+                resizeMode = mode
+            },
+            onOpenExternal = { s ->
+                activeMenuTab = null
+                openExternalPlayer(context, s, request.title)
+            },
+            onRetryStream = {
+                activeMenuTab = null
+                retryCounter++
             }
-        }
+        )
     }
 }
 
@@ -1945,80 +1636,6 @@ private fun BottomBarIconButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
-    }
-}
-
-@Composable
-private fun RadioOptionRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(if (selected) PanelSelectedRow else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Exact radio indicator matching Image 2
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF7D7E82)),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF2B2C30))
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .border(1.5.dp, Color(0xFF6B6D72), CircleShape)
-            )
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 14.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = Color(0xFF9EA0A6),
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun PanelEmptyState(message: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(message, color = Color(0xFF9EA0A6), fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
