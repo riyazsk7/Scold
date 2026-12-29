@@ -170,6 +170,39 @@ class ScoldStore(context: Context) {
             visibleCategories = raw.visibleCategories?.ifEmpty { def.visibleCategories } ?: def.visibleCategories,
             homeContentSort = raw.homeContentSort?.ifBlank { def.homeContentSort } ?: def.homeContentSort,
             defaultHomeSection = raw.defaultHomeSection?.ifBlank { def.defaultHomeSection } ?: def.defaultHomeSection,
+            homeHeroStyle = raw.homeHeroStyle?.takeIf {
+                it in setOf("Cinematic", "Editorial Card", "Minimal")
+            } ?: def.homeHeroStyle,
+            homeHeroHeight = raw.homeHeroHeight?.takeIf {
+                it in setOf("Compact", "Standard", "Immersive", "Full")
+            } ?: def.homeHeroHeight,
+            homeHeroIndicator = raw.homeHeroIndicator?.takeIf {
+                it in setOf("Pill", "Dash", "Dots", "Hidden")
+            } ?: def.homeHeroIndicator,
+            homeHeroSlideSeconds = if (raw.homeHeroSlideSeconds <= 0) def.homeHeroSlideSeconds
+                else raw.homeHeroSlideSeconds.coerceIn(4, 12),
+            homeHeroVignette = if (raw.homeHeroVignette <= 0f) def.homeHeroVignette
+                else raw.homeHeroVignette.coerceIn(0.40f, 1.0f),
+            homeCardStyle = raw.homeCardStyle?.takeIf {
+                it in setOf("Poster 2:3", "Backdrop 16:9", "Square")
+            } ?: def.homeCardStyle,
+            homeCardSize = raw.homeCardSize?.takeIf {
+                it in setOf("Compact", "Standard", "Large")
+            } ?: def.homeCardSize,
+            homeCardCornerRadius = if (raw.homeCardCornerRadius <= 0) def.homeCardCornerRadius
+                else raw.homeCardCornerRadius.coerceIn(8, 24),
+            homeCardTitlePosition = raw.homeCardTitlePosition?.takeIf {
+                it in setOf("Below", "Overlay", "Hidden")
+            } ?: def.homeCardTitlePosition,
+            homeHeaderStyle = raw.homeHeaderStyle?.takeIf {
+                it in setOf("Classic", "Accent Bar", "Pill", "Minimal")
+            } ?: def.homeHeaderStyle,
+            homeSectionSpacing = raw.homeSectionSpacing?.takeIf {
+                it in setOf("Compact", "Balanced", "Spacious")
+            } ?: def.homeSectionSpacing,
+            homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
+                it in setOf("Portrait", "Wide Backdrop")
+            } ?: def.homeKeepWatchingStyle,
             preferredSubtitleLanguage = raw.preferredSubtitleLanguage?.ifBlank { def.preferredSubtitleLanguage } ?: def.preferredSubtitleLanguage,
             preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
             subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,

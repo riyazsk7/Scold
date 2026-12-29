@@ -457,12 +457,12 @@ fun LiquidGlassDock(
                                     imageVector = if (selected) tab.selectedIcon else tab.icon,
                                     contentDescription = tab.label,
                                     tint = tint,
-                                    modifier = (Modifier
+                                    modifier = Modifier
                                         .size(iconSize)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
-                                        }).liquidStretchable()
+                                        }
                                 )
                                 if (settings.dockShowLabels) {
                                     Text(
@@ -501,7 +501,7 @@ fun LiquidGlassDock(
                                             "Large" -> 25.dp
                                             else -> 22.dp
                                         }
-                                    ).liquidStretchable()
+                                    )
                                 )
                                 if (settings.dockShowLabels) {
                                     Text(
@@ -538,7 +538,6 @@ fun LiquidGlassDock(
                         if (showSheen) mod.liquidInnerSheen(cornerRadius = gearRadius, topAlpha = 0.22f, isLight = isLight)
                         else mod
                     }
-                    .liquidStretchable(maxShiftPx = 14f, maxStretch = 1.24f)
                     .liquidClickable(pressedScale = 0.90f, haptic = settings.dockHaptics, onClick = onSettingsClick)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -546,13 +545,13 @@ fun LiquidGlassDock(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Settings",
                         tint = if (isLight) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.92f),
-                        modifier = (Modifier.size(
+                        modifier = Modifier.size(
                             when (settings.dockSize) {
                                 "Compact" -> 20.dp
                                 "Large" -> 26.dp
                                 else -> 23.dp
                             }
-                        )).liquidStretchable()
+                        )
                     )
                 }
             }

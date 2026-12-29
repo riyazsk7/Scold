@@ -84,7 +84,6 @@ import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.DirectPlayOverlayState
 import com.scold.app.ui.theme.ScoldColors
 import java.util.Locale
-import com.scold.app.ui.components.liquidStretchable
 
 /**
  * Full-screen cinematic playback loading experience featuring:
@@ -452,7 +451,7 @@ fun DirectPlayLoadingScreen(
                             Icons.Rounded.Schedule,
                             contentDescription = null,
                             tint = ScoldColors.CrimsonBright,
-                            modifier = Modifier.size(13.dp).liquidStretchable()
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = resumeBadge,
@@ -585,7 +584,7 @@ fun DirectPlayLoadingScreen(
                                     Icons.Rounded.Refresh,
                                     contentDescription = "Scan all sources",
                                     tint = ScoldColors.CrimsonBright,
-                                    modifier = Modifier.size(20.dp).liquidStretchable()
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -688,7 +687,7 @@ fun DirectPlayLoadingScreen(
                             .weight(1f)
                             .height(52.dp)
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp).liquidStretchable())
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (overlay.streams.isNotEmpty()) {
@@ -713,7 +712,7 @@ fun DirectPlayLoadingScreen(
                             .weight(1f)
                             .height(52.dp)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp).liquidStretchable())
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Play Best (${activeStream.qualityLabel})",
@@ -767,7 +766,7 @@ private fun TelemetryCell(
                 icon,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.56f),
-                modifier = Modifier.size(12.dp).liquidStretchable()
+                modifier = Modifier.size(12.dp)
             )
             Text(
                 label,
@@ -866,7 +865,7 @@ private fun DirectPlaySourceRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = ScoldColors.CrimsonBright, modifier = Modifier.size(9.dp).liquidStretchable())
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = ScoldColors.CrimsonBright, modifier = Modifier.size(9.dp))
                         Text("LOCKED", color = ScoldColors.CrimsonBright, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 } else if (isBest) {
@@ -911,7 +910,7 @@ private fun DirectPlaySourceRow(
                 Icons.Rounded.PlayArrow,
                 contentDescription = "Play this source",
                 tint = Color.White,
-                modifier = Modifier.size(19.dp).liquidStretchable()
+                modifier = Modifier.size(19.dp)
             )
         }
     }

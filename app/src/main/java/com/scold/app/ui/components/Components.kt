@@ -155,7 +155,6 @@ fun GlassCircleButton(
                 CircleShape
             )
             .adaptiveGlassSheen(cornerRadius = size / 2, topAlpha = 0.22f)
-            .liquidStretchable(maxShiftPx = 14f, maxStretch = 1.24f)
             .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -163,7 +162,7 @@ fun GlassCircleButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(iconSize).liquidStretchable()
+            modifier = Modifier.size(iconSize)
         )
     }
 }
@@ -187,7 +186,7 @@ fun ScoldImage(
                 imageVector = Icons.Rounded.Movie,
                 contentDescription = null,
                 tint = ScoldColors.TextMuted.copy(alpha = 0.55f),
-                modifier = Modifier.size(28.dp).liquidStretchable()
+                modifier = Modifier.size(28.dp)
             )
         }
     } else {
@@ -468,7 +467,7 @@ fun HeroCarousel(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = null,
                                     tint = Color(0xFF060910),
-                                    modifier = Modifier.size(22.dp).liquidStretchable()
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 Text(
                                     "Watch Now",
@@ -517,7 +516,7 @@ fun HeroCarousel(
                                     if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                     contentDescription = null,
                                     tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
-                                    modifier = Modifier.size(18.dp).liquidStretchable()
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     if (inMyList) "Saved" else "List",
@@ -778,7 +777,7 @@ fun MediaPosterCard(
                             Icons.Rounded.Star,
                             contentDescription = null,
                             tint = ScoldColors.Gold,
-                            modifier = Modifier.size(10.dp).liquidStretchable()
+                            modifier = Modifier.size(10.dp)
                         )
                         Text(
                             text = item.rating,
@@ -890,7 +889,7 @@ fun ContinueWatchingCard(
                         Icons.Rounded.PlayArrow,
                         contentDescription = "Resume",
                         tint = Color(0xFF060910),
-                        modifier = Modifier.size(23.dp).liquidStretchable()
+                        modifier = Modifier.size(23.dp)
                     )
                 }
                 item.remainingLabel?.let { left ->

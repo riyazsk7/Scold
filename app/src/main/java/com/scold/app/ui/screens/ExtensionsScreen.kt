@@ -73,7 +73,6 @@ import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.StatusDot
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
-import com.scold.app.ui.components.liquidStretchable
 
 private val ExtensionCategories = listOf(
     "All",
@@ -193,7 +192,7 @@ fun ExtensionsScreen(
                     ),
                     modifier = Modifier.height(38.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -259,11 +258,11 @@ fun ExtensionsScreen(
                     color = ScoldColors.TextMuted
                 )
             },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(19.dp).liquidStretchable()) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(19.dp)) },
             trailingIcon = {
                 if (filterText.isNotEmpty()) {
                     IconButton(onClick = { filterText = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp).liquidStretchable())
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
                     }
                 }
             },
@@ -575,7 +574,7 @@ private fun InstalledAndAvailableTab(
                                 Icons.Rounded.Extension,
                                 contentDescription = null,
                                 tint = ScoldColors.CrimsonBright,
-                                modifier = Modifier.size(30.dp).liquidStretchable()
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                         Text("No repositories added yet", style = MaterialTheme.typography.titleLarge)
@@ -854,7 +853,7 @@ private fun AllReposDirectoryTab(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                     ) {
-                        Icon(Icons.Rounded.Verified, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
+                        Icon(Icons.Rounded.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("Add All Verified ($unaddedVerifiedCount)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
@@ -974,7 +973,7 @@ private fun AddedRepoGlassCard(
                             Icons.Rounded.Verified,
                             contentDescription = "Verified",
                             tint = ScoldColors.Verified,
-                            modifier = Modifier.size(13.dp).liquidStretchable()
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
@@ -994,7 +993,7 @@ private fun AddedRepoGlassCard(
                     Icons.Rounded.DeleteOutline,
                     contentDescription = "Remove Repo",
                     tint = ScoldColors.TextMuted,
-                    modifier = Modifier.size(16.dp).liquidStretchable()
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -1156,7 +1155,7 @@ private fun InstalledPluginCard(
                             Icons.Rounded.Update,
                             contentDescription = "Update",
                             tint = ScoldColors.Verified,
-                            modifier = Modifier.size(16.dp).liquidStretchable()
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -1173,7 +1172,7 @@ private fun InstalledPluginCard(
                     Icons.Rounded.DeleteOutline,
                     contentDescription = "Remove",
                     tint = ScoldColors.TextMuted,
-                    modifier = Modifier.size(16.dp).liquidStretchable()
+                    modifier = Modifier.size(16.dp)
                 )
             }
 
@@ -1271,7 +1270,7 @@ private fun RemotePluginCard(
                         Icons.Rounded.Download,
                         contentDescription = "Install",
                         tint = ScoldColors.CrimsonBright,
-                        modifier = Modifier.size(18.dp).liquidStretchable()
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1336,7 +1335,7 @@ private fun DirectoryRepoCard(
                             Icons.Rounded.Verified,
                             contentDescription = "Verified",
                             tint = ScoldColors.Verified,
-                            modifier = Modifier.size(14.dp).liquidStretchable()
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -1362,7 +1361,7 @@ private fun DirectoryRepoCard(
                     Icons.Rounded.CheckCircle,
                     contentDescription = "Added",
                     tint = ScoldColors.Success,
-                    modifier = Modifier.size(24.dp).liquidStretchable()
+                    modifier = Modifier.size(24.dp)
                 )
             } else {
                 Button(

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,30 +43,38 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
@@ -121,6 +130,7 @@ import com.scold.app.ui.components.LiquidGlassDock
 import com.scold.app.ui.components.PlayerActionRegistry
 import com.scold.app.ui.components.PlayerPreviewCard
 import com.scold.app.ui.components.ScoldBrandMark
+import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.Dispatchers
@@ -130,91 +140,90 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-import com.scold.app.ui.components.liquidStretchable
 
 private enum class SettingsSection(
+    val group: String,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val tint: Color,
     val keywords: String
 ) {
     Appearance(
+        "Personalize",
         "Appearance",
-        "Theme, glass refraction, accent, font & density",
+        "Surface theme, glass refraction, palette & font",
         Icons.Rounded.Palette,
-        Color(0xFF8B5CF6),
         "dark light system theme accent dynamic color background amoled font size density language grid badge refraction glass gradient"
     ),
     Dock(
+        "Personalize",
         "Dock & Navigation",
-        "Style, indicator, slide physics, animations & spacing",
+        "Style, indicator, slide physics & animations",
         Icons.Rounded.Tune,
-        Color(0xFF38BDF8),
         "dock navigation pill bar indicator lens glow dot slide ios 27 expand icon stretch haptics opacity corner radius margin border labels gear"
     ),
+    Home(
+        "Personalize",
+        "Home Screen",
+        "Live preview, hero, cards, badges & sections",
+        Icons.Rounded.Home,
+        "home screen preview hero cinematic editorial minimal card poster backdrop square radius rank numbers badges view more continue watching favorites sort categories"
+    ),
     Player(
+        "Playback & Media",
         "Video Player",
-        "Preview, layouts, top/center/bottom icons & sliders",
+        "Preview, layouts, icon positions & sliders",
         Icons.Rounded.PlayCircle,
-        Color(0xFF38BDF8),
         "default player preview layout cinema minimal netflix apple tv seek bar button shape opacity icon position top center bottom brightness volume slider gesture quality auto hardware acceleration speed aspect ratio seek step double tap orientation next episode resume"
     ),
-    Streaming(
-        "Streaming & Network",
-        "Wi-Fi/mobile quality, buffer, DoH & retries",
-        Icons.Rounded.Wifi,
-        Color(0xFF10B981),
-        "streaming wifi mobile data saver buffer low latency timeout retry dns cloudflare google user agent"
-    ),
-    Downloads(
-        "Downloads",
-        "Location, quality, Wi-Fi guard & storage",
-        Icons.Rounded.Download,
-        Color(0xFFF59E0B),
-        "download location quality wifi only notification auto manage storage clear"
-    ),
-    Home(
-        "Home Screen",
-        "Categories, continue watching, favorites & sort",
-        Icons.Rounded.Home,
-        Color(0xFFEC4899),
-        "home screen categories continue watching recently watched favorites sort default section"
-    ),
     SubtitlesAudio(
+        "Playback & Media",
         "Subtitles & Audio",
         "Languages, sync offset & caption style",
         Icons.Rounded.Subtitles,
-        Color(0xFF06B6D4),
         "subtitle audio language auto sync offset font color opacity outline track"
     ),
+    Streaming(
+        "Playback & Media",
+        "Streaming & Network",
+        "Wi-Fi/mobile quality, buffer, DoH & retries",
+        Icons.Rounded.Wifi,
+        "streaming wifi mobile data saver buffer low latency timeout retry dns cloudflare google user agent"
+    ),
+    Downloads(
+        "Playback & Media",
+        "Downloads",
+        "Quality, Wi-Fi guard & offline storage",
+        Icons.Rounded.Download,
+        "download location quality wifi only notification auto manage storage clear"
+    ),
     Privacy(
+        "System & Data",
         "Privacy",
         "History, cache, temp files & data controls",
         Icons.Rounded.Security,
-        Color(0xFFFB7185),
         "privacy search history watch history cache temp files analytics diagnostics"
     ),
     Notifications(
+        "System & Data",
         "Notifications",
         "Downloads, new content, playback & updates",
         Icons.Rounded.Notifications,
-        Color(0xFFFBBF24),
         "notifications alerts download playback update new content system"
     ),
     StoragePerformance(
+        "System & Data",
         "Storage & Performance",
         "120Hz mode, cache size, battery & cleanup",
         Icons.Rounded.Speed,
-        Color(0xFF34D399),
         "storage cache size 120hz refresh rate fps performance battery optimization background activity"
     ),
     App(
-        "App & Extensions",
-        "Updates, licenses, policies, repos & reset",
+        "System & Data",
+        "About & Extensions",
+        "Scold info, updates, licenses, repos & reset",
         Icons.Rounded.Info,
-        Color(0xFF94A3B8),
-        "app version update licenses terms privacy policy about scold reset default extensions repo mirror"
+        "app version update licenses terms privacy policy about scold github reset default extensions repo mirror"
     )
 }
 
@@ -450,16 +459,45 @@ fun SettingsScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 64.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 72.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "header", contentType = "header") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            "Scold v${BuildConfig.VERSION_NAME} • ${state.activeProviders.size} active sources",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                "Settings",
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.6).sp
+                                )
+                            )
+                            Text(
+                                "${state.activeProviders.size} active sources · ${state.settings.uiSurfaceStyle}",
+                                style = MaterialTheme.typography.bodySmall.copy(color = ScoldColors.TextSecondary)
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.GlassFillElevated,
+                            border = BorderStroke(0.8.dp, ScoldColors.Border),
+                            modifier = Modifier.adaptiveGlassSheen(cornerRadius = 18.dp, topAlpha = 0.16f)
+                        ) {
+                            Text(
+                                "v${BuildConfig.VERSION_NAME}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ScoldColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -467,21 +505,21 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search settings…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.liquidStretchable()) },
+                        placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.7f else 0.9f)) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted, modifier = Modifier.liquidStretchable())
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.7f else 0.9f))
                                 }
                             }
                         },
                         singleLine = true,
                         shape = CircleShape,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ScoldColors.SurfaceElevated,
-                            unfocusedContainerColor = ScoldColors.Surface,
-                            focusedBorderColor = ScoldColors.Crimson,
+                            focusedContainerColor = ScoldColors.GlassFillElevated,
+                            unfocusedContainerColor = ScoldColors.GlassFill,
+                            focusedBorderColor = ScoldColors.Crimson.copy(alpha = 0.7f),
                             unfocusedBorderColor = ScoldColors.Border,
                             focusedTextColor = ScoldColors.TextPrimary,
                             unfocusedTextColor = ScoldColors.TextPrimary,
@@ -491,7 +529,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // Account & Sync Card (local profile + file export/import)
+                // Account & Sync Hero Card
                 if (searchQuery.isBlank()) {
                     item(key = "account_card", contentType = "account") {
                         AccountSyncCard(
@@ -519,80 +557,138 @@ fun SettingsScreen(
                     }
                 }
 
-                item(key = "categories_group", contentType = "categories") {
-                    com.scold.app.ui.components.LiquidGlassPanel(
-                        shape = RoundedCornerShape(24.dp),
-                        cornerRadiusForSheen = 24.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            filteredSections.forEachIndexed { idx, item ->
-                                val liveTag = when (item) {
-                                    SettingsSection.Appearance -> "${state.settings.uiSurfaceStyle} • ${state.settings.backgroundStyle}"
-                                    SettingsSection.Dock -> "${state.settings.dockStyle} • ${state.settings.dockIndicatorStyle}"
-                                    SettingsSection.Player -> state.settings.playerLayoutStyle
-                                    SettingsSection.Streaming -> state.settings.bufferingProfile
-                                    SettingsSection.Downloads -> state.settings.downloadQuality
-                                    SettingsSection.Home -> state.settings.homeContentSort
-                                    SettingsSection.SubtitlesAudio -> state.settings.preferredSubtitleLanguage
-                                    SettingsSection.StoragePerformance -> formatBytes(state.cacheSizeBytes)
-                                    SettingsSection.App -> "v${BuildConfig.VERSION_NAME}"
-                                    else -> null
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { activeSection = item }
-                                        .padding(horizontal = 15.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(13.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(item.tint.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            item.icon,
-                                            contentDescription = null,
-                                            tint = item.tint,
-                                            modifier = Modifier.size(21.dp).liquidStretchable()
-                                        )
+                val grouped = if (searchQuery.isBlank()) {
+                    filteredSections.groupBy { it.group }
+                } else {
+                    mapOf("Search Results" to filteredSections)
+                }
+
+                grouped.forEach { (groupTitle, itemsInGroup) ->
+                    item(key = "group_$groupTitle", contentType = "group") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                groupTitle.uppercase(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp,
+                                color = ScoldColors.TextMuted,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                            com.scold.app.ui.components.LiquidGlassPanel(
+                                shape = RoundedCornerShape(24.dp),
+                                cornerRadiusForSheen = 24.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column {
+                                    itemsInGroup.forEachIndexed { idx, item ->
+                                        val liveTag = when (item) {
+                                            SettingsSection.Appearance -> state.settings.uiSurfaceStyle
+                                            SettingsSection.Dock -> state.settings.dockStyle
+                                            SettingsSection.Home -> state.settings.homeHeroStyle
+                                            SettingsSection.Player -> state.settings.playerLayoutStyle
+                                            SettingsSection.Streaming -> state.settings.bufferingProfile
+                                            SettingsSection.Downloads -> state.settings.downloadQuality
+                                            SettingsSection.SubtitlesAudio -> state.settings.preferredSubtitleLanguage
+                                            SettingsSection.StoragePerformance -> formatBytes(state.cacheSizeBytes)
+                                            SettingsSection.App -> "v${BuildConfig.VERSION_NAME}"
+                                            else -> null
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { activeSection = item }
+                                                .padding(horizontal = 15.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(13.dp)
+                                        ) {
+                                            // Sleek dark translucent glass icon badge with crisp PURE WHITE icon
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(13.dp))
+                                                    .background(
+                                                        if (ScoldColors.isLightMode) Color(0xFF1A202D)
+                                                        else Color.White.copy(alpha = 0.11f)
+                                                    )
+                                                    .border(
+                                                        0.75.dp,
+                                                        Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.12f else 0.22f),
+                                                        RoundedCornerShape(13.dp)
+                                                    )
+                                                    .adaptiveGlassSheen(cornerRadius = 13.dp, topAlpha = 0.20f, isLight = false),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    item.icon,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    item.title,
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                                                )
+                                                Text(
+                                                    item.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (liveTag != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (ScoldColors.isLightMode) Color(0x140E121B)
+                                                            else Color.White.copy(alpha = 0.08f)
+                                                        )
+                                                        .border(
+                                                            0.6.dp,
+                                                            ScoldColors.Border.copy(alpha = 0.8f),
+                                                            CircleShape
+                                                        )
+                                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        liveTag,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = ScoldColors.TextSecondary,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.55f else 0.65f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        if (idx < itemsInGroup.lastIndex) {
+                                            HorizontalDivider(
+                                                color = ScoldColors.Border.copy(alpha = 0.50f),
+                                                modifier = Modifier.padding(start = 68.dp, end = 16.dp)
+                                            )
+                                        }
                                     }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.title, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            item.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (liveTag != null) {
-                                        Text(
-                                            liveTag,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = ScoldColors.TextSecondary
-                                        )
-                                    }
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = ScoldColors.TextMuted,
-                                        modifier = Modifier.size(20.dp).liquidStretchable()
-                                    )
-                                }
-                                if (idx < filteredSections.lastIndex) {
-                                    HorizontalDivider(
-                                        color = ScoldColors.Border.copy(alpha = 0.6f),
-                                        modifier = Modifier.padding(start = 68.dp, end = 16.dp)
-                                    )
                                 }
                             }
                         }
+                    }
+                }
+
+                if (filteredSections.isEmpty()) {
+                    item(key = "no_results") {
+                        Text(
+                            "No settings matched \"$searchQuery\"",
+                            color = ScoldColors.TextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp)
+                        )
                     }
                 }
             }
@@ -886,7 +982,7 @@ private fun AppearanceSectionContent(
                                         Icons.Rounded.Check,
                                         contentDescription = "Selected",
                                         tint = Color.White,
-                                        modifier = Modifier.size(12.dp).liquidStretchable()
+                                        modifier = Modifier.size(12.dp)
                                     )
                                 }
                             }
@@ -960,7 +1056,7 @@ private fun AppearanceSectionContent(
                         contentAlignment = Alignment.Center
                     ) {
                         if (selected) {
-                            Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp).liquidStretchable())
+                            Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1177,7 +1273,7 @@ private fun DockSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Border),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp).liquidStretchable())
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Reset Dock Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
@@ -1532,7 +1628,7 @@ private fun VideoPlayerSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Border),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp).liquidStretchable())
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Reset Player Layout Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
@@ -1736,7 +1832,7 @@ private fun PlayerIconZoneEditor(
                                     spec.icon,
                                     contentDescription = spec.label,
                                     tint = if (isSelected) Color.White else ScoldColors.TextPrimary,
-                                    modifier = Modifier.size(14.dp).liquidStretchable()
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     spec.label,
@@ -1780,7 +1876,7 @@ private fun PlayerIconZoneEditor(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Move left",
                                     tint = if (idx > 0) ScoldColors.TextPrimary else ScoldColors.TextMuted,
-                                    modifier = Modifier.size(15.dp).liquidStretchable()
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     "Left",
@@ -1809,7 +1905,7 @@ private fun PlayerIconZoneEditor(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = "Move right",
                                     tint = if (idx < iconIds.lastIndex) ScoldColors.TextPrimary else ScoldColors.TextMuted,
-                                    modifier = Modifier.size(15.dp).liquidStretchable()
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -1952,7 +2048,7 @@ private fun DownloadsSectionContent(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp).liquidStretchable())
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Clear All Downloaded Files", color = ScoldColors.Danger, fontWeight = FontWeight.SemiBold)
             }
@@ -1968,6 +2064,133 @@ private fun HomeScreenSectionContent(
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 1. Live Interactive Home Screen Preview
+        SettingsCard("Live Home Preview") {
+            HomePreviewCard(settings = s)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Every change below updates the Home hero, section headers, Keep Watching rail, cards, and badges immediately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+        }
+
+        // 2. Hero Banner Customization
+        SettingsCard("Hero Banner") {
+            ToggleRow("Show Hero Banner", "Display featured carousel at the top of Home", s.homeShowHero) { v ->
+                onUpdate { it.copy(homeShowHero = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Hero Style", listOf("Cinematic", "Editorial Card", "Minimal"), s.homeHeroStyle) { v ->
+                onUpdate { it.copy(homeHeroStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Hero Height", listOf("Compact", "Standard", "Immersive", "Full"), s.homeHeroHeight) { v ->
+                onUpdate { it.copy(homeHeroHeight = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Slide Indicator", listOf("Pill", "Dash", "Dots", "Hidden"), s.homeHeroIndicator) { v ->
+                onUpdate { it.copy(homeHeroIndicator = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow("Auto-Slide Carousel", "Automatically rotate featured slides", s.homeHeroAutoSlide) { v ->
+                onUpdate { it.copy(homeHeroAutoSlide = v) }
+            }
+            ToggleRow("Parallax Depth Scroll", "Subtle vertical parallax as you scroll", s.homeHeroParallax) { v ->
+                onUpdate { it.copy(homeHeroParallax = v) }
+            }
+            ToggleRow("Show Action Buttons", "Display Watch Now, Watchlist & Info buttons", s.homeHeroShowButtons) { v ->
+                onUpdate { it.copy(homeHeroShowButtons = v) }
+            }
+            ToggleRow("Show Metadata Chips", "Display 4K / Type / Year / Rating chips", s.homeHeroShowMeta) { v ->
+                onUpdate { it.copy(homeHeroShowMeta = v) }
+            }
+            ToggleRow("Show Plot Synopsis", "Display 2-line description on hero", s.homeHeroShowSynopsis) { v ->
+                onUpdate { it.copy(homeHeroShowSynopsis = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Auto-Slide Interval",
+                valueLabel = "${s.homeHeroSlideSeconds}s",
+                value = s.homeHeroSlideSeconds.toFloat(),
+                valueRange = 4f..12f,
+                subtitle = "Seconds between featured hero slides"
+            ) { v -> onUpdate { it.copy(homeHeroSlideSeconds = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            SliderSettingRow(
+                title = "Hero Vignette Darkness",
+                valueLabel = "${(s.homeHeroVignette * 100f).roundToInt()}%",
+                value = s.homeHeroVignette,
+                valueRange = 0.40f..1.0f,
+                subtitle = "Contrast fade strength behind hero title & buttons"
+            ) { v -> onUpdate { it.copy(homeHeroVignette = (v * 20f).roundToInt() / 20f) } }
+        }
+
+        // 3. Card Design & Badges
+        SettingsCard("Card Design & Badges") {
+            ChipSelector("Card Style", listOf("Poster 2:3", "Backdrop 16:9", "Square"), s.homeCardStyle) { v ->
+                onUpdate { it.copy(homeCardStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Card Size", listOf("Compact", "Standard", "Large"), s.homeCardSize) { v ->
+                onUpdate { it.copy(homeCardSize = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Title Position", listOf("Below", "Overlay", "Hidden"), s.homeCardTitlePosition) { v ->
+                onUpdate { it.copy(homeCardTitlePosition = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            SliderSettingRow(
+                title = "Card Corner Radius",
+                valueLabel = "${s.homeCardCornerRadius} dp",
+                value = s.homeCardCornerRadius.toFloat(),
+                valueRange = 8f..24f,
+                subtitle = "Roundness for Home posters & Keep Watching cards"
+            ) { v -> onUpdate { it.copy(homeCardCornerRadius = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Show Quality Badge", "Display 4K / HD pill on cards", s.homeCardShowQuality) { v ->
+                onUpdate { it.copy(homeCardShowQuality = v) }
+            }
+            ToggleRow("Show Rating Badge", "Display star score pill on cards", s.homeCardShowRating) { v ->
+                onUpdate { it.copy(homeCardShowRating = v) }
+            }
+            ToggleRow("Show Source Name", "Display extension provider on card subtitle", s.homeCardShowProvider) { v ->
+                onUpdate { it.copy(homeCardShowProvider = v) }
+            }
+            ToggleRow("Show Release Year", "Display release year on card subtitle", s.homeCardShowYear) { v ->
+                onUpdate { it.copy(homeCardShowYear = v) }
+            }
+            ToggleRow("Show Top-10 Rank Numbers", "Display #1–#10 badges on Trending & Top sections", s.homeShowRankNumbers) { v ->
+                onUpdate { it.copy(homeShowRankNumbers = v) }
+            }
+        }
+
+        // 4. Headers, Top Bar & Spacing
+        SettingsCard("Headers, Top Bar & Spacing") {
+            ChipSelector("Section Header Style", listOf("Accent Bar", "Classic", "Pill", "Minimal"), s.homeHeaderStyle) { v ->
+                onUpdate { it.copy(homeHeaderStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Section Spacing", listOf("Compact", "Balanced", "Spacious"), s.homeSectionSpacing) { v ->
+                onUpdate { it.copy(homeSectionSpacing = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Keep Watching Style", listOf("Wide Backdrop", "Portrait"), s.homeKeepWatchingStyle) { v ->
+                onUpdate { it.copy(homeKeepWatchingStyle = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow("Show View More Button", "Allow expanding any Home rail into unlimited scroll", s.homeShowViewMore) { v ->
+                onUpdate { it.copy(homeShowViewMore = v) }
+            }
+            ToggleRow("Show Top Source Pill", "Show active provider switcher on top-left of Home", s.homeShowTopSourcePill) { v ->
+                onUpdate { it.copy(homeShowTopSourcePill = v) }
+            }
+            ToggleRow("Show Quick Search Button", "Show floating Search circle on top-right of Home", s.homeShowSearchShortcut) { v ->
+                onUpdate { it.copy(homeShowSearchShortcut = v) }
+            }
+        }
+
+        // 5. Sections & Visibility
         SettingsCard("Sections & Visibility") {
             ToggleRow("Continue Watching row", "Show in-progress titles on Home", s.showContinueWatching) { v ->
                 onUpdate { it.copy(showContinueWatching = v) }
@@ -1975,11 +2198,12 @@ private fun HomeScreenSectionContent(
             ToggleRow("Recently Watched row", "Display recent playback history", s.showRecentlyWatched) { v ->
                 onUpdate { it.copy(showRecentlyWatched = v) }
             }
-            ToggleRow("Favorites row on Home", "Pin your saved list to the Home screen", s.showFavoritesOnHome) { v ->
+            ToggleRow("Your Watchlist row", "Pin saved favorites right on Home", s.showFavoritesOnHome) { v ->
                 onUpdate { it.copy(showFavoritesOnHome = v) }
             }
         }
 
+        // 6. Categories & Sorting
         SettingsCard("Categories & Sorting") {
             Text("Visible Category Pills", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
@@ -2016,6 +2240,332 @@ private fun HomeScreenSectionContent(
             Spacer(Modifier.height(8.dp))
             DropdownSettingRow("Default Home Section", listOf("All", "Movies", "Series", "Anime", "Live"), s.defaultHomeSection) { sec ->
                 onUpdate { it.copy(defaultHomeSection = sec) }
+            }
+        }
+
+        OutlinedButton(
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        homeShowHero = true,
+                        homeHeroStyle = "Cinematic",
+                        homeHeroHeight = "Immersive",
+                        homeHeroIndicator = "Pill",
+                        homeHeroAutoSlide = true,
+                        homeHeroParallax = true,
+                        homeHeroShowButtons = true,
+                        homeHeroShowMeta = true,
+                        homeHeroShowSynopsis = true,
+                        homeHeroSlideSeconds = 7,
+                        homeHeroVignette = 0.85f,
+                        homeCardStyle = "Poster 2:3",
+                        homeCardSize = "Standard",
+                        homeCardCornerRadius = 16,
+                        homeCardTitlePosition = "Below",
+                        homeCardShowQuality = true,
+                        homeCardShowRating = true,
+                        homeCardShowProvider = false,
+                        homeCardShowYear = false,
+                        homeHeaderStyle = "Accent Bar",
+                        homeSectionSpacing = "Balanced",
+                        homeShowViewMore = true,
+                        homeShowRankNumbers = true,
+                        homeShowTopSourcePill = true,
+                        homeShowSearchShortcut = true,
+                        homeKeepWatchingStyle = "Wide Backdrop",
+                        showContinueWatching = true,
+                        showRecentlyWatched = true,
+                        showFavoritesOnHome = true,
+                        homeContentSort = "Default",
+                        defaultHomeSection = "All"
+                    )
+                }
+            },
+            shape = CircleShape,
+            border = BorderStroke(1.dp, ScoldColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reset Home Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun HomePreviewCard(settings: ScoldSettings) {
+    val isEditorial = settings.homeHeroStyle == "Editorial Card"
+    val isMinimal = settings.homeHeroStyle == "Minimal"
+    val heroDp = when (settings.homeHeroHeight) {
+        "Compact" -> 86.dp
+        "Standard" -> 108.dp
+        "Full" -> 142.dp
+        else -> 124.dp
+    }
+    val cardAspect = when (settings.homeCardStyle) {
+        "Backdrop 16:9" -> 16f / 9f
+        "Square" -> 1f
+        else -> 2f / 3f
+    }
+    val corner = (settings.homeCardCornerRadius * 0.55f).coerceIn(5f, 14f).dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(ScoldColors.Background)
+            .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(18.dp))
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (settings.homeShowHero) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isEditorial) Modifier.padding(horizontal = 10.dp, vertical = 8.dp) else Modifier)
+                    .height(heroDp)
+                    .clip(RoundedCornerShape(if (isEditorial) 14.dp else 0.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF1A2942),
+                                ScoldColors.AccentEnd.copy(alpha = 0.36f),
+                                Color(0xFF0A0F1A)
+                            )
+                        )
+                    )
+                    .then(
+                        if (isEditorial) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        else Modifier
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                1f to ScoldColors.Background.copy(alpha = settings.homeHeroVignette.coerceIn(0.45f, 1f))
+                            )
+                        )
+                )
+                // Mini top header pills
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (settings.homeShowTopSourcePill) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x88141A28))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                        ) {
+                            Text("ALL SOURCES", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else Spacer(Modifier.width(1.dp))
+                    if (settings.homeShowSearchShortcut) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x88141A28))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = if (settings.homeHeroIndicator == "Hidden") 8.dp else 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    if (settings.homeHeroShowMeta && !isMinimal) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(ScoldColors.Crimson.copy(alpha = 0.45f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) { Text("4K", color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xAA0C1018))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) { Text("★ 8.7", color = ScoldColors.Gold, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Text("DUNE: PART TWO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    if (settings.homeHeroShowSynopsis && !isMinimal) {
+                        Text(
+                            "Epic sci-fi cinema rendered in ultra-realistic glass.",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 6.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                    if (settings.homeHeroShowButtons) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .padding(horizontal = 9.dp, vertical = 2.5.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(8.dp))
+                                    Text("Watch Now", color = Color.Black, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (!isMinimal) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x66FFFFFF)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (settings.homeHeroIndicator != "Hidden") {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        repeat(3) { i ->
+                            val sel = i == 0
+                            when (settings.homeHeroIndicator) {
+                                "Dots" -> Box(Modifier.size(if (sel) 5.dp else 3.5.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
+                                "Dash" -> Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
+                                else -> Box(Modifier.width(if (sel) 12.dp else 4.dp).height(3.dp).clip(CircleShape).background(if (sel) ScoldColors.CrimsonBright else Color.White.copy(0.3f)))
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
+
+        // Mini Section Header + Cards
+        Column(modifier = Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (settings.homeHeaderStyle == "Accent Bar") {
+                        Box(Modifier.width(2.5.dp).height(11.dp).clip(CircleShape).background(ScoldColors.AccentBrush))
+                    }
+                    Text(
+                        if (settings.homeHeaderStyle == "Minimal") "TRENDING NOW" else "Trending Now",
+                        color = ScoldColors.TextPrimary,
+                        fontSize = if (settings.homeHeaderStyle == "Minimal") 8.5.sp else 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (settings.homeShowViewMore) {
+                    Text(
+                        if (settings.homeHeaderStyle == "Pill") "See All ›" else "View more ›",
+                        color = ScoldColors.TextSecondary,
+                        fontSize = 7.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                val count = if (settings.homeCardStyle == "Backdrop 16:9") 2 else 3
+                repeat(count) { idx ->
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(cardAspect)
+                                .clip(RoundedCornerShape(corner))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFF1F2B42),
+                                            ScoldColors.Crimson.copy(alpha = 0.22f + idx * 0.08f)
+                                        )
+                                    )
+                                )
+                                .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(corner))
+                        ) {
+                            Row(modifier = Modifier.align(Alignment.TopStart).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (settings.homeShowRankNumbers) {
+                                    Text(
+                                        "#${idx + 1}",
+                                        fontSize = 5.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(ScoldColors.AccentBrush)
+                                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                                if (settings.homeCardShowQuality) {
+                                    Text(
+                                        if (idx == 0) "4K" else "HD",
+                                        fontSize = 5.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(Color(0xAA0C1018))
+                                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                            }
+                            if (settings.homeCardShowRating) {
+                                Text(
+                                    "★ 8.${8 - idx}",
+                                    fontSize = 5.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ScoldColors.Gold,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color(0xAA0C1018))
+                                        .padding(horizontal = 2.5.dp, vertical = 0.5.dp)
+                                )
+                            }
+                            if (settings.homeCardTitlePosition == "Overlay") {
+                                Text(
+                                    "Movie ${idx + 1}",
+                                    fontSize = 6.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                                )
+                            }
+                        }
+                        if (settings.homeCardTitlePosition == "Below") {
+                            Text("Movie ${idx + 1}", fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
     }
@@ -2231,7 +2781,7 @@ private fun StoragePerformanceSectionContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = ScoldColors.Success, modifier = Modifier.size(22.dp).liquidStretchable())
+                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = ScoldColors.Success, modifier = Modifier.size(22.dp))
                 Text(
                     "Exempting Scold from aggressive battery optimization prevents interrupted offline downloads.",
                     style = MaterialTheme.typography.bodySmall,
@@ -2315,39 +2865,161 @@ private fun AppAndExtensionsSectionContent(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, ScoldColors.Border)
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             }
         }
 
-        SettingsCard("About Scold") {
-            ScoldBrandMark()
-            Spacer(Modifier.height(6.dp))
-            Text("Scold v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${state.activeProviders.size} loaded providers • ${state.installedPlugins.size} installed extensions",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onCheckUpdates,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Check Updates", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = onShowErrorLogs,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, ScoldColors.Border),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Error Logs", color = ScoldColors.TextPrimary, fontSize = 12.sp) }
+        // --- ULTRA-PREMIUM ABOUT SCOLD HERO CARD ---
+        val context = LocalContext.current
+        com.scold.app.ui.components.LiquidGlassPanel(
+            elevated = true,
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusForSheen = 28.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (ScoldColors.gradientsEnabled) Brush.verticalGradient(
+                            listOf(
+                                ScoldColors.Crimson.copy(alpha = if (ScoldColors.isLightMode) 0.10f else 0.18f),
+                                Color.Transparent,
+                                ScoldColors.AccentEnd.copy(alpha = if (ScoldColors.isLightMode) 0.08f else 0.14f)
+                            )
+                        ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    )
+                    .padding(22.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Elevated Glass Brand Emblem
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(ScoldColors.AccentBrush)
+                            .border(
+                                1.2.dp,
+                                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f))),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.34f, isLight = false),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "S",
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+
+                    Text(
+                        text = "SCOLD",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.4.sp,
+                        color = ScoldColors.TextPrimary
+                    )
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.55f else 0.10f),
+                        border = BorderStroke(0.75.dp, ScoldColors.Border)
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}  ·  Build ${BuildConfig.VERSION_CODE}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ScoldColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "Next-generation Liquid Glass streaming player built for CloudStream 3 repositories & .cs3 extensions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoldColors.TextSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+
+                    // 4-Tile Live Stats Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AboutStatTile("Sources", "${state.activeProviders.size}", Modifier.weight(1f))
+                        AboutStatTile("Plugins", "${state.installedPlugins.size}", Modifier.weight(1f))
+                        AboutStatTile("Android", "API ${Build.VERSION.SDK_INT}", Modifier.weight(1f))
+                        AboutStatTile("Theme", state.settings.uiSurfaceStyle.substringBefore(" "), Modifier.weight(1f))
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    // Primary Actions Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onCheckUpdates,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Updates", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/riyazsk7/Scold"))
+                                    )
+                                }
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(0.9.dp, ScoldColors.Border),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("GitHub", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onShowErrorLogs,
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, ScoldColors.Border),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) {
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Diagnostics & Error Logs", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            ActionButtonRow("Open-Source Licenses", "Compose, Media3, OkHttp, Coil, CloudStream", onShowLicenses)
-            ActionButtonRow("Terms & Conditions", "Usage & third-party extension policy", onShowTerms)
-            ActionButtonRow("Privacy Policy", "Zero analytics & local-first storage", onShowPrivacyPolicy)
-            ActionButtonRow("About Scold", "Version, build info & GitHub repository", onShowAbout)
+        }
+
+        SettingsCard("Legal & Credits") {
+            AboutIconRow(Icons.Rounded.Description, "Open-Source Licenses", "Compose, Media3, OkHttp, Coil, CloudStream", onShowLicenses)
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 2.dp))
+            AboutIconRow(Icons.Rounded.Gavel, "Terms & Conditions", "Usage & third-party extension policy", onShowTerms)
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 2.dp))
+            AboutIconRow(Icons.Rounded.Policy, "Privacy Policy", "Zero analytics & local-first storage", onShowPrivacyPolicy)
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 2.dp))
+            AboutIconRow(Icons.Rounded.Extension, "About Scold Engine", "Version, build info & CloudStream bridge", onShowAbout)
         }
 
         OutlinedButton(
@@ -2356,10 +3028,73 @@ private fun AppAndExtensionsSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp).liquidStretchable())
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Reset Settings to Default", color = ScoldColors.Danger, fontWeight = FontWeight.Bold)
         }
+
+        Text(
+            text = "Crafted for speed, privacy & cinema-grade glass · github.com/riyazsk7/Scold",
+            fontSize = 10.5.sp,
+            color = ScoldColors.TextMuted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun AboutStatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (ScoldColors.isLightMode) Color(0x140E121B) else Color.White.copy(alpha = 0.07f))
+            .border(0.6.dp, ScoldColors.Border, RoundedCornerShape(14.dp))
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = ScoldColors.TextPrimary, maxLines = 1)
+        Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = ScoldColors.TextMuted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AboutIconRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.10f))
+                .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -2382,12 +3117,21 @@ private fun AccountSyncCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = ScoldColors.TextMuted,
-                    modifier = Modifier.size(44.dp).liquidStretchable()
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.11f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -2408,12 +3152,21 @@ private fun AccountSyncCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(42.dp).liquidStretchable()
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.11f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
                     Text(account.email, style = MaterialTheme.typography.bodySmall)
@@ -2438,7 +3191,7 @@ private fun AccountSyncCard(
                     if (state.isSyncing) {
                         CircularProgressIndicator(color = ScoldColors.Background, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
@@ -2448,7 +3201,7 @@ private fun AccountSyncCard(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, ScoldColors.Border)
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp).liquidStretchable())
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Sign Out", color = ScoldColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
                 }
@@ -2464,7 +3217,7 @@ private fun AccountSyncCard(
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Export File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
@@ -2474,7 +3227,7 @@ private fun AccountSyncCard(
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
+                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Import File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
@@ -2521,7 +3274,7 @@ private fun ActionButtonRow(title: String, subtitle: String, onClick: () -> Unit
             Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp).liquidStretchable())
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -2555,7 +3308,7 @@ private fun DropdownSettingRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(selected, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(16.dp).liquidStretchable())
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
             DropdownMenu(

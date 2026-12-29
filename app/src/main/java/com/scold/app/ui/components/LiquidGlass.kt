@@ -3,7 +3,6 @@ package com.scold.app.ui.components
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -18,8 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -32,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -48,14 +44,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.scold.app.ui.theme.ScoldColors
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * Shared physics and motion constants inspired by iOS 26/27 Liquid Glass.
@@ -148,83 +141,6 @@ fun Modifier.liquidClickable(
                 runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
             }
             onClick()
-        }
-}
-
-/**
- * Scroll-safe elastic liquid stretch modifier for icons & small glass controls across all pages.
- * Observes pointer downs and drags without consuming events, so clickable(), combinedClickable(),
- * LazyColumn, LazyRow, and LazyVerticalGrid all keep working smoothly.
- * Stretching follows finger pull direction with volume-preserving squash-and-stretch and snaps
- * back with juicy liquid-mercury spring physics.
- */
-fun Modifier.liquidStretchable(
-    enabled: Boolean = true,
-    maxShiftPx: Float = 16f,
-    maxStretch: Float = 1.34f
-): Modifier = composed {
-    if (!enabled) return@composed this
-    val reducedMotion = rememberReducedMotion()
-    if (reducedMotion) return@composed this
-
-    val scope = rememberCoroutineScope()
-    val scaleXAnim = remember { Animatable(1f) }
-    val scaleYAnim = remember { Animatable(1f) }
-    val txAnim = remember { Animatable(0f) }
-    val tyAnim = remember { Animatable(0f) }
-
-    val bounceSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 360f)
-
-    this
-        .graphicsLayer {
-            scaleX = scaleXAnim.value
-            scaleY = scaleYAnim.value
-            translationX = txAnim.value
-            translationY = tyAnim.value
-        }
-        .pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val startPos = down.position
-
-                // Instant juicy press squash pulse
-                scope.launch { scaleXAnim.animateTo(1.13f, spring(dampingRatio = 0.55f, stiffness = 620f)) }
-                scope.launch { scaleYAnim.animateTo(0.89f, spring(dampingRatio = 0.55f, stiffness = 620f)) }
-
-                val pointerId = down.id
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                    if (!change.pressed) break
-
-                    val dx = change.position.x - startPos.x
-                    val dy = change.position.y - startPos.y
-                    val adx = abs(dx)
-                    val ady = abs(dy)
-
-                    val shiftX = (dx * 0.22f).coerceIn(-maxShiftPx, maxShiftPx)
-                    val shiftY = (dy * 0.22f).coerceIn(-maxShiftPx, maxShiftPx)
-
-                    val fx = (adx / 110f).coerceIn(0f, 1f)
-                    val fy = (ady / 110f).coerceIn(0f, 1f)
-
-                    val targetSX = if (fx + fy < 0.05f) 1.13f else (1f + fx * (maxStretch - 1f) - fy * 0.14f).coerceIn(0.82f, maxStretch)
-                    val targetSY = if (fx + fy < 0.05f) 0.89f else (1f + fy * (maxStretch - 1f) - fx * 0.14f).coerceIn(0.82f, maxStretch)
-
-                    scope.launch {
-                        txAnim.snapTo(shiftX)
-                        tyAnim.snapTo(shiftY)
-                        scaleXAnim.snapTo(targetSX)
-                        scaleYAnim.snapTo(targetSY)
-                    }
-                }
-
-                // Liquid mercury elastic snap-back
-                scope.launch { txAnim.animateTo(0f, bounceSpec) }
-                scope.launch { tyAnim.animateTo(0f, bounceSpec) }
-                scope.launch { scaleXAnim.animateTo(1f, bounceSpec) }
-                scope.launch { scaleYAnim.animateTo(1f, bounceSpec) }
-            }
         }
 }
 

@@ -100,7 +100,6 @@ import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import com.scold.app.ui.components.liquidStretchable
 
 private val SortOptions = listOf(
     "Default",
@@ -376,7 +375,7 @@ fun SearchScreen(
                                 activeFilterCount > 0 -> ScoldColors.CrimsonBright
                                 else -> ScoldColors.TextPrimary
                             },
-                            modifier = Modifier.size(17.dp).liquidStretchable()
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = if (activeFilterCount > 0) "Sort • $activeFilterCount" else "Sort & Filter",
@@ -420,7 +419,7 @@ fun SearchScreen(
                             Icons.Rounded.Search,
                             contentDescription = null,
                             tint = if (isFieldFocused) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                            modifier = Modifier.size(21.dp).liquidStretchable()
+                            modifier = Modifier.size(21.dp)
                         )
                     },
                     trailingIcon = {
@@ -442,7 +441,7 @@ fun SearchScreen(
                                         Icons.Rounded.Close,
                                         contentDescription = "Clear",
                                         tint = ScoldColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp).liquidStretchable()
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Box(
@@ -457,7 +456,7 @@ fun SearchScreen(
                                         Icons.AutoMirrored.Rounded.ArrowForward,
                                         contentDescription = "Search",
                                         tint = Color.White,
-                                        modifier = Modifier.size(17.dp).liquidStretchable()
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -571,7 +570,7 @@ fun SearchScreen(
                             Icons.Rounded.History,
                             contentDescription = "Recent searches",
                             tint = ScoldColors.TextMuted,
-                            modifier = Modifier.size(15.dp).liquidStretchable()
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     items(state.recentSearches.take(10), key = { "rec_$it" }) { term ->
@@ -598,11 +597,11 @@ fun SearchScreen(
                                 Icons.Rounded.Close,
                                 contentDescription = "Remove $term",
                                 tint = ScoldColors.TextMuted,
-                                modifier = (Modifier
+                                modifier = Modifier
                                     .size(16.dp)
                                     .clip(CircleShape)
                                     .clickable { onRemoveRecent(term) }
-                                    .padding(2.dp)).liquidStretchable()
+                                    .padding(2.dp)
                             )
                         }
                     }
@@ -648,10 +647,10 @@ fun SearchScreen(
                             Icons.Rounded.Refresh,
                             contentDescription = "Refresh catalog",
                             tint = ScoldColors.TextSecondary,
-                            modifier = (Modifier
+                            modifier = Modifier
                                 .size(19.dp)
                                 .clip(CircleShape)
-                                .clickable(onClick = onReloadCatalog)).liquidStretchable()
+                                .clickable(onClick = onReloadCatalog)
                         )
                     }
                 }
@@ -926,7 +925,7 @@ private fun DetailedSortFilterSheet(
                         Icons.Rounded.Tune,
                         contentDescription = null,
                         tint = ScoldColors.CrimsonBright,
-                        modifier = Modifier.size(18.dp).liquidStretchable()
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Column {
@@ -998,7 +997,7 @@ private fun DetailedSortFilterSheet(
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.height(48.dp)
             ) {
-                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp).liquidStretchable())
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(5.dp))
                 Text("Reset", fontWeight = FontWeight.SemiBold)
             }
@@ -1088,10 +1087,10 @@ private fun ActiveFilterTag(label: String, onRemove: () -> Unit) {
             Icons.Rounded.Close,
             contentDescription = "Remove $label",
             tint = ScoldColors.CrimsonBright,
-            modifier = (Modifier
+            modifier = Modifier
                 .size(14.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onRemove)).liquidStretchable()
+                .clickable(onClick = onRemove)
         )
     }
 }
@@ -1133,7 +1132,7 @@ private fun SearchStateCard(
                         icon,
                         contentDescription = null,
                         tint = ScoldColors.CrimsonBright,
-                        modifier = Modifier.size(26.dp).liquidStretchable()
+                        modifier = Modifier.size(26.dp)
                     )
                 }
                 Text(

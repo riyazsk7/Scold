@@ -384,13 +384,39 @@ data class ScoldSettings(
     val wifiOnlyDownloads: Boolean = true,
     val downloadNotifications: Boolean = true,
     val autoManageDownloads: Boolean = false,
-    // 5. Home Screen
+    // 5. Home Screen (Full Customization)
     val showContinueWatching: Boolean = true,
     val showRecentlyWatched: Boolean = true,
     val showFavoritesOnHome: Boolean = true,
     val visibleCategories: List<String> = listOf("Movies", "Series", "Anime", "Live"),
     val homeContentSort: String = "Default", // Default, Rating, Title, Year
     val defaultHomeSection: String = "All", // All, Movies, Series, Anime, Live
+    val homeShowHero: Boolean = true,
+    val homeHeroStyle: String = "Cinematic", // Cinematic, Editorial Card, Minimal
+    val homeHeroHeight: String = "Immersive", // Compact, Standard, Immersive, Full
+    val homeHeroIndicator: String = "Pill", // Pill, Dash, Dots, Hidden
+    val homeHeroAutoSlide: Boolean = true,
+    val homeHeroParallax: Boolean = true,
+    val homeHeroShowButtons: Boolean = true,
+    val homeHeroShowMeta: Boolean = true,
+    val homeHeroShowSynopsis: Boolean = true,
+    val homeHeroSlideSeconds: Int = 7, // 4..12
+    val homeHeroVignette: Float = 0.85f, // 0.40..1.0
+    val homeCardStyle: String = "Poster 2:3", // Poster 2:3, Backdrop 16:9, Square
+    val homeCardSize: String = "Standard", // Compact, Standard, Large
+    val homeCardCornerRadius: Int = 16, // 8..24
+    val homeCardTitlePosition: String = "Below", // Below, Overlay, Hidden
+    val homeCardShowQuality: Boolean = true,
+    val homeCardShowRating: Boolean = true,
+    val homeCardShowProvider: Boolean = false,
+    val homeCardShowYear: Boolean = false,
+    val homeHeaderStyle: String = "Accent Bar", // Classic, Accent Bar, Pill, Minimal
+    val homeSectionSpacing: String = "Balanced", // Compact, Balanced, Spacious
+    val homeShowViewMore: Boolean = true,
+    val homeShowRankNumbers: Boolean = true,
+    val homeShowTopSourcePill: Boolean = true,
+    val homeShowSearchShortcut: Boolean = true,
+    val homeKeepWatchingStyle: String = "Wide Backdrop", // Portrait, Wide Backdrop
     // 6. Subtitles & Audio
     val autoSubtitles: Boolean = true,
     val preferredSubtitleLanguage: String = "English",
