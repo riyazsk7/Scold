@@ -167,6 +167,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private val pluginEngine = app.pluginEngine
     private val mediaRepo = app.mediaRepository
     private val metadataEnricher = app.metadataEnricher
+    private val tempStore = app.selectedSourceTempStore
     private val downloadManager = app.downloadManager
     private val authSyncManager = app.authSyncManager
 
@@ -204,7 +205,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
             val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
-            val savedMediaSources = withContext(Dispatchers.IO) { store.loadMediaSources() }
+            val savedMediaSources = withContext(Dispatchers.IO) {
+                store.loadMediaSources() + tempStore.getAllSourceKeys()
+            }
             val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
             val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
             val cachedHome = withContext(Dispatchers.IO) { store.loadCachedHomeSections() }
@@ -1658,13 +1661,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun appendLiveDirectPlayStream(stream: StreamSource) {
+    private fun appendLiveDirectPlayStream(
+        stream: StreamSource,
+        expectedMediaId: String? = null,
+        expectedEpisodeData: String? = null
+    ) {
         _uiState.update { st ->
             val ov = st.directPlayOverlay ?: return@update st
+            if (expectedMediaId != null && ov.mediaId != expectedMediaId) return@update st
+            if (expectedEpisodeData != null && expectedEpisodeData.isNotBlank() &&
+                ov.episodeData.isNotBlank() && ov.episodeData != expectedEpisodeData
+            ) return@update st
             if (ov.streams.any { it.url == stream.url }) return@update st
             val updated = sortByPreferredQuality(ov.streams + stream)
             val label = if (ov.manualSelectionMode) {
-                "${updated.size} source${if (updated.size == 1) "" else "s"} found — tap one to play"
+                "${updated.size} source${if (updated.size == 1) "" else "s"} ready"
             } else {
                 "Found ${stream.source.ifBlank { stream.name }} (${stream.qualityLabel})…"
             }
@@ -1681,6 +1692,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val probed = mediaRepo.probeStreamSize(stream, app.httpClient) ?: return@launch
                 _uiState.update { st ->
                     val ov = st.directPlayOverlay ?: return@update st
+                    if (expectedMediaId != null && ov.mediaId != expectedMediaId) return@update st
                     val nextList = ov.streams.map { s ->
                         if (s.url == stream.url) s.copy(sizeLabel = probed.first, sizeBytes = probed.second) else s
                     }
@@ -1695,14 +1707,34 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         directPlayJob?.cancel()
         directPlayJob = null
         val key = canonicalSourceKey(stream)
-        if (_uiState.value.settings.rememberSelectedSource && key.isNotBlank()) {
+        val host = com.scold.app.data.store.SelectedSourceTempStore.extractHostGroup("${stream.source} ${stream.name}")
+        if (key.isNotBlank()) {
             val nextSources = _uiState.value.mediaSources + (ov.mediaId to key)
-            store.saveMediaSources(nextSources)
             _uiState.update { it.copy(mediaSources = nextSources) }
+            viewModelScope.launch(Dispatchers.IO) {
+                store.saveMediaSources(nextSources)
+                tempStore.saveSourceSelection(
+                    mediaId = ov.mediaId,
+                    title = ov.title,
+                    providerName = ov.providerName,
+                    type = ov.type,
+                    stream = stream,
+                    canonicalKey = key,
+                    hostGroup = host,
+                    episodeData = ov.episodeData,
+                    season = ov.season,
+                    episode = ov.episodeNum,
+                    episodeLabel = ov.subtitle,
+                    positionMs = ov.resumePositionMs,
+                    durationMs = ov.durationMs,
+                    hasWatchedOnce = true
+                )
+            }
         }
         val ordered = listOf(stream) + ov.streams.filterNot { it.url == stream.url }
         _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
 
+        val savedRec = tempStore.get(ov.mediaId)
         val details = ov.details
         if (details != null) {
             launchPlayerWithStream(
@@ -1712,7 +1744,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 subtitles = ov.subtitles,
                 episode = ov.episode,
                 resumePositionMs = ov.resumePositionMs,
-                lockedSourceKey = key
+                lockedSourceKey = key,
+                saveSourceToTemp = true
             )
             return
         }
@@ -1738,7 +1771,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             startPositionMs = ov.resumePositionMs,
             preloadedStreams = ordered,
             preloadedSubtitles = ov.subtitles,
-            selectedSourceKey = key
+            selectedSourceKey = key,
+            savedSubtitleLang = savedRec?.subtitleLang,
+            savedPlaybackSpeed = savedRec?.playbackSpeed,
+            savedResizeMode = savedRec?.resizeMode
         )
         _uiState.update { it.copy(playerRequest = launchReq) }
 
@@ -1765,47 +1801,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun canonicalSourceKey(stream: StreamSource): String {
-        val raw = stream.source.trim().ifBlank { stream.name.trim() }
-        return raw
-            .replace(Regex("\\b(2160p|1440p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd|hdr|web-?dl|bluray|hevc|x264|x265)\\b", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("[\\[\\]()]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .ifBlank { stream.source.ifBlank { stream.name } }
-    }
+    private fun canonicalSourceKey(stream: StreamSource): String =
+        com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(stream)
 
-    private fun normalizeToken(raw: String): String =
-        raw.lowercase().replace(Regex("[^a-z0-9]+"), "")
-
-    private fun findMatchingStream(sortedStreams: List<StreamSource>, savedKey: String): StreamSource? {
-        val target = savedKey.trim()
-        if (target.isEmpty() || sortedStreams.isEmpty()) return null
-        val targetLower = target.lowercase()
-        val targetNorm = normalizeToken(target)
-
-        // 1) Exact match on source or name (respecting quality sort order)
-        sortedStreams.firstOrNull {
-            it.source.equals(target, ignoreCase = true) || it.name.equals(target, ignoreCase = true)
-        }?.let { return it }
-
-        // 2) Exact canonical server key match (ignores resolution suffixes across episodes)
-        sortedStreams.firstOrNull {
-            canonicalSourceKey(it).equals(target, ignoreCase = true)
-        }?.let { return it }
-
-        // 3) Substring/normalized token match
-        if (targetNorm.length >= 3) {
-            sortedStreams.firstOrNull {
-                val sLow = it.source.lowercase()
-                val nLow = it.name.lowercase()
-                val sNorm = normalizeToken(canonicalSourceKey(it))
-                sLow.contains(targetLower) || nLow.contains(targetLower) ||
-                    (sNorm.length >= 3 && (sNorm.contains(targetNorm) || targetNorm.contains(sNorm)))
-            }?.let { return it }
-        }
-        return null
-    }
+    private fun findMatchingStream(
+        sortedStreams: List<StreamSource>,
+        savedKey: String,
+        targetHost: String = "",
+        targetQuality: Int = 0
+    ): StreamSource? =
+        com.scold.app.data.store.SelectedSourceTempStore.findBestMatch(
+            streams = sortedStreams,
+            targetKey = savedKey,
+            targetHost = targetHost,
+            targetQuality = targetQuality
+        )
 
     private fun resolveStickySourceKey(
         mediaId: String,
@@ -1814,33 +1824,44 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         isEpisodeChange: Boolean = false
     ): String? {
         val st = _uiState.value
-        val s = st.settings
-        if (isEpisodeChange && !s.stickySourceAcrossEpisodes) {
-            return if (s.rememberSelectedSource) s.preferredSourceKey.trim().ifBlank { null } else null
+        val tempRec = tempStore.get(mediaId)
+        val fromTemp = tempRec?.canonicalSourceKey?.takeIf { it.isNotBlank() }
+        val fromMap = st.mediaSources[mediaId]?.takeIf { it.isNotBlank() }
+        val fromCw = cwItem?.lastSourceKey?.takeIf { it.isNotBlank() }
+        val fromExplicit = explicitKey?.takeIf { it.isNotBlank() }
+        if (isEpisodeChange && !st.settings.stickySourceAcrossEpisodes) {
+            return null
         }
-        if (isEpisodeChange && !explicitKey.isNullOrBlank()) return explicitKey.trim()
-        if (!s.rememberSelectedSource) {
-            return if (isEpisodeChange) explicitKey?.trim()?.ifBlank { null } else null
-        }
-        return st.mediaSources[mediaId]?.takeIf { it.isNotBlank() }
-            ?: cwItem?.lastSourceKey?.takeIf { it.isNotBlank() }
-            ?: explicitKey?.takeIf { it.isNotBlank() }
-            ?: s.preferredSourceKey.trim().takeIf { it.isNotBlank() }
+        // Strictly prefer per-title saved source (temp file -> memory map -> Continue Watching -> explicit).
+        // Never pollute unrelated shows with another show's host!
+        return fromTemp ?: fromMap ?: fromCw ?: fromExplicit
     }
 
-    fun rememberSourceChoice(mediaId: String, stream: StreamSource) {
+    fun rememberSourceChoice(
+        mediaId: String,
+        stream: StreamSource,
+        title: String = "",
+        providerName: String = "",
+        type: String = "",
+        episodeData: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        episodeLabel: String? = null
+    ) {
         val key = canonicalSourceKey(stream)
         if (key.isBlank()) return
+        val host = com.scold.app.data.store.SelectedSourceTempStore.extractHostGroup("${stream.source} ${stream.name}")
         val updatedMap = _uiState.value.mediaSources + (mediaId to key)
-        val saveGlobal = _uiState.value.settings.rememberSelectedSource
-        val updatedSettings = if (saveGlobal) {
-            _uiState.value.settings.copy(preferredSourceKey = key)
-        } else _uiState.value.settings
+        val prevCw = _uiState.value.continueWatching
+        val updatedCw = prevCw.map { cw ->
+            if (cw.id == mediaId) cw.copy(lastSourceKey = key) else cw
+        }
+        val cwChanged = updatedCw != prevCw
 
         _uiState.update { st ->
             st.copy(
                 mediaSources = updatedMap,
-                settings = updatedSettings,
+                continueWatching = updatedCw,
                 playerRequest = st.playerRequest?.let { req ->
                     if (req.mediaId == mediaId) req.copy(selectedSourceKey = key) else req
                 }
@@ -1848,13 +1869,63 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveMediaSources(updatedMap)
-            if (saveGlobal) store.saveSettings(updatedSettings)
+            if (cwChanged) {
+                store.saveContinueWatching(updatedCw)
+            }
+            val existing = tempStore.get(mediaId)
+            val req = _uiState.value.playerRequest?.takeIf { it.mediaId == mediaId }
+            tempStore.saveSourceSelection(
+                mediaId = mediaId,
+                title = title.ifBlank { req?.title ?: existing?.title.orEmpty() },
+                providerName = providerName.ifBlank { req?.providerName ?: existing?.providerName.orEmpty() },
+                type = type.ifBlank { req?.type ?: existing?.type ?: "Movie" },
+                stream = stream,
+                canonicalKey = key,
+                hostGroup = host,
+                episodeData = episodeData ?: req?.episodeData,
+                season = season ?: req?.season,
+                episode = episode ?: req?.episode,
+                episodeLabel = episodeLabel ?: req?.subtitle,
+                hasWatchedOnce = true
+            )
         }
     }
 
     fun onPlayerSourceSelected(request: PlayerLaunchRequest, stream: StreamSource) {
-        rememberSourceChoice(request.mediaId, stream)
-        showStatus("Locked source: ${canonicalSourceKey(stream)}")
+        rememberSourceChoice(
+            mediaId = request.mediaId,
+            stream = stream,
+            title = request.title,
+            providerName = request.providerName,
+            type = request.type,
+            episodeData = request.episodeData,
+            season = request.season,
+            episode = request.episode,
+            episodeLabel = request.subtitle
+        )
+        showStatus("Saved source: ${canonicalSourceKey(stream)} (${stream.qualityLabel})")
+    }
+
+    fun savePlayerTrackPrefs(
+        mediaId: String,
+        subtitleLang: String? = null,
+        subtitleUrl: String? = null,
+        clearSubtitle: Boolean = false,
+        audioLabel: String? = null,
+        playbackSpeed: Float? = null,
+        resizeMode: Int? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            tempStore.updateTrackPreferences(
+                mediaId = mediaId,
+                subtitleLang = subtitleLang,
+                subtitleUrl = subtitleUrl,
+                clearSubtitle = clearSubtitle,
+                audioLabel = audioLabel,
+                playbackSpeed = playbackSpeed,
+                resizeMode = resizeMode
+            )
+        }
     }
 
     fun resetPreferredSource() {
@@ -1869,6 +1940,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             store.saveSettings(updatedSettings)
             store.saveMediaSources(emptyMap())
+            tempStore.clear()
         }
     }
 
@@ -1975,11 +2047,16 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 it.id == mediaId && (episode == null || it.episodeData == episode.data)
             }
         } else null
+        val tempRec = tempStore.get(mediaId)
         val stickyKey = resolveStickySourceKey(
             mediaId = mediaId,
             cwItem = resumeItem,
-            isEpisodeChange = episode != null && _uiState.value.mediaSources.containsKey(mediaId)
+            isEpisodeChange = episode != null && (tempRec != null || _uiState.value.mediaSources.containsKey(mediaId))
         )
+        val targetHost = tempRec?.hostGroup.orEmpty()
+        val targetQuality = tempRec?.quality ?: 0
+        // Show the full-screen loading screen ONLY when watching this title for the first time (no prior saved selection)
+        val isFirstWatch = stickyKey == null && (tempRec == null || !tempRec.hasWatchedOnce)
         val label = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else details.title
 
         directPlayJob = viewModelScope.launch {
@@ -1988,45 +2065,50 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 "Finding best source…"
             }
-            _uiState.update {
-                it.copy(
-                    directPlayStatus = null,
-                    directPlayOverlay = DirectPlayOverlayState(
-                        mediaId = mediaId,
-                        title = details.title,
-                        subtitle = if (episode != null) label else details.type,
-                        mediaUrl = details.url,
-                        providerName = details.providerName,
-                        posterUrl = details.posterUrl,
-                        backgroundUrl = details.backgroundUrl ?: details.posterUrl,
-                        type = details.type,
-                        episodeData = data,
-                        season = episode?.season,
-                        episodeNum = episode?.episode,
-                        episode = episode,
-                        details = details,
-                        resumePositionMs = resumeItem?.positionMs ?: 0L,
-                        durationMs = resumeItem?.durationMs ?: 0L,
-                        lockedSourceKey = stickyKey,
-                        preferredQuality = _uiState.value.settings.preferredQuality,
-                        statusText = initialStatus,
-                        isFetching = true
+            if (isFirstWatch) {
+                _uiState.update {
+                    it.copy(
+                        directPlayStatus = null,
+                        directPlayOverlay = DirectPlayOverlayState(
+                            mediaId = mediaId,
+                            title = details.title,
+                            subtitle = if (episode != null) label else details.type,
+                            mediaUrl = details.url,
+                            providerName = details.providerName,
+                            posterUrl = details.posterUrl,
+                            backgroundUrl = details.backgroundUrl ?: details.posterUrl,
+                            type = details.type,
+                            episodeData = data,
+                            season = episode?.season,
+                            episodeNum = episode?.episode,
+                            episode = episode,
+                            details = details,
+                            resumePositionMs = resumeItem?.positionMs ?: 0L,
+                            durationMs = resumeItem?.durationMs ?: 0L,
+                            lockedSourceKey = stickyKey,
+                            preferredQuality = _uiState.value.settings.preferredQuality,
+                            statusText = initialStatus,
+                            isFetching = true
+                        )
                     )
-                )
+                }
+            } else {
+                showStatus("Playing via ${stickyKey ?: "saved source"}…")
             }
+
             val res = mediaRepo.loadLinks(
                 data = data,
                 providerName = details.providerName,
                 fastMode = _uiState.value.settings.fastStreamSelection,
                 preferredSourceKey = stickyKey,
                 onStreamFound = { stream ->
-                    appendLiveDirectPlayStream(stream)
+                    if (isFirstWatch) appendLiveDirectPlayStream(stream, mediaId, data)
                 }
             )
 
             // If user opened "Select Source" while fetching, keep overlay open for manual choice
             val activeOv = _uiState.value.directPlayOverlay
-            if (activeOv?.manualSelectionMode == true) {
+            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == mediaId) {
                 res.onSuccess { (streams, subs) ->
                     val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
                     _uiState.update { st ->
@@ -2037,7 +2119,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                                 subtitles = (ov.subtitles + subs).distinctBy { it.url },
                                 isFetching = false,
                                 statusText = if (merged.isEmpty()) "No playable sources found"
-                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready — tap one to play"
+                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready"
                             )
                         )
                     }
@@ -2086,7 +2168,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 if (stickyKey != null) {
-                    val match = findMatchingStream(sorted, stickyKey)
+                    val match = findMatchingStream(sorted, stickyKey, targetHost, targetQuality)
                     if (match != null) {
                         launchPlayerWithStream(
                             details = details,
@@ -2095,7 +2177,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                             subtitles = subs,
                             episode = episode,
                             resumePositionMs = resumeItem?.positionMs ?: 0L,
-                            lockedSourceKey = canonicalSourceKey(match)
+                            lockedSourceKey = stickyKey,
+                            saveSourceToTemp = false
                         )
                     } else if (_uiState.value.settings.sourceUnavailableBehavior == "Popup") {
                         _uiState.update {
@@ -2126,7 +2209,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     } else {
                         val best = sorted.first()
-                        showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(best)}")
+                        showStatus("\"$stickyKey\" unavailable — playing ${canonicalSourceKey(best)}")
+                        // Keep the user's saved stickyKey intact instead of overwriting it with a temporary fallback!
                         launchPlayerWithStream(
                             details = details,
                             selectedStream = best,
@@ -2134,7 +2218,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                             subtitles = subs,
                             episode = episode,
                             resumePositionMs = resumeItem?.positionMs ?: 0L,
-                            lockedSourceKey = canonicalSourceKey(best)
+                            lockedSourceKey = stickyKey,
+                            saveSourceToTemp = false
                         )
                     }
                 } else {
@@ -2146,7 +2231,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         subtitles = subs,
                         episode = episode,
                         resumePositionMs = resumeItem?.positionMs ?: 0L,
-                        lockedSourceKey = if (_uiState.value.settings.rememberSelectedSource) canonicalSourceKey(best) else null
+                        lockedSourceKey = canonicalSourceKey(best),
+                        saveSourceToTemp = true
                     )
                 }
             }.onFailure { err ->
@@ -2161,44 +2247,50 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         directPlayJob?.cancel()
+        val tempRec = tempStore.get(cw.id)
         val stickyKey = resolveStickySourceKey(
             mediaId = cw.id,
             cwItem = cw,
             isEpisodeChange = false
         )
+        val targetHost = tempRec?.hostGroup.orEmpty()
+        val targetQuality = tempRec?.quality ?: 0
+        // Skip the full-screen loading popup when resuming a title with a previously selected source!
+        val showLoadingOverlay = stickyKey == null && (tempRec == null || !tempRec.hasWatchedOnce)
 
         directPlayJob = viewModelScope.launch {
-            val initialStatus = if (stickyKey != null) {
-                "Resuming via $stickyKey…"
-            } else {
-                "Resuming playback…"
-            }
-            _uiState.update {
-                it.copy(
-                    directPlayStatus = null,
-                    directPlayOverlay = DirectPlayOverlayState(
-                        mediaId = cw.id,
-                        title = cw.title,
-                        subtitle = cw.episodeLabel?.takeIf { s -> s.isNotBlank() } ?: cw.type,
-                        mediaUrl = cw.url,
-                        providerName = cw.providerName,
-                        posterUrl = cw.posterUrl,
-                        backgroundUrl = cw.backgroundUrl ?: cw.posterUrl,
-                        type = cw.type,
-                        episodeData = cw.episodeData.orEmpty(),
-                        season = cw.season,
-                        episodeNum = cw.episode,
-                        resumePositionMs = cw.positionMs,
-                        durationMs = cw.durationMs,
-                        lockedSourceKey = stickyKey,
-                        preferredQuality = _uiState.value.settings.preferredQuality,
-                        statusText = initialStatus,
-                        isFetching = true
+            if (showLoadingOverlay) {
+                val initialStatus = "Resuming playback…"
+                _uiState.update {
+                    it.copy(
+                        directPlayStatus = null,
+                        directPlayOverlay = DirectPlayOverlayState(
+                            mediaId = cw.id,
+                            title = cw.title,
+                            subtitle = cw.episodeLabel?.takeIf { s -> s.isNotBlank() } ?: cw.type,
+                            mediaUrl = cw.url,
+                            providerName = cw.providerName,
+                            posterUrl = cw.posterUrl,
+                            backgroundUrl = cw.backgroundUrl ?: cw.posterUrl,
+                            type = cw.type,
+                            episodeData = cw.episodeData.orEmpty(),
+                            season = cw.season,
+                            episodeNum = cw.episode,
+                            resumePositionMs = cw.positionMs,
+                            durationMs = cw.durationMs,
+                            lockedSourceKey = stickyKey,
+                            preferredQuality = _uiState.value.settings.preferredQuality,
+                            statusText = initialStatus,
+                            isFetching = true
+                        )
                     )
-                )
+                }
+            } else {
+                showStatus("Resuming via ${stickyKey ?: "saved source"}…")
             }
 
             var targetData = cw.episodeData?.takeIf { it.isNotBlank() }
+                ?: tempRec?.lastEpisodeData?.takeIf { it.isNotBlank() }
             var loadedDetails: MediaDetails? = null
             if (targetData == null) {
                 val detRes = mediaRepo.loadDetails(cw.url, cw.providerName)
@@ -2208,7 +2300,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         it.season == cw.season && it.episode == cw.episode
                     }?.data
                     ?: loadedDetails?.episodes?.firstOrNull()?.data
-                if (loadedDetails != null || !targetData.isNullOrBlank()) {
+                if (showLoadingOverlay && (loadedDetails != null || !targetData.isNullOrBlank())) {
                     _uiState.update { st ->
                         val ov = st.directPlayOverlay ?: return@update st
                         st.copy(
@@ -2235,13 +2327,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 fastMode = _uiState.value.settings.fastStreamSelection,
                 preferredSourceKey = stickyKey,
                 onStreamFound = { stream ->
-                    appendLiveDirectPlayStream(stream)
+                    if (showLoadingOverlay) appendLiveDirectPlayStream(stream, cw.id, targetData)
                 }
             )
 
             // If user opened "Select Source" while fetching, keep overlay open for manual choice
             val activeOv = _uiState.value.directPlayOverlay
-            if (activeOv?.manualSelectionMode == true) {
+            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == cw.id) {
                 res.onSuccess { (streams, subs) ->
                     val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
                     _uiState.update { st ->
@@ -2252,7 +2344,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                                 subtitles = (ov.subtitles + subs).distinctBy { it.url },
                                 isFetching = false,
                                 statusText = if (merged.isEmpty()) "No playable sources found"
-                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready — tap one to play"
+                                else "${merged.size} source${if (merged.size == 1) "" else "s"} ready"
                             )
                         )
                     }
@@ -2300,7 +2392,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     return@onSuccess
                 }
 
-                val match = if (stickyKey != null) findMatchingStream(sorted, stickyKey) else null
+                val match = if (stickyKey != null) {
+                    findMatchingStream(sorted, stickyKey, targetHost, targetQuality)
+                } else null
                 if (stickyKey != null && match == null && _uiState.value.settings.sourceUnavailableBehavior == "Popup") {
                     _uiState.update {
                         it.copy(
@@ -2332,7 +2426,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
                 val chosen = match ?: sorted.first()
                 if (stickyKey != null && match == null) {
-                    showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(chosen)}")
+                    showStatus("\"$stickyKey\" unavailable — playing ${canonicalSourceKey(chosen)}")
                 }
                 if (_uiState.value.settings.defaultPlayer == "External" &&
                     !chosen.url.startsWith("file://")
@@ -2345,6 +2439,28 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val epList = loadedDetails?.episodes.orEmpty()
                 val epIdx = epList.indexOfFirst { it.data == targetData }
                 val nextEp = if (epIdx in 0 until epList.lastIndex) epList[epIdx + 1] else null
+
+                val effectiveKey = stickyKey ?: canonicalSourceKey(chosen)
+                if (stickyKey == null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        tempStore.saveSourceSelection(
+                            mediaId = cw.id,
+                            title = cw.title,
+                            providerName = cw.providerName,
+                            type = cw.type,
+                            stream = chosen,
+                            canonicalKey = effectiveKey,
+                            hostGroup = com.scold.app.data.store.SelectedSourceTempStore.extractHostGroup("${chosen.source} ${chosen.name}"),
+                            episodeData = targetData,
+                            season = cw.season,
+                            episode = cw.episode,
+                            episodeLabel = cw.episodeLabel.orEmpty(),
+                            positionMs = cw.positionMs,
+                            durationMs = cw.durationMs,
+                            hasWatchedOnce = true
+                        )
+                    }
+                }
 
                 val launchReq = PlayerLaunchRequest(
                     mediaId = cw.id,
@@ -2363,9 +2479,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     preloadedSubtitles = subs,
                     nextEpisode = nextEp,
                     allEpisodes = epList,
-                    selectedSourceKey = canonicalSourceKey(chosen),
+                    selectedSourceKey = effectiveKey,
                     logoUrl = loadedDetails?.logoUrl,
-                    contentRating = loadedDetails?.contentRating
+                    contentRating = loadedDetails?.contentRating,
+                    savedSubtitleLang = tempRec?.subtitleLang,
+                    savedPlaybackSpeed = tempRec?.playbackSpeed,
+                    savedResizeMode = tempRec?.resizeMode
                 )
                 _uiState.update { it.copy(playerRequest = launchReq) }
 
@@ -2518,7 +2637,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         subtitles: List<SubtitleItem>,
         episode: EpisodeItem? = null,
         resumePositionMs: Long = 0L,
-        lockedSourceKey: String? = null
+        lockedSourceKey: String? = null,
+        saveSourceToTemp: Boolean = true
     ) {
         val orderedStreams = listOf(selectedStream) +
             allStreams.filterNot { it.url == selectedStream.url }
@@ -2528,6 +2648,32 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val idx = details.episodes.indexOfFirst { it.data == episode.data }
             if (idx in 0 until details.episodes.lastIndex) details.episodes[idx + 1] else null
         } else null
+        val effectiveKey = lockedSourceKey ?: canonicalSourceKey(selectedStream)
+        val savedRec = tempStore.get(mediaId)
+
+        if (saveSourceToTemp && effectiveKey.isNotBlank()) {
+            val host = com.scold.app.data.store.SelectedSourceTempStore.extractHostGroup("${selectedStream.source} ${selectedStream.name}")
+            val updatedMap = _uiState.value.mediaSources + (mediaId to effectiveKey)
+            _uiState.update { it.copy(mediaSources = updatedMap) }
+            viewModelScope.launch(Dispatchers.IO) {
+                store.saveMediaSources(updatedMap)
+                tempStore.saveSourceSelection(
+                    mediaId = mediaId,
+                    title = details.title,
+                    providerName = details.providerName,
+                    type = details.type,
+                    stream = selectedStream,
+                    canonicalKey = effectiveKey,
+                    hostGroup = host,
+                    episodeData = episode?.data ?: details.movieDataUrl.orEmpty(),
+                    season = episode?.season,
+                    episode = episode?.episode,
+                    episodeLabel = subtitleLabel,
+                    positionMs = resumePositionMs,
+                    hasWatchedOnce = true
+                )
+            }
+        }
 
         if (_uiState.value.settings.defaultPlayer == "External" &&
             !selectedStream.url.startsWith("file://")
@@ -2566,9 +2712,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     preloadedSubtitles = subtitles,
                     nextEpisode = nextEp,
                     allEpisodes = details.episodes,
-                    selectedSourceKey = lockedSourceKey ?: canonicalSourceKey(selectedStream),
+                    selectedSourceKey = effectiveKey,
                     logoUrl = details.logoUrl,
-                    contentRating = details.contentRating
+                    contentRating = details.contentRating,
+                    savedSubtitleLang = savedRec?.subtitleLang,
+                    savedPlaybackSpeed = savedRec?.playbackSpeed,
+                    savedResizeMode = savedRec?.resizeMode
                 )
             )
         }
@@ -2581,14 +2730,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playEpisodeFromPlayer(currentRequest: PlayerLaunchRequest, target: EpisodeItem) {
         directPlayJob?.cancel()
+        val tempRec = tempStore.get(currentRequest.mediaId)
         val stickyKey = resolveStickySourceKey(
             mediaId = currentRequest.mediaId,
             explicitKey = currentRequest.selectedSourceKey,
             isEpisodeChange = true
         )
+        val targetHost = tempRec?.hostGroup.orEmpty()
+        val targetQuality = tempRec?.quality ?: 0
         directPlayJob = viewModelScope.launch {
             showStatus(
-                if (stickyKey != null) "Loading S${target.season} E${target.episode} ($stickyKey)…"
+                if (stickyKey != null) "Loading S${target.season} E${target.episode} via $stickyKey…"
                 else "Loading S${target.season} E${target.episode}…"
             )
             val res = mediaRepo.loadLinks(
@@ -2602,13 +2754,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val eps = currentRequest.allEpisodes
                 val idx = eps.indexOfFirst { it.data == target.data }
                 val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
+                val nextEpLabel = "S${target.season} E${target.episode} • ${target.name}"
                 val nextReqBase = currentRequest.copy(
-                    subtitle = "S${target.season} E${target.episode} • ${target.name}",
+                    subtitle = nextEpLabel,
                     episodeData = target.data,
                     season = target.season,
                     episode = target.episode,
                     startPositionMs = 0L,
-                    nextEpisode = afterNext
+                    nextEpisode = afterNext,
+                    savedSubtitleLang = tempRec?.subtitleLang ?: currentRequest.savedSubtitleLang,
+                    savedPlaybackSpeed = tempRec?.playbackSpeed ?: currentRequest.savedPlaybackSpeed,
+                    savedResizeMode = tempRec?.resizeMode ?: currentRequest.savedResizeMode
                 )
                 if (sorted.isEmpty()) {
                     _uiState.update {
@@ -2626,7 +2782,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     return@onSuccess
                 }
 
-                val match = if (stickyKey != null) findMatchingStream(sorted, stickyKey) else null
+                val match = if (stickyKey != null) {
+                    findMatchingStream(sorted, stickyKey, targetHost, targetQuality)
+                } else null
                 if (stickyKey != null && match == null && _uiState.value.settings.sourceUnavailableBehavior == "Popup") {
                     _uiState.update {
                         it.copy(
@@ -2646,15 +2804,31 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
                 val chosen = match ?: sorted.first()
                 if (stickyKey != null && match == null) {
-                    showStatus("\"$stickyKey\" unavailable — switched to ${canonicalSourceKey(chosen)}")
+                    showStatus("\"$stickyKey\" unavailable — playing ${canonicalSourceKey(chosen)}")
                 }
                 val reordered = listOf(chosen) + sorted.filterNot { it.url == chosen.url }
+                // Preserve user's previously selected stickyKey even if one episode fell back temporarily
+                val keepKey = stickyKey ?: canonicalSourceKey(chosen)
+                viewModelScope.launch(Dispatchers.IO) {
+                    tempStore.updateProgress(
+                        mediaId = currentRequest.mediaId,
+                        title = currentRequest.title,
+                        providerName = currentRequest.providerName,
+                        type = currentRequest.type,
+                        episodeData = target.data,
+                        season = target.season,
+                        episode = target.episode,
+                        episodeLabel = nextEpLabel,
+                        positionMs = 0L,
+                        durationMs = 0L
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         playerRequest = nextReqBase.copy(
                             preloadedStreams = reordered,
                             preloadedSubtitles = subs,
-                            selectedSourceKey = canonicalSourceKey(chosen)
+                            selectedSourceKey = keepKey
                         )
                     )
                 }
@@ -2703,6 +2877,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        val persistedSourceKey = tempStore.get(request.mediaId)?.canonicalSourceKey?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.mediaSources[request.mediaId]?.takeIf { it.isNotBlank() }
+            ?: request.selectedSourceKey
         val cwItem = ContinueWatchingItem(
             id = request.mediaId,
             title = request.title,
@@ -2718,13 +2895,25 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             positionMs = positionMs,
             durationMs = durationMs,
             updatedAt = System.currentTimeMillis(),
-            lastSourceKey = request.selectedSourceKey
+            lastSourceKey = persistedSourceKey
         )
         val updated = (listOf(cwItem) + _uiState.value.continueWatching.filterNot { it.id == cwItem.id })
             .take(80)
         _uiState.update { it.copy(continueWatching = updated) }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveContinueWatching(updated)
+            tempStore.updateProgress(
+                mediaId = request.mediaId,
+                title = request.title,
+                providerName = request.providerName,
+                type = request.type,
+                episodeData = request.episodeData,
+                season = request.season,
+                episode = request.episode,
+                episodeLabel = request.subtitle,
+                positionMs = positionMs,
+                durationMs = durationMs
+            )
         }
         scheduleAutoSync()
     }

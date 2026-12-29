@@ -18,11 +18,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,52 +36,58 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Hd
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sd
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.data.model.StreamSource
+import com.scold.app.data.store.SelectedSourceTempStore
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.ScoldImage
-import com.scold.app.ui.components.liquidBlur
+import com.scold.app.ui.components.ScoldLogoImage
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.DirectPlayOverlayState
@@ -86,13 +95,14 @@ import com.scold.app.ui.theme.ScoldColors
 import java.util.Locale
 
 /**
- * Full-screen cinematic playback loading experience featuring:
- * - Full-bleed blurred background poster/artwork with smooth vignette
- * - Rounded portrait poster hero, title, episode metadata & resume timestamp
- * - Live Source / Quality / Size telemetry card
- * - Expandable "Select Source" live drawer to pick any discovered stream immediately
- * - Adaptive styling across Liquid Glass, Frosted Glass, and Solid UI surface themes
+ * Clean, modern **horizontal full-screen poster** loading screen shown on first watch.
+ * - Full-bleed edge-to-edge crisp poster/backdrop filling 100% of the viewport
+ * - Minimal floating top bar (Close + compact live status dot pill)
+ * - Clean horizontal glass dock along the bottom with Title/Logo, inline Source/Quality/Size
+ *   icon chips, Select Source button, Cancel button, and subtle bottom shimmer line
+ * - Adaptive layout for both landscape and portrait screens, honoring ALL Appearance themes
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DirectPlayLoadingScreen(
     overlay: DirectPlayOverlayState,
@@ -104,16 +114,16 @@ fun DirectPlayLoadingScreen(
     BackHandler(onBack = onCancel)
 
     val reducedMotion = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "dp_loading")
+    val transition = rememberInfiniteTransition(label = "dp_horizontal")
 
     val bgScale by if (reducedMotion) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1.03f) }
+        remember { mutableFloatStateOf(1.01f) }
     } else {
         transition.animateFloat(
-            initialValue = 1.02f,
-            targetValue = 1.10f,
+            initialValue = 1.00f,
+            targetValue = 1.06f,
             animationSpec = infiniteRepeatable(
-                animation = tween(11_000, easing = FastOutSlowInEasing),
+                animation = tween(12_000, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "dp_bg_scale"
@@ -121,32 +131,45 @@ fun DirectPlayLoadingScreen(
     }
 
     val pulseAlpha by if (reducedMotion || !overlay.isFetching) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+        remember { mutableFloatStateOf(1f) }
     } else {
         transition.animateFloat(
-            initialValue = 0.45f,
+            initialValue = 0.42f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = LinearEasing),
+                animation = tween(850, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "dp_pulse"
         )
     }
 
-    // Pick the active preview stream (matched locked source if found, else highest priority stream)
+    val shimmerShift by if (reducedMotion || !overlay.isFetching) {
+        remember { mutableFloatStateOf(0.5f) }
+    } else {
+        transition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1350, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dp_shimmer"
+        )
+    }
+
+    // Bracket-safe normalized matching using SelectedSourceTempStore
     val activeStream = remember(overlay.streams, overlay.lockedSourceKey) {
-        val pref = overlay.lockedSourceKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        if (pref != null) {
-            overlay.streams.firstOrNull { s ->
-                s.source.lowercase().contains(pref) || s.name.lowercase().contains(pref)
-            } ?: overlay.streams.firstOrNull()
+        val pref = overlay.lockedSourceKey?.trim().orEmpty()
+        if (pref.isNotEmpty()) {
+            SelectedSourceTempStore.findBestMatch(overlay.streams, pref)
+                ?: overlay.streams.firstOrNull()
         } else {
             overlay.streams.firstOrNull()
         }
     }
 
-    val displaySource = activeStream?.source?.ifBlank { activeStream.name }
+    val displaySource = activeStream?.let { SelectedSourceTempStore.canonicalSourceKey(it) }
         ?: overlay.lockedSourceKey?.takeIf { it.isNotBlank() }
         ?: overlay.providerName.ifBlank { "Auto" }
 
@@ -155,9 +178,9 @@ fun DirectPlayLoadingScreen(
         ?: "Auto"
 
     val displaySize = when {
-        !activeStream?.sizeLabel.isNullOrBlank() -> activeStream!!.sizeLabel!!
-        activeStream?.isM3u8 == true -> "HLS Stream"
-        activeStream?.isDash == true -> "DASH Stream"
+        activeStream != null && !activeStream.sizeLabel.isNullOrBlank() -> activeStream.sizeLabel
+        activeStream?.isM3u8 == true -> "HLS"
+        activeStream?.isDash == true -> "DASH"
         activeStream != null -> "Direct"
         overlay.isFetching -> "Checking…"
         else -> "—"
@@ -169,7 +192,7 @@ fun DirectPlayLoadingScreen(
             val pos = formatClock(overlay.resumePositionMs)
             if (overlay.durationMs > overlay.resumePositionMs) {
                 val leftMin = ((overlay.durationMs - overlay.resumePositionMs) / 60_000L).toInt()
-                if (leftMin > 0) "Resume $pos • ${leftMin}m left" else "Resume $pos"
+                if (leftMin > 0) "Resume $pos · ${leftMin}m left" else "Resume $pos"
             } else {
                 "Resume $pos"
             }
@@ -177,478 +200,234 @@ fun DirectPlayLoadingScreen(
     }
 
     val artworkUrl = overlay.backgroundUrl?.takeIf { it.isNotBlank() } ?: overlay.posterUrl
-    val isSolid = ScoldColors.surfaceStyle == "Solid"
     val gradOn = ScoldColors.gradientsEnabled
-    val canvasBg = ScoldColors.Background
+    val accent = ScoldColors.Crimson
+    val accentBright = ScoldColors.CrimsonBright
+    val accentInk = if (accent.luminance() > 0.56f) Color(0xFF0A0C12) else Color.White
+    val isSolid = ScoldColors.surfaceStyle == "Solid"
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(canvasBg)
+            .background(ScoldColors.Background)
     ) {
-        // Full-bleed cinematic background poster / backdrop
+        val isWide = maxWidth >= 560.dp || maxWidth > maxHeight
+
+        // 1. FULL-SCREEN EDGE-TO-EDGE POSTER / BACKDROP (clean & unblurred so artwork shines!)
         if (!artworkUrl.isNullOrBlank()) {
             ScoldImage(
                 url = artworkUrl,
-                contentDescription = null,
+                contentDescription = overlay.title,
                 contentScale = ContentScale.Crop,
-                sizePx = 900,
+                sizePx = 1280,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         scaleX = bgScale
                         scaleY = bgScale
                     }
-                    .let { mod ->
-                        if (isSolid) mod.alpha(0.22f)
-                        else mod.liquidBlur(18.dp).alpha(0.58f)
-                    }
             )
         }
 
-        // Rich multi-stop cinematic scrim anchored to active Background Style
+        // Clean cinema scrim so full-screen poster stays bright on top and text pops cleanly below
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     if (gradOn) {
                         Brush.verticalGradient(
-                            0.0f to canvasBg.copy(alpha = 0.80f),
-                            0.32f to canvasBg.copy(alpha = 0.54f),
-                            0.68f to canvasBg.copy(alpha = 0.86f),
-                            1.0f to canvasBg.copy(alpha = 0.98f)
+                            0.00f to Color(0x6604060B),
+                            0.28f to Color(0x1404060B),
+                            0.58f to Color(0x7A05070D),
+                            1.00f to Color(0xEB05070D)
                         )
                     } else {
-                        Brush.verticalGradient(listOf(canvasBg.copy(alpha = 0.82f), canvasBg.copy(alpha = 0.82f)))
+                        Brush.verticalGradient(
+                            listOf(Color(0x4005070D), Color(0xB805070D))
+                        )
                     }
                 )
         )
 
-        // Subtle accent halo behind the poster hero when gradients are enabled and not Solid
-        if (gradOn && !isSolid) {
+        // Subtle left vignette on wide horizontal screens for editorial contrast
+        if (isWide && gradOn) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                ScoldColors.Crimson.copy(alpha = 0.20f),
-                                Color.Transparent
-                            ),
-                            radius = 900f
+                        Brush.horizontalGradient(
+                            0.00f to Color(0x9905070D),
+                            0.55f to Color.Transparent,
+                            1.00f to Color(0x5505070D)
                         )
                     )
             )
         }
 
-        Column(
+        // 2. MINIMAL FLOATING TOP BAR
+        Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .displayCutoutPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Top Bar: Back/Cancel button + Live status badge
+            GlassCircleButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Cancel",
+                onClick = onCancel,
+                size = 40.dp,
+                iconSize = 20.dp,
+                tint = Color.White,
+                containerColor = if (isSolid) Color(0xDD141720) else Color(0x660B0E16)
+            )
+
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(CircleShape)
+                    .background(if (isSolid) Color(0xDD141720) else Color(0x780B0E16))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                GlassCircleButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Cancel playback",
-                    onClick = onCancel,
-                    size = 40.dp,
-                    iconSize = 20.dp,
-                    tint = Color.White,
-                    containerColor = if (isSolid) Color(0xFF191C24) else Color(0x70151923)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isSolid) Color(0xFF191C24) else Color(0x7A121620))
-                        .border(0.85.dp, Color.White.copy(alpha = if (isSolid) 0.14f else 0.24f), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    overlay.streams.isNotEmpty() -> Color(0xFF22C55E)
-                                    overlay.isFetching -> ScoldColors.CrimsonBright.copy(alpha = pulseAlpha)
-                                    else -> ScoldColors.Warning
-                                }
-                            )
-                    )
-                    Text(
-                        text = when {
-                            overlay.manualSelectionMode && overlay.isFetching -> "Scanning • ${overlay.streams.size} found"
-                            overlay.manualSelectionMode -> "${overlay.streams.size} source${if (overlay.streams.size == 1) "" else "s"} ready"
-                            overlay.streams.isNotEmpty() -> "${overlay.streams.size} ready"
-                            overlay.isFetching -> "Connecting"
-                            else -> "Idle"
-                        },
-                        color = Color.White,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            // Hero Poster & Metadata (compacts smoothly when Select Source drawer is expanded)
-            Spacer(modifier = Modifier.weight(if (overlay.manualSelectionMode) 0.15f else 0.75f))
-
-            if (!overlay.manualSelectionMode) {
                 Box(
                     modifier = Modifier
-                        .width(152.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF141821))
-                        .border(
-                            1.1.dp,
-                            Brush.linearGradient(
-                                listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f))
-                            ),
-                            RoundedCornerShape(22.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                overlay.streams.isNotEmpty() -> Color(0xFF22C55E)
+                                overlay.isFetching -> accentBright.copy(alpha = pulseAlpha)
+                                else -> ScoldColors.Warning
+                            }
                         )
-                ) {
-                    ScoldImage(
-                        url = overlay.posterUrl ?: overlay.backgroundUrl,
-                        contentDescription = overlay.title,
-                        contentScale = ContentScale.Crop,
-                        sizePx = 520,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Subtle quality badge overlay on poster
-                    if (displayQuality != "Auto") {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xC8080A10))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = displayQuality.uppercase(Locale.US),
-                                color = Color.White,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.4.sp
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(22.dp))
-            } else {
-                // Compact horizontal header when Select Source list is expanded
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(56.dp)
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF141821))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
-                    ) {
-                        ScoldImage(
-                            url = overlay.posterUrl ?: overlay.backgroundUrl,
-                            contentDescription = overlay.title,
-                            contentScale = ContentScale.Crop,
-                            sizePx = 220,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = overlay.title,
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (overlay.subtitle.isNotBlank()) {
-                            Text(
-                                text = overlay.subtitle,
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontSize = 12.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (resumeBadge != null) {
-                            Text(
-                                text = resumeBadge,
-                                color = ScoldColors.CrimsonBright,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!overlay.manualSelectionMode) {
-                Text(
-                    text = overlay.title,
-                    color = Color.White,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = buildString {
-                        if (overlay.subtitle.isNotBlank()) append(overlay.subtitle)
-                        if (overlay.providerName.isNotBlank()) {
-                            if (isNotEmpty()) append("  •  ")
-                            append(overlay.providerName)
-                        }
+                    text = when {
+                        overlay.manualSelectionMode && overlay.isFetching -> "Scanning · ${overlay.streams.size}"
+                        overlay.manualSelectionMode -> "${overlay.streams.size} source${if (overlay.streams.size == 1) "" else "s"}"
+                        overlay.streams.isNotEmpty() -> "${overlay.streams.size} ready"
+                        overlay.isFetching -> "Connecting"
+                        else -> "Ready"
                     },
-                    color = Color.White.copy(alpha = 0.74f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-
-                if (resumeBadge != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(ScoldColors.Crimson.copy(alpha = 0.22f))
-                            .border(0.75.dp, ScoldColors.CrimsonBright.copy(alpha = 0.45f), CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = ScoldColors.CrimsonBright,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = resumeBadge,
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(22.dp))
             }
+        }
 
-            // 3-Column Stream Detail Telemetry Card: Source • Quality • Size
-            LiquidGlassPanel(
-                elevated = true,
-                shape = RoundedCornerShape(22.dp),
-                cornerRadiusForSheen = 22.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TelemetryCell(
-                            icon = Icons.Rounded.Cloud,
-                            label = "SOURCE",
-                            value = displaySource,
-                            modifier = Modifier.weight(1.25f)
-                        )
-                        TelemetryDivider()
-                        TelemetryCell(
-                            icon = Icons.Rounded.Hd,
-                            label = "QUALITY",
-                            value = displayQuality,
-                            highlight = displayQuality.equals("4K", true) || displayQuality.equals("1080p", true),
-                            modifier = Modifier.weight(0.85f)
-                        )
-                        TelemetryDivider()
-                        TelemetryCell(
-                            icon = Icons.Rounded.DataUsage,
-                            label = "SIZE",
-                            value = displaySize,
-                            modifier = Modifier.weight(0.95f)
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    if (overlay.isFetching) {
-                        LinearProgressIndicator(
-                            color = ScoldColors.CrimsonBright,
-                            trackColor = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(CircleShape)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        if (overlay.isFetching) {
-                            CircularProgressIndicator(
-                                color = ScoldColors.CrimsonBright,
-                                strokeWidth = 1.8.dp,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(
-                            text = overlay.statusText.ifBlank {
-                                if (overlay.isFetching) "Preparing stream…" else "Ready to play"
-                            },
-                            color = Color.White.copy(alpha = 0.80f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Expandable Interactive "Select Source" List
+        // 3. BOTTOM HORIZONTAL GLASS DOCK + EXPANDABLE SOURCE PICKER
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Optional Clean Source Selection Panel (appears above bottom dock)
             AnimatedVisibility(
                 visible = overlay.manualSelectionMode,
                 enter = fadeIn(tween(180)) + expandVertically(tween(240)),
                 exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = true)
-                    .padding(top = 14.dp)
+                    .then(if (isWide) Modifier.widthIn(max = 760.dp) else Modifier)
             ) {
                 LiquidGlassPanel(
                     elevated = true,
                     shape = RoundedCornerShape(24.dp),
                     cornerRadiusForSheen = 24.dp,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = if (isWide) 240.dp else 360.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
                                 Text(
                                     text = "Select Source",
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
+                                    color = ScoldColors.TextPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = if (overlay.isFetching) "More servers appearing live…"
-                                    else "${overlay.streams.size} playable link${if (overlay.streams.size == 1) "" else "s"} available",
-                                    color = Color.White.copy(alpha = 0.62f),
+                                    text = if (overlay.isFetching) "Discovering servers live…"
+                                    else "${overlay.streams.size} playable link${if (overlay.streams.size == 1) "" else "s"}",
+                                    color = ScoldColors.TextSecondary,
                                     fontSize = 11.sp
                                 )
                             }
                             IconButton(onClick = onRefreshSources) {
                                 Icon(
                                     Icons.Rounded.Refresh,
-                                    contentDescription = "Scan all sources",
-                                    tint = ScoldColors.CrimsonBright,
-                                    modifier = Modifier.size(20.dp)
+                                    contentDescription = "Rescan",
+                                    tint = accentBright,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
 
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.6f), thickness = 0.7.dp)
 
                         if (overlay.streams.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .weight(1f),
+                                    .padding(vertical = 32.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(24.dp)
-                                ) {
-                                    if (overlay.isFetching) {
+                                if (overlay.isFetching) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
                                         CircularProgressIndicator(
-                                            color = ScoldColors.CrimsonBright,
-                                            strokeWidth = 2.6.dp,
-                                            modifier = Modifier.size(28.dp)
+                                            color = accentBright,
+                                            strokeWidth = 2.2.dp,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                         Text(
                                             "Scanning provider servers…",
-                                            color = Color.White.copy(alpha = 0.78f),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    } else {
-                                        Text(
-                                            "No playable sources found.",
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "Try scanning again or go back to pick another provider.",
-                                            color = Color.White.copy(alpha = 0.65f),
-                                            fontSize = 12.sp,
-                                            textAlign = TextAlign.Center
+                                            color = ScoldColors.TextSecondary,
+                                            fontSize = 12.5.sp
                                         )
                                     }
+                                } else {
+                                    Text(
+                                        "No playable sources found.",
+                                        color = ScoldColors.TextSecondary,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                contentPadding = PaddingValues(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 itemsIndexed(
                                     items = overlay.streams,
                                     key = { _, s -> s.url }
                                 ) { index, stream ->
-                                    val pref = overlay.lockedSourceKey?.trim()?.lowercase().orEmpty()
-                                    val isLockedMatch = pref.isNotEmpty() && (
-                                        stream.source.lowercase().contains(pref) ||
-                                            stream.name.lowercase().contains(pref)
-                                        )
-                                    DirectPlaySourceRow(
+                                    val pref = overlay.lockedSourceKey?.trim().orEmpty()
+                                    val isLockedMatch = pref.isNotEmpty() &&
+                                        SelectedSourceTempStore.matchScore(stream, pref) >= 640
+                                    CleanSourceRow(
                                         stream = stream,
                                         isBest = index == 0,
                                         isLocked = isLockedMatch,
@@ -661,84 +440,176 @@ fun DirectPlayLoadingScreen(
                 }
             }
 
-            if (!overlay.manualSelectionMode) {
-                Spacer(modifier = Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.height(14.dp))
-            }
-
-            // Bottom Action Bar
-            Row(
+            // MAIN CLEAN HORIZONTAL GLASS BAR
+            LiquidGlassPanel(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                cornerRadiusForSheen = 24.dp,
+                borderWidth = 0.9.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .then(if (isWide) Modifier.widthIn(max = 880.dp) else Modifier)
             ) {
-                if (!overlay.manualSelectionMode) {
-                    Button(
-                        onClick = onOpenSourceSelection,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF07080B)
-                        ),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (overlay.streams.isNotEmpty()) {
-                                "Select Source (${overlay.streams.size})"
-                            } else {
-                                "Select Source"
-                            },
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1
-                        )
-                    }
-                } else if (activeStream != null) {
-                    Button(
-                        onClick = { onSelectStream(activeStream) },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF07080B)
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Play Best (${activeStream.qualityLabel})",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
+                        // Left: Title / Logo + Subtitle + Inline Source / Quality / Size Chips
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ScoldLogoImage(
+                                url = overlay.details?.logoUrl,
+                                title = overlay.title,
+                                alignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(if (isWide) 38.dp else 32.dp)
+                            ) {
+                                Text(
+                                    text = overlay.title,
+                                    style = TextStyle(
+                                        color = ScoldColors.TextPrimary,
+                                        fontSize = if (isWide) 22.sp else 19.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = (-0.4).sp,
+                                        shadow = Shadow(
+                                            color = Color(0x88000000),
+                                            offset = Offset(0f, 1.5f),
+                                            blurRadius = 6f
+                                        )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
-                OutlinedButton(
-                    onClick = onCancel,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isSolid) Color(0xFF171A22) else Color.White.copy(alpha = 0.08f),
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .height(52.dp)
-                        .then(
-                            if (overlay.manualSelectionMode && activeStream == null) Modifier.weight(1f)
-                            else Modifier.width(108.dp)
-                        )
-                ) {
-                    Text("Cancel", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            val metaLine = buildString {
+                                if (overlay.subtitle.isNotBlank()) append(overlay.subtitle)
+                                if (overlay.providerName.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(overlay.providerName)
+                                }
+                            }
+                            if (metaLine.isNotBlank()) {
+                                Text(
+                                    text = metaLine,
+                                    color = ScoldColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            // Clean Inline Icon Chips: Source • Quality • Size • Resume
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                CleanMetaPill(
+                                    icon = Icons.Rounded.Cloud,
+                                    label = displaySource,
+                                    tint = ScoldColors.TextPrimary
+                                )
+                                CleanMetaPill(
+                                    icon = qualityChipIcon(displayQuality),
+                                    label = displayQuality,
+                                    tint = if (displayQuality.equals("4K", true)) ScoldColors.Gold
+                                    else if (displayQuality.equals("1080p", true)) accentBright
+                                    else ScoldColors.TextPrimary,
+                                    accented = displayQuality.equals("4K", true) || displayQuality.equals("1080p", true)
+                                )
+                                CleanMetaPill(
+                                    icon = Icons.Rounded.Storage,
+                                    label = displaySize,
+                                    tint = ScoldColors.TextSecondary
+                                )
+                                resumeBadge?.let { rb ->
+                                    CleanMetaPill(
+                                        icon = Icons.Rounded.Schedule,
+                                        label = rb,
+                                        tint = accentBright,
+                                        accented = true
+                                    )
+                                }
+                            }
+                        }
+
+                        // Right: Horizontal Compact Controls
+                        if (isWide) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                PrimaryDockAction(
+                                    manualMode = overlay.manualSelectionMode,
+                                    streamCount = overlay.streams.size,
+                                    activeStream = activeStream,
+                                    accentInk = accentInk,
+                                    onOpenSourceSelection = onOpenSourceSelection,
+                                    onSelectStream = onSelectStream
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .border(0.8.dp, ScoldColors.Border, CircleShape)
+                                        .liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onCancel)
+                                        .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Cancel",
+                                        color = ScoldColors.TextPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
+                            PrimaryDockAction(
+                                manualMode = overlay.manualSelectionMode,
+                                streamCount = overlay.streams.size,
+                                activeStream = activeStream,
+                                accentInk = accentInk,
+                                compact = true,
+                                onOpenSourceSelection = onOpenSourceSelection,
+                                onSelectStream = onSelectStream
+                            )
+                        }
+                    }
+
+                    // Slim non-intrusive status & shimmer edge while fetching
+                    if (overlay.isFetching) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .background(Color.White.copy(alpha = 0.08f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            (shimmerShift - 0.18f).coerceIn(0f, 1f) to Color.Transparent,
+                                            shimmerShift.coerceIn(0f, 1f) to accentBright,
+                                            (shimmerShift + 0.18f).coerceIn(0f, 1f) to Color.Transparent,
+                                            1f to Color.Transparent
+                                        )
+                                    )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -746,96 +617,149 @@ fun DirectPlayLoadingScreen(
 }
 
 @Composable
-private fun TelemetryCell(
+private fun PrimaryDockAction(
+    manualMode: Boolean,
+    streamCount: Int,
+    activeStream: StreamSource?,
+    accentInk: Color,
+    compact: Boolean = false,
+    onOpenSourceSelection: () -> Unit,
+    onSelectStream: (StreamSource) -> Unit
+) {
+    val bgBrush = if (ScoldColors.gradientsEnabled) {
+        ScoldColors.AccentBrush
+    } else {
+        Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+    }
+
+    if (!manualMode) {
+        Box(
+            modifier = Modifier
+                .height(42.dp)
+                .clip(CircleShape)
+                .background(bgBrush, CircleShape)
+                .border(0.75.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                .liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onOpenSourceSelection)
+                .padding(horizontal = if (compact) 13.dp else 18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Tune, contentDescription = null, tint = accentInk, modifier = Modifier.size(16.dp))
+                Text(
+                    text = if (compact) {
+                        if (streamCount > 0) "Sources ($streamCount)" else "Sources"
+                    } else {
+                        if (streamCount > 0) "Select Source ($streamCount)" else "Select Source"
+                    },
+                    color = accentInk,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+    } else if (activeStream != null) {
+        Box(
+            modifier = Modifier
+                .height(42.dp)
+                .clip(CircleShape)
+                .background(bgBrush, CircleShape)
+                .border(0.75.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectStream(activeStream) }
+                .padding(horizontal = if (compact) 13.dp else 18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = accentInk, modifier = Modifier.size(18.dp))
+                Text(
+                    text = if (compact) "Play" else "Play Best (${activeStream.qualityLabel})",
+                    color = accentInk,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanMetaPill(
     icon: ImageVector,
     label: String,
-    value: String,
-    highlight: Boolean = false,
-    modifier: Modifier = Modifier
+    tint: Color,
+    accented: Boolean = false
 ) {
-    Column(
-        modifier = modifier.padding(horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (accented) tint.copy(alpha = 0.16f)
+                else Color.White.copy(alpha = 0.08f)
+            )
+            .border(
+                0.6.dp,
+                if (accented) tint.copy(alpha = 0.42f)
+                else ScoldColors.Border.copy(alpha = 0.72f),
+                RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.56f),
-                modifier = Modifier.size(12.dp)
-            )
-            Text(
-                label,
-                color = Color.White.copy(alpha = 0.56f),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.7.sp
-            )
-        }
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(11.5.dp))
         Text(
-            text = value,
-            color = if (highlight) ScoldColors.CrimsonBright else Color.White,
-            fontSize = 13.sp,
+            text = label,
+            color = tint,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun TelemetryDivider() {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height(30.dp)
-            .background(Color.White.copy(alpha = 0.12f))
-    )
-}
-
-@Composable
-private fun DirectPlaySourceRow(
+private fun CleanSourceRow(
     stream: StreamSource,
     isBest: Boolean,
     isLocked: Boolean,
     onClick: () -> Unit
 ) {
+    val accent = ScoldColors.Crimson
+    val accentBright = ScoldColors.CrimsonBright
     val formatTag = when {
         stream.isM3u8 -> "HLS"
         stream.isDash -> "DASH"
-        else -> "MP4"
+        else -> "Direct"
     }
     val sizeText = when {
         !stream.sizeLabel.isNullOrBlank() -> stream.sizeLabel
-        stream.isM3u8 || stream.isDash -> "Stream"
-        else -> null
+        stream.isM3u8 || stream.isDash -> formatTag
+        else -> "Direct"
     }
-    val isSolid = ScoldColors.surfaceStyle == "Solid"
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(
-                when {
-                    isLocked -> ScoldColors.Crimson.copy(alpha = 0.22f)
-                    isSolid -> Color(0xFF1F232C)
-                    else -> Color.White.copy(alpha = 0.08f)
-                }
+                if (isLocked) accent.copy(alpha = 0.22f)
+                else Color.White.copy(alpha = 0.06f)
             )
             .border(
                 width = if (isLocked) 1.dp else 0.7.dp,
-                color = if (isLocked) ScoldColors.CrimsonBright.copy(alpha = 0.6f)
-                else Color.White.copy(alpha = 0.12f),
+                color = if (isLocked) accentBright.copy(alpha = 0.65f) else ScoldColors.Border.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(16.dp)
             )
-            .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 12.dp),
+            .liquidClickable(pressedScale = 0.98f, haptic = true, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -849,8 +773,8 @@ private fun DirectPlaySourceRow(
             ) {
                 Text(
                     text = stream.source.ifBlank { stream.name },
-                    color = Color.White,
-                    fontSize = 13.5.sp,
+                    color = ScoldColors.TextPrimary,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -860,13 +784,13 @@ private fun DirectPlaySourceRow(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(ScoldColors.Crimson.copy(alpha = 0.3f))
+                            .background(accent.copy(alpha = 0.28f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = ScoldColors.CrimsonBright, modifier = Modifier.size(9.dp))
-                        Text("LOCKED", color = ScoldColors.CrimsonBright, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = accentBright, modifier = Modifier.size(9.dp))
+                        Text("SAVED", color = accentBright, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 } else if (isBest) {
                     Box(
@@ -880,22 +804,28 @@ private fun DirectPlaySourceRow(
                 }
             }
 
-            if (stream.name.isNotBlank() && stream.name != stream.source) {
-                Text(
-                    text = stream.name,
-                    color = Color.White.copy(alpha = 0.62f),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CleanMetaPill(
+                    icon = qualityChipIcon(stream.qualityLabel),
+                    label = stream.qualityLabel,
+                    tint = if (stream.quality >= 2160) ScoldColors.Gold
+                    else if (stream.quality >= 1080) accentBright
+                    else ScoldColors.TextSecondary,
+                    accented = stream.quality >= 1080
                 )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourceSpecChip(stream.qualityLabel, accent = stream.quality >= 1080)
-                SourceSpecChip(formatTag)
-                if (sizeText != null) {
-                    SourceSpecChip(sizeText)
-                }
+                CleanMetaPill(
+                    icon = Icons.Rounded.Storage,
+                    label = sizeText,
+                    tint = ScoldColors.TextPrimary
+                )
+                CleanMetaPill(
+                    icon = if (stream.isM3u8 || stream.isDash) Icons.Rounded.LiveTv else Icons.Rounded.Bolt,
+                    label = formatTag,
+                    tint = ScoldColors.TextSecondary
+                )
             }
         }
 
@@ -903,12 +833,12 @@ private fun DirectPlaySourceRow(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(if (isLocked) ScoldColors.Crimson else Color.White.copy(alpha = 0.16f)),
+                .background(if (isLocked) accent else Color.White.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Rounded.PlayArrow,
-                contentDescription = "Play this source",
+                contentDescription = "Play",
                 tint = Color.White,
                 modifier = Modifier.size(19.dp)
             )
@@ -916,21 +846,11 @@ private fun DirectPlaySourceRow(
     }
 }
 
-@Composable
-private fun SourceSpecChip(label: String, accent: Boolean = false) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (accent) ScoldColors.Crimson.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.10f))
-            .padding(horizontal = 7.dp, vertical = 2.5.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (accent) ScoldColors.CrimsonBright else Color.White.copy(alpha = 0.85f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
+private fun qualityChipIcon(qualityLabel: String): ImageVector = when (qualityLabel) {
+    "4K" -> Icons.Rounded.HighQuality
+    "1440p", "1080p" -> Icons.Rounded.Hd
+    "720p", "480p", "360p" -> Icons.Rounded.Sd
+    else -> Icons.Rounded.AutoAwesome
 }
 
 private fun formatClock(ms: Long): String {

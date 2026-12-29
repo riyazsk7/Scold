@@ -119,6 +119,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var metadataEnricher: com.scold.app.data.provider.MetadataEnricher
         private set
+    lateinit var selectedSourceTempStore: com.scold.app.data.store.SelectedSourceTempStore
+        private set
     lateinit var downloadManager: DownloadManager
         private set
     lateinit var authSyncManager: AuthSyncManager
@@ -132,6 +134,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         instance = this
         com.lagradost.cloudstream3.CloudStreamApp.setAppContext(this)
         store = ScoldStore(this)
+        selectedSourceTempStore = com.scold.app.data.store.SelectedSourceTempStore(this)
         val initialSettings = store.loadSettings()
         activeUserAgent = initialSettings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(initialSettings)
@@ -203,7 +206,9 @@ class ScoldApp : Application(), ImageLoaderFactory {
     fun clearTempFiles(): Long = runCatching {
         var freed = 0L
         cacheDir.listFiles()?.forEach { f ->
-            if (f.name != "cs3_dex" && f.name != "cs3_opt") {
+            if (f.name != "cs3_dex" && f.name != "cs3_opt" &&
+                f.name != com.scold.app.data.store.SelectedSourceTempStore.TEMP_FILE_NAME
+            ) {
                 val sz = f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
                 if (f.deleteRecursively()) freed += sz
             }

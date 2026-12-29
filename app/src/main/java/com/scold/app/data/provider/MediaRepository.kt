@@ -477,11 +477,11 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                                             firstFoundSignal.complete(Unit)
                                         }
                                         if (normalizedPref != null && !preferredFoundSignal.isCompleted) {
-                                            val sLow = mapped.source.lowercase()
-                                            val nLow = mapped.name.lowercase()
-                                            if (sLow == normalizedPref || nLow == normalizedPref ||
-                                                sLow.contains(normalizedPref) || nLow.contains(normalizedPref)
-                                            ) {
+                                            val score = com.scold.app.data.store.SelectedSourceTempStore.matchScore(
+                                                stream = mapped,
+                                                targetKey = preferredSourceKey.orEmpty()
+                                            )
+                                            if (score >= 640) {
                                                 preferredFoundSignal.complete(Unit)
                                             }
                                         }
@@ -502,8 +502,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                     val hasAny = synchronized(streams) { streams.isNotEmpty() }
                     if (hasAny && !job.isCompleted) {
                         if (normalizedPref != null) {
-                            // Wait briefly for the pinned/sticky source before declaring it unavailable
-                            withTimeoutOrNull(3_500L) {
+                            // Give the previously selected source ample time to arrive before falling back
+                            withTimeoutOrNull(6_500L) {
                                 preferredFoundSignal.await()
                             }
                         } else {

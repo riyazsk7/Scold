@@ -514,5 +514,8 @@ data class PlayerLaunchRequest(
     val isOfflineLocal: Boolean = false,
     val selectedSourceKey: String? = null,
     val logoUrl: String? = null,
-    val contentRating: String? = null
+    val contentRating: String? = null,
+    val savedSubtitleLang: String? = null,
+    val savedPlaybackSpeed: Float? = null,
+    val savedResizeMode: Int? = null
 )

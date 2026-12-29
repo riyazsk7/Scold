@@ -233,13 +233,20 @@ fun PlayerOverlay(
     var autoQualityMode by remember(request.episodeData, request.preloadedStreams) { mutableStateOf(true) }
     val activeStream = request.preloadedStreams.getOrNull(activeStreamIndex)
 
-    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles) {
-        val match = if (settings.autoSubtitles) {
-            val pref = settings.preferredSubtitleLanguage.lowercase()
-            request.preloadedSubtitles.firstOrNull {
-                it.lang.lowercase().contains(pref)
+    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles, request.savedSubtitleLang) {
+        val savedLang = request.savedSubtitleLang?.lowercase()?.takeIf { it.isNotBlank() }
+        val match = when {
+            savedLang != null -> request.preloadedSubtitles.firstOrNull {
+                it.lang.lowercase().contains(savedLang) || savedLang.contains(it.lang.lowercase())
             }?.url
-        } else null
+            settings.autoSubtitles -> {
+                val pref = settings.preferredSubtitleLanguage.lowercase()
+                request.preloadedSubtitles.firstOrNull {
+                    it.lang.lowercase().contains(pref)
+                }?.url
+            }
+            else -> null
+        }
         mutableStateOf(match)
     }
 
@@ -255,10 +262,18 @@ fun PlayerOverlay(
     var positionMs by remember(request.episodeData, activeStreamIndex) { mutableLongStateOf(0L) }
     var bufferedMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var playbackSpeed by remember { mutableFloatStateOf(settings.defaultPlaybackSpeed) }
-    var resizeMode by remember {
+    var playbackSpeed by remember(request.mediaId) {
+        mutableFloatStateOf(
+            request.savedPlaybackSpeed?.takeIf { it in 0.25f..3.0f } ?: settings.defaultPlaybackSpeed
+        )
+    }
+    var resizeMode by remember(request.mediaId) {
         mutableIntStateOf(
-            when (settings.defaultAspectMode) {
+            request.savedResizeMode?.takeIf {
+                it == AspectRatioFrameLayout.RESIZE_MODE_FIT ||
+                    it == AspectRatioFrameLayout.RESIZE_MODE_ZOOM ||
+                    it == AspectRatioFrameLayout.RESIZE_MODE_FILL
+            } ?: when (settings.defaultAspectMode) {
                 "Zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                 else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1570,6 +1585,13 @@ fun PlayerOverlay(
             },
             onSelectSubtitle = { url ->
                 selectedSubtitleUrl = url
+                val subLang = request.preloadedSubtitles.firstOrNull { it.url == url }?.lang
+                ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
+                    mediaId = request.mediaId,
+                    subtitleLang = subLang,
+                    subtitleUrl = url,
+                    clearSubtitle = url == null
+                )
                 activeMenuTab = null
             },
             onSelectAudioTrack = { track ->
@@ -1582,14 +1604,26 @@ fun PlayerOverlay(
                             )
                         )
                 )
+                ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
+                    mediaId = request.mediaId,
+                    audioLabel = track.label
+                )
                 activeMenuTab = null
             },
             onChangeSpeed = { sp ->
                 playbackSpeed = sp
                 exoPlayer.playbackParameters = PlaybackParameters(sp)
+                ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
+                    mediaId = request.mediaId,
+                    playbackSpeed = sp
+                )
             },
             onChangeResizeMode = { mode ->
                 resizeMode = mode
+                ScoldApp.instance.selectedSourceTempStore.updateTrackPreferences(
+                    mediaId = request.mediaId,
+                    resizeMode = mode
+                )
             },
             onOpenExternal = { s ->
                 activeMenuTab = null
