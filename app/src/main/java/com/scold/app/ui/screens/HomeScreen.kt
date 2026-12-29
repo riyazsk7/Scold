@@ -151,7 +151,7 @@ fun HomeScreen(
     pendingRemoveCw?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingRemoveCw = null },
-            containerColor = Color(0xF2121318),
+            containerColor = Color(0xEB1E1814),
             shape = RoundedCornerShape(26.dp),
             title = {
                 Text("Remove from Keep watching?", color = Color.White, fontWeight = FontWeight.Bold)
@@ -549,7 +549,7 @@ fun HomeScreen(
                         size = 42.dp,
                         iconSize = 19.dp,
                         tint = topContentColor,
-                        containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated else Color(0x88141A28)
+                        containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated else Color(0x88241C17)
                     )
                 }
             }
@@ -610,7 +610,7 @@ fun HomeScreen(
                                     },
                                     size = 32.dp,
                                     iconSize = 16.dp,
-                                    containerColor = Color(0x441B2334)
+                                    containerColor = Color(0x52281F19)
                                 )
                                 GlassCircleButton(
                                     icon = Icons.Rounded.Close,
@@ -618,7 +618,7 @@ fun HomeScreen(
                                     onClick = { providerMenuExpanded = false },
                                     size = 32.dp,
                                     iconSize = 16.dp,
-                                    containerColor = Color(0x441B2334)
+                                    containerColor = Color(0x52281F19)
                                 )
                             }
                         }
@@ -745,7 +745,7 @@ private fun ReferenceHeroCarousel(
         Brush.verticalGradient(listOf(Color.Black.copy(alpha = (0.62f * vig).coerceAtMost(0.85f)), Color.Transparent))
     }
     val bottomScrim = remember(canvasBg, vig, isEditorial) {
-        val edgeColor = if (isEditorial) Color(0xFF070A12) else canvasBg
+        val edgeColor = if (isEditorial) Color(0xFF100C09) else canvasBg
         Brush.verticalGradient(
             0.0f to Color.Transparent,
             0.28f to edgeColor.copy(alpha = (0.28f * vig).coerceAtMost(0.45f)),
@@ -977,7 +977,7 @@ private fun ReferenceHeroCarousel(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x4D141A28), CircleShape)
+                                        .background(Color(0x52241C17), CircleShape)
                                         .border(0.9.dp, Color.White.copy(alpha = 0.32f), CircleShape)
                                         .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.20f)
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { onItemClick(item) },
@@ -1249,7 +1249,7 @@ private fun ReferenceKeepWatchingCard(
                     .fillMaxWidth()
                     .height(if (wideBackdrop) 62.dp else 44.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC05070C))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0705))))
             )
             if (wideBackdrop) {
                 Box(
@@ -1464,7 +1464,7 @@ private fun ReferencePosterCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD905070C))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD90A0705))))
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     Column {
@@ -1698,7 +1698,7 @@ private fun HomeOnboardingHero(
             if (homeErrors.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF111318),
+                    color = Color(0xFF1D1713),
                     border = BorderStroke(0.8.dp, ScoldColors.Warning.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1798,7 +1798,7 @@ private fun HomeOnboardingHero(
                     listOf("phisher", "csx", "cnc", "mega").forEach { code ->
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF14161D),
+                            color = Color(0xFF211A15),
                             border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
                                 .clip(CircleShape)

@@ -203,9 +203,9 @@ fun PlayerVerticalSlider(
     }
 
     val bgColor = if (isMinimal) Color.Black.copy(alpha = (controlsOpacity * 0.45f).coerceIn(0.18f, 0.55f))
-    else Color(0xFF10131A).copy(alpha = (controlsOpacity * 0.88f).coerceIn(0.30f, 0.94f))
+    else Color(0xFF1D1612).copy(alpha = (controlsOpacity * 0.86f).coerceIn(0.30f, 0.92f))
 
-    val borderStroke = if (isMinimal) null else BorderStroke(0.85.dp, Color.White.copy(alpha = 0.24f))
+    val borderStroke = if (isMinimal) null else BorderStroke(0.85.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f))
 
     val activeTint by animateColorAsState(
         targetValue = if (accentGlow) ScoldColors.CrimsonBright else Color.White,
@@ -310,14 +310,14 @@ fun PlayerPreviewCard(
 
     val glassBg = when {
         isMinimalLayout -> Color.Transparent
-        isNetflixLayout -> Color(0xFF0A0C10).copy(alpha = (settings.playerControlsOpacity * 0.70f).coerceIn(0.25f, 0.85f))
-        isAppleLayout -> Color(0xFF1A202D).copy(alpha = (settings.playerControlsOpacity * 0.80f).coerceIn(0.30f, 0.90f))
-        else -> Color(0xFF11151E).copy(alpha = (settings.playerControlsOpacity * 0.90f).coerceIn(0.32f, 0.95f))
+        isNetflixLayout -> Color(0xFF120E0B).copy(alpha = (settings.playerControlsOpacity * 0.72f).coerceIn(0.25f, 0.85f))
+        isAppleLayout -> Color(0xFF231B16).copy(alpha = (settings.playerControlsOpacity * 0.80f).coerceIn(0.30f, 0.90f))
+        else -> Color(0xFF1B1511).copy(alpha = (settings.playerControlsOpacity * 0.88f).coerceIn(0.32f, 0.94f))
     }
     val glassBorder = when {
         isMinimalBtn || isNetflixLayout -> null
-        isAppleLayout -> BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f))
-        else -> BorderStroke(0.7.dp, Color.White.copy(alpha = 0.22f))
+        isAppleLayout -> BorderStroke(0.8.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.32f))
+        else -> BorderStroke(0.75.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.26f))
     }
     val barPadding = if (isCompactLayout) 6.dp else 10.dp
     val iconSize = if (isCompactLayout) 12.dp else 14.dp
@@ -331,9 +331,9 @@ fun PlayerPreviewCard(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFF132238),
-                        Color(0xFF0A0F1A),
-                        ScoldColors.AccentEnd.copy(alpha = 0.28f)
+                        Color(0xFF2D2118),
+                        Color(0xFF120E0B),
+                        ScoldColors.GlassAmberRim.copy(alpha = 0.26f)
                     )
                 )
             )
@@ -491,7 +491,7 @@ fun PlayerPreviewCard(
         ) {
             Surface(
                 shape = btnShape,
-                color = if (isMinimalLayout) Color.Transparent else Color(0x8015171A),
+                color = if (isMinimalLayout) Color.Transparent else Color(0x82211914),
                 border = glassBorder
             ) {
                 Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
@@ -508,7 +508,7 @@ fun PlayerPreviewCard(
                 }
                 Surface(
                     shape = btnShape,
-                    color = if (isMinimalLayout) Color.White.copy(alpha = 0.16f) else Color(0x9A17191D),
+                    color = if (isMinimalLayout) Color.White.copy(alpha = 0.16f) else Color(0x9C261D17),
                     border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.35f)),
                     modifier = Modifier.liquidClickable(pressedScale = 0.9f) { previewPlaying = !previewPlaying }
                 ) {
@@ -524,7 +524,7 @@ fun PlayerPreviewCard(
             }
             Surface(
                 shape = btnShape,
-                color = if (isMinimalLayout) Color.Transparent else Color(0x8015171A),
+                color = if (isMinimalLayout) Color.Transparent else Color(0x82211914),
                 border = glassBorder
             ) {
                 Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {

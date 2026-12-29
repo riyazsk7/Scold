@@ -1009,7 +1009,7 @@ private fun ExtensionIconBox(
 ) {
     Surface(
         shape = RoundedCornerShape(13.dp),
-        color = Color(0xFF1A1E2B),
+        color = Color(0xFF261E19),
         border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.1f)),
         modifier = modifier.size(44.dp)
     ) {

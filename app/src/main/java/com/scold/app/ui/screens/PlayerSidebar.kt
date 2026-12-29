@@ -283,7 +283,7 @@ internal fun PlayerSidebarOverlay(
         }
     }
 
-    val scrimColor = if (isLight) Color(0x660E121D) else Color(0x99020409)
+    val scrimColor = if (isLight) Color(0x661A1512) else Color(0x9E080605)
 
     AnimatedVisibility(
         visible = activeTab != null,

@@ -401,7 +401,7 @@ fun DetailsOverlay(
                                     details.rating?.let { r ->
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = Color(0xCC07090F),
+                                            color = Color(0xCC16100C),
                                             border = BorderStroke(0.6.dp, ScoldColors.Gold.copy(alpha = 0.45f)),
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
@@ -662,7 +662,7 @@ fun DetailsOverlay(
                                         Icon(
                                             Icons.Rounded.PlayArrow,
                                             contentDescription = null,
-                                            tint = Color(0xFF07090F),
+                                            tint = Color(0xFF140E0A),
                                             modifier = Modifier.size(23.dp)
                                         )
                                         Text(
@@ -672,7 +672,7 @@ fun DetailsOverlay(
                                                 primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
                                                 else -> "Watch Now"
                                             },
-                                            color = Color(0xFF07090F),
+                                            color = Color(0xFF140E0A),
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 14.5.sp
                                         )
@@ -779,7 +779,7 @@ fun DetailsOverlay(
                                             label = "tab_pill_bg"
                                         )
                                         val textColor by animateColorAsState(
-                                            targetValue = if (selected) Color(0xFF07090F) else ScoldColors.TextSecondary,
+                                            targetValue = if (selected) Color(0xFF140E0A) else ScoldColors.TextSecondary,
                                             label = "tab_pill_text"
                                         )
                                         Surface(

@@ -94,7 +94,7 @@ fun MyListScreen(
     if (showClearDownloadsDialog) {
         AlertDialog(
             onDismissRequest = { showClearDownloadsDialog = false },
-            containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFFFF) else Color(0xF0121826),
+            containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFCFA) else Color(0xEB1E1814),
             shape = RoundedCornerShape(28.dp),
             title = { Text("Clear all downloads?", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {

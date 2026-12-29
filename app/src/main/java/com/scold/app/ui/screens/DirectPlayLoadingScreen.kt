@@ -236,14 +236,14 @@ fun DirectPlayLoadingScreen(
                 .background(
                     if (gradOn) {
                         Brush.verticalGradient(
-                            0.00f to Color(0x6604060B),
-                            0.28f to Color(0x1404060B),
-                            0.58f to Color(0x7A05070D),
-                            1.00f to Color(0xEB05070D)
+                            0.00f to Color(0x660A0705),
+                            0.28f to Color(0x140A0705),
+                            0.58f to Color(0x7A0A0807),
+                            1.00f to Color(0xEB0A0807)
                         )
                     } else {
                         Brush.verticalGradient(
-                            listOf(Color(0x4005070D), Color(0xB805070D))
+                            listOf(Color(0x400A0807), Color(0xB80A0807))
                         )
                     }
                 )
@@ -256,9 +256,9 @@ fun DirectPlayLoadingScreen(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0.00f to Color(0x9905070D),
+                            0.00f to Color(0x990A0807),
                             0.55f to Color.Transparent,
-                            1.00f to Color(0x5505070D)
+                            1.00f to Color(0x550A0807)
                         )
                     )
             )
@@ -282,14 +282,14 @@ fun DirectPlayLoadingScreen(
                 size = 40.dp,
                 iconSize = 20.dp,
                 tint = Color.White,
-                containerColor = if (isSolid) Color(0xDD141720) else Color(0x660B0E16)
+                containerColor = if (isSolid) Color(0xDD1E1814) else Color(0x70221A15)
             )
 
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (isSolid) Color(0xDD141720) else Color(0x780B0E16))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .background(if (isSolid) Color(0xDD1E1814) else Color(0x7A221A15))
+                    .border(0.8.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)

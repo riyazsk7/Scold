@@ -42,6 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -151,21 +154,34 @@ fun LiquidGlassDock(
         label = "lens_sy"
     )
 
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
+    val warmTint = ScoldColors.GlassWarmTint
+
     val dockFill = when (surfaceStyle) {
         "Solid" -> {
             val c = ScoldColors.SurfaceElevated.copy(alpha = if (isMinimal) 0.65f else userAlpha.coerceAtLeast(0.85f))
             Brush.verticalGradient(listOf(c, c))
         }
         "Frosted Glass" -> {
-            val top = ScoldColors.SurfaceElevated.copy(alpha = (userAlpha * 1.04f).coerceIn(0.4f, 0.98f))
-            val bot = if (gradOn) ScoldColors.Surface.copy(alpha = (userAlpha * 0.96f).coerceIn(0.35f, 0.95f)) else top
+            val top = ScoldColors.SurfaceElevated.copy(alpha = (userAlpha * 1.02f).coerceIn(0.4f, 0.96f))
+            val bot = if (gradOn) ScoldColors.Surface.copy(alpha = (userAlpha * 0.94f).coerceIn(0.35f, 0.94f)) else top
             Brush.verticalGradient(listOf(top, bot))
         }
         else -> {
-            val baseA = if (isMinimal) userAlpha * 0.68f else userAlpha
-            val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * (if (isLight) 1.05f else 0.92f)).coerceIn(0.30f, 0.96f))
-            val bot = if (gradOn) ScoldColors.Background.copy(alpha = (baseA * 0.78f).coerceIn(0.24f, 0.90f)) else top
-            Brush.verticalGradient(listOf(top, bot))
+            val baseA = if (isMinimal) userAlpha * 0.64f else userAlpha
+            if (isLight) {
+                val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.98f).coerceIn(0.32f, 0.92f))
+                val mid = if (gradOn) ScoldColors.Surface.copy(alpha = (baseA * 0.86f).coerceIn(0.28f, 0.86f)) else top
+                val bot = if (gradOn) amber.copy(alpha = (baseA * 0.18f).coerceIn(0.06f, 0.22f)) else top
+                Brush.verticalGradient(listOf(top, mid, bot))
+            } else {
+                // Warm smoky charcoal-espresso top -> translucent dark core -> subtle warm brown/amber depth
+                val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.88f).coerceIn(0.30f, 0.92f))
+                val mid = if (gradOn) ScoldColors.Background.copy(alpha = (baseA * 0.76f).coerceIn(0.24f, 0.86f)) else top
+                val bot = if (gradOn) warmTint.copy(alpha = (baseA * 0.68f).coerceIn(0.20f, 0.78f)) else top
+                Brush.verticalGradient(listOf(top, mid, bot))
+            }
         }
     }
 
@@ -173,16 +189,17 @@ fun LiquidGlassDock(
         isMinimal -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
         surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
         surfaceStyle == "Frosted Glass" -> if (gradOn) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.90f else 0.22f), ScoldColors.Border))
+            Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.90f else 0.26f), ScoldColors.Border))
         } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
         else -> if (gradOn) {
             val strength = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = ((if (isLight) 0.95f else 0.40f) * strength).coerceAtMost(0.95f)),
-                    Color(0xFFC7E6FF).copy(alpha = (0.20f * strength).coerceAtMost(0.40f)),
+                    pearl.copy(alpha = ((if (isLight) 0.96f else 0.48f) * strength).coerceAtMost(0.95f)),
+                    amber.copy(alpha = (0.28f * strength).coerceAtMost(0.48f)),
                     Color.White.copy(alpha = 0.10f),
-                    ScoldColors.AccentEnd.copy(alpha = (0.28f * strength).coerceAtMost(0.50f))
+                    amber.copy(alpha = (0.22f * strength).coerceAtMost(0.40f)),
+                    pearl.copy(alpha = ((if (isLight) 0.72f else 0.30f) * strength).coerceAtMost(0.75f))
                 )
             )
         } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
@@ -191,8 +208,8 @@ fun LiquidGlassDock(
     val dockElevation = when {
         isMinimal -> 4.dp
         surfaceStyle == "Solid" -> 6.dp
-        surfaceStyle == "Frosted Glass" -> 14.dp
-        else -> 22.dp
+        surfaceStyle == "Frosted Glass" -> 16.dp
+        else -> 26.dp
     }
 
     val showSheen = surfaceStyle == "Liquid Glass" && gradOn && !isMinimal
@@ -212,17 +229,24 @@ fun LiquidGlassDock(
         Surface(
             shape = dockShape,
             color = Color.Transparent,
-            shadowElevation = dockElevation,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .weight(1f)
                 .height(baseHeight)
+                .shadow(
+                    elevation = dockElevation,
+                    shape = dockShape,
+                    clip = false,
+                    ambientColor = ScoldColors.GlassShadowColor.copy(alpha = 0.72f),
+                    spotColor = Color.Black.copy(alpha = 0.80f)
+                )
                 .clip(dockShape)
                 .background(dockFill, dockShape)
                 .let { mod ->
                     if (!isMinimal) mod.border(borderWidth, dockBorder, dockShape) else mod
                 }
                 .let { mod ->
-                    if (showSheen) mod.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = 0.18f, isLight = isLight)
+                    if (showSheen) mod.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = 0.21f, isLight = isLight)
                     else mod
                 }
         ) {
@@ -345,7 +369,7 @@ fun LiquidGlassDock(
                             )
                         }
                     }
-                    else -> { // "Liquid Lens" — iOS 27 elastic droplet lens
+                    else -> { // "Liquid Lens" — translucent circular/pill optical glass lens with soft illumination
                         val lensSize = if (settings.dockShowLabels) slotWidth * 0.90f else (baseHeight - 12.dp)
                         Box(
                             modifier = Modifier
@@ -354,6 +378,8 @@ fun LiquidGlassDock(
                                 .fillMaxHeight(),
                             contentAlignment = Alignment.Center
                         ) {
+                            val lensShape = if (settings.dockShowLabels) RoundedCornerShape((cornerRadius - 4.dp).coerceAtLeast(12.dp)) else CircleShape
+                            val lensRadius = if (settings.dockShowLabels) (cornerRadius - 4.dp).coerceAtLeast(12.dp) else (baseHeight - 12.dp) / 2
                             val lensBg = when (surfaceStyle) {
                                 "Solid" -> Brush.verticalGradient(
                                     listOf(
@@ -363,23 +389,23 @@ fun LiquidGlassDock(
                                 )
                                 "Frosted Glass" -> Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (isLight) 0.65f else 0.20f),
-                                        Color.White.copy(alpha = if (isLight) 0.45f else 0.12f)
+                                        pearl.copy(alpha = if (isLight) 0.68f else 0.22f),
+                                        pearl.copy(alpha = if (isLight) 0.44f else 0.10f)
                                     )
                                 )
                                 else -> if (gradOn) Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (isLight) 0.72f else 0.26f),
-                                        Color.White.copy(alpha = if (isLight) 0.24f else 0.10f)
+                                        pearl.copy(alpha = if (isLight) 0.78f else 0.30f),
+                                        amber.copy(alpha = if (isLight) 0.20f else 0.10f),
+                                        pearl.copy(alpha = if (isLight) 0.32f else 0.12f)
                                     )
                                 ) else Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (isLight) 0.45f else 0.16f),
-                                        Color.White.copy(alpha = if (isLight) 0.45f else 0.16f)
+                                        pearl.copy(alpha = if (isLight) 0.48f else 0.18f),
+                                        pearl.copy(alpha = if (isLight) 0.48f else 0.18f)
                                     )
                                 )
                             }
-                            val lensRadius = if (settings.dockShowLabels) (cornerRadius - 4.dp).coerceAtLeast(12.dp) else 28.dp
                             Box(
                                 modifier = Modifier
                                     .width(lensSize)
@@ -388,15 +414,34 @@ fun LiquidGlassDock(
                                         scaleX = lensScaleX
                                         scaleY = lensScaleY
                                     }
-                                    .clip(RoundedCornerShape(lensRadius))
-                                    .background(lensBg, RoundedCornerShape(lensRadius))
+                                    .drawWithContent {
+                                        // Soft internal illumination halo beneath active optical glass lens
+                                        if (surfaceStyle != "Solid" && !isLight) {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        pearl.copy(alpha = 0.22f),
+                                                        amber.copy(alpha = 0.10f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.5f, size.height * 0.48f),
+                                                    radius = maxOf(size.width, size.height) * 0.85f
+                                                ),
+                                                radius = maxOf(size.width, size.height) * 0.85f,
+                                                center = Offset(size.width * 0.5f, size.height * 0.48f)
+                                            )
+                                        }
+                                        drawContent()
+                                    }
+                                    .clip(lensShape)
+                                    .background(lensBg, lensShape)
                                     .let { mod ->
                                         if (surfaceStyle == "Liquid Glass" && gradOn) {
-                                            mod.liquidInnerSheen(cornerRadius = lensRadius, topAlpha = 0.24f, isLight = isLight)
+                                            mod.liquidInnerSheen(cornerRadius = lensRadius, topAlpha = 0.28f, isLight = isLight)
                                         } else if (surfaceStyle == "Solid") {
-                                            mod.border(0.9.dp, ScoldColors.Crimson.copy(alpha = 0.5f), RoundedCornerShape(lensRadius))
+                                            mod.border(0.9.dp, ScoldColors.Crimson.copy(alpha = 0.5f), lensShape)
                                         } else {
-                                            mod.border(0.8.dp, Color.White.copy(alpha = if (isLight) 0.7f else 0.22f), RoundedCornerShape(lensRadius))
+                                            mod.border(0.85.dp, pearl.copy(alpha = if (isLight) 0.78f else 0.30f), lensShape)
                                         }
                                     }
                             )
@@ -526,16 +571,23 @@ fun LiquidGlassDock(
             Surface(
                 shape = gearShape,
                 color = Color.Transparent,
-                shadowElevation = dockElevation,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .size(baseHeight)
+                    .shadow(
+                        elevation = dockElevation,
+                        shape = gearShape,
+                        clip = false,
+                        ambientColor = ScoldColors.GlassShadowColor.copy(alpha = 0.72f),
+                        spotColor = Color.Black.copy(alpha = 0.80f)
+                    )
                     .clip(gearShape)
                     .background(dockFill, gearShape)
                     .let { mod ->
                         if (!isMinimal) mod.border(borderWidth, dockBorder, gearShape) else mod
                     }
                     .let { mod ->
-                        if (showSheen) mod.liquidInnerSheen(cornerRadius = gearRadius, topAlpha = 0.22f, isLight = isLight)
+                        if (showSheen) mod.liquidInnerSheen(cornerRadius = gearRadius, topAlpha = 0.24f, isLight = isLight)
                         else mod
                     }
                     .liquidClickable(pressedScale = 0.90f, haptic = settings.dockHaptics, onClick = onSettingsClick)

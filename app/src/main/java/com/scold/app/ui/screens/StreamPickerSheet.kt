@@ -316,7 +316,7 @@ internal fun StreamPickerBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ScoldColors.SurfaceElevated,
-        scrimColor = if (isLight) Color(0x660E121D) else Color(0xAA020409),
+        scrimColor = if (isLight) Color(0x661A1512) else Color(0xA8080605),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(

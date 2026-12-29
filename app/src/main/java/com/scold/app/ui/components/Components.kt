@@ -132,8 +132,10 @@ fun GlassCircleButton(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
     tint: Color = Color.White,
-    containerColor: Color = Color(0x88141A28)
+    containerColor: Color = Color(0x88241C17)
 ) {
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
     Box(
         modifier = modifier
             .size(size)
@@ -141,8 +143,9 @@ fun GlassCircleButton(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        containerColor.copy(alpha = (containerColor.alpha + 0.10f).coerceAtMost(0.95f)),
-                        containerColor
+                        containerColor.copy(alpha = (containerColor.alpha + 0.14f).coerceAtMost(0.95f)),
+                        containerColor.copy(alpha = (containerColor.alpha * 0.88f).coerceAtLeast(0.18f)),
+                        ScoldColors.GlassWarmTint.copy(alpha = (containerColor.alpha * 0.72f).coerceAtLeast(0.16f))
                     )
                 ),
                 CircleShape
@@ -150,11 +153,16 @@ fun GlassCircleButton(
             .border(
                 0.85.dp,
                 Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
+                    listOf(
+                        pearl.copy(alpha = 0.44f),
+                        amber.copy(alpha = 0.22f),
+                        Color.White.copy(alpha = 0.10f),
+                        pearl.copy(alpha = 0.22f)
+                    )
                 ),
                 CircleShape
             )
-            .adaptiveGlassSheen(cornerRadius = size / 2, topAlpha = 0.22f)
+            .adaptiveGlassSheen(cornerRadius = size / 2, topAlpha = 0.24f)
             .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -288,8 +296,8 @@ fun ShimmerBox(modifier: Modifier = Modifier) {
         anim
     } else 450f
 
-    val base = if (isLight) Color(0xFFDDE4F0) else Color(0x99151C2B)
-    val peak = if (isLight) Color(0xFFF3F6FC) else Color(0xCC24304A)
+    val base = if (isLight) Color(0xFFE7DFD6) else Color(0x99201914)
+    val peak = if (isLight) Color(0xFFF8F4EF) else Color(0xCC352920)
     val brush = Brush.linearGradient(
         colors = listOf(base, peak, base),
         start = Offset(shift - 320f, 0f),
@@ -363,8 +371,8 @@ fun HeroCarousel(
     val topVignette = remember {
         Brush.verticalGradient(
             listOf(
-                Color(0xCC04060B),
-                Color(0x4D04060B),
+                Color(0xCC0A0705),
+                Color(0x4D0A0705),
                 Color.Transparent
             )
         )
@@ -373,8 +381,8 @@ fun HeroCarousel(
         Brush.verticalGradient(
             listOf(
                 Color.Transparent,
-                Color(0x5505070C),
-                Color(0xCF05070C),
+                ScoldColors.Background.copy(alpha = 0.34f),
+                ScoldColors.Background.copy(alpha = 0.82f),
                 ScoldColors.Background
             )
         )
@@ -498,14 +506,14 @@ fun HeroCarousel(
                                 .clip(CircleShape)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Color.White, Color(0xFFE7F0FF))
+                                        listOf(ScoldColors.GlassPearlHighlight, Color(0xFFF3E7D8))
                                     ),
                                     CircleShape
                                 )
                                 .border(
                                     1.dp,
                                     Brush.verticalGradient(
-                                        listOf(Color.White, ScoldColors.Crimson.copy(alpha = 0.45f))
+                                        listOf(Color.White, ScoldColors.GlassAmberRim.copy(alpha = 0.55f))
                                     ),
                                     CircleShape
                                 )
@@ -519,12 +527,12 @@ fun HeroCarousel(
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color(0xFF060910),
+                                    tint = Color(0xFF140E0A),
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
                                     "Watch Now",
-                                    color = Color(0xFF060910),
+                                    color = Color(0xFF140E0A),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )
@@ -540,8 +548,8 @@ fun HeroCarousel(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.34f) else Color(0x66FFFFFF),
-                                            if (inMyList) ScoldColors.AccentEnd.copy(alpha = 0.24f) else Color(0x33141A28)
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.34f) else Color(0x52FFF8EE),
+                                            if (inMyList) ScoldColors.AccentEnd.copy(alpha = 0.24f) else Color(0x52241C16)
                                         )
                                     ),
                                     CircleShape
@@ -550,13 +558,13 @@ fun HeroCarousel(
                                     0.9.dp,
                                     Brush.linearGradient(
                                         listOf(
-                                            Color.White.copy(alpha = 0.42f),
-                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f)
+                                            ScoldColors.GlassPearlHighlight.copy(alpha = 0.48f),
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.65f) else ScoldColors.GlassAmberRim.copy(alpha = 0.26f)
                                         )
                                     ),
                                     CircleShape
                                 )
-                                .liquidInnerSheen(cornerRadius = 24.dp, topAlpha = 0.18f)
+                                .liquidInnerSheen(cornerRadius = 24.dp, topAlpha = 0.22f)
                                 .liquidClickable(pressedScale = 0.94f, haptic = true) { onMyListClick(item) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -588,7 +596,7 @@ fun HeroCarousel(
                             onClick = { onInfoClick(item) },
                             size = 48.dp,
                             iconSize = 20.dp,
-                            containerColor = Color(0x55101521)
+                            containerColor = Color(0x66221A15)
                         )
                     }
                 }
@@ -636,14 +644,14 @@ fun SmallPill(
 ) {
     val bg = when {
         highlight -> ScoldColors.Crimson.copy(alpha = 0.28f)
-        isRating -> Color(0x992A210D)
-        forceDarkGlass -> Color(0x6E121826)
+        isRating -> Color(0x992E220E)
+        forceDarkGlass -> Color(0x70221A15)
         else -> ScoldColors.GlassFill
     }
     val borderColor = when {
         highlight -> ScoldColors.Crimson.copy(alpha = 0.68f)
         isRating -> ScoldColors.Gold.copy(alpha = 0.50f)
-        forceDarkGlass -> Color.White.copy(alpha = 0.22f)
+        forceDarkGlass -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.26f)
         else -> ScoldColors.GlassBorder
     }
     val txtColor = when {
@@ -669,9 +677,9 @@ fun SmallPill(
     }
 }
 
-private val PosterBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x7305070C)))
+private val PosterBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x730A0705)))
 private val ContinueWatchingScrim = Brush.verticalGradient(
-    listOf(Color(0x1A05070C), Color(0x4005070C), Color(0xCC05070C))
+    listOf(Color(0x1A0A0705), Color(0x400A0705), Color(0xCC0A0705))
 )
 
 @Composable
@@ -814,9 +822,9 @@ fun MediaPosterCard(
             )
             if (showRatingBadge && item.rating != null) {
                 Surface(
-                    color = Color(0xB3090D16),
+                    color = Color(0xB8201914),
                     shape = CircleShape,
-                    border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.22f)),
+                    border = BorderStroke(0.65.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.24f)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
@@ -843,7 +851,7 @@ fun MediaPosterCard(
             }
             if (showProviderBadge) {
                 Surface(
-                    color = Color(0xCC090D16),
+                    color = Color(0xCC1E1713),
                     shape = CircleShape,
                     border = BorderStroke(0.6.dp, ScoldColors.Crimson.copy(alpha = 0.65f)),
                     modifier = Modifier
@@ -931,25 +939,25 @@ fun ContinueWatchingCard(
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xD8FFFFFF), Color(0x99DCE8FF))
+                                listOf(Color(0xE0FFF8EE), Color(0xA6E6D4C0))
                             ),
                             CircleShape
                         )
-                        .border(1.dp, Color.White, CircleShape),
+                        .border(1.dp, ScoldColors.GlassPearlHighlight, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = "Resume",
-                        tint = Color(0xFF060910),
+                        tint = Color(0xFF140E0A),
                         modifier = Modifier.size(23.dp)
                     )
                 }
                 item.remainingLabel?.let { left ->
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xB8070A12),
-                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.20f)),
+                        color = Color(0xB81A1410),
+                        border = BorderStroke(0.6.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.22f)),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = 9.dp, bottom = 11.dp)
@@ -969,7 +977,7 @@ fun ContinueWatchingCard(
                     onClick = onRemoveClick,
                     size = 26.dp,
                     iconSize = 14.dp,
-                    containerColor = Color(0xAA070A12),
+                    containerColor = Color(0xAA1D1612),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
@@ -1038,7 +1046,7 @@ fun AddRepoDialog(
     var urlText by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFFFF) else Color(0xED121826),
+        containerColor = if (ScoldColors.isLightMode) Color(0xF5FFFCFA) else Color(0xEB1E1814),
         shape = RoundedCornerShape(28.dp),
         title = {
             Text("Add CloudStream Repository", style = MaterialTheme.typography.titleLarge)

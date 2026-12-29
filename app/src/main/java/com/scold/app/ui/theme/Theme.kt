@@ -31,20 +31,20 @@ import androidx.compose.ui.unit.sp
  * - Live font scaling & UI density
  */
 object ScoldColors {
-    var Background by mutableStateOf(Color(0xFF05070C))
+    var Background by mutableStateOf(Color(0xFF0A0807))
         private set
-    var Surface by mutableStateOf(Color(0xCC0D111B))
+    var Surface by mutableStateOf(Color(0xCC161210))
         private set
-    var SurfaceElevated by mutableStateOf(Color(0xD9151B28))
+    var SurfaceElevated by mutableStateOf(Color(0xDB211B17))
         private set
-    var SurfaceBright by mutableStateOf(Color(0xE620283B))
+    var SurfaceBright by mutableStateOf(Color(0xE62E251F))
         private set
-    var Border by mutableStateOf(Color(0x28FFFFFF))
+    var Border by mutableStateOf(Color(0x2EFFF9F0))
         private set
 
-    var GlassFill by mutableStateOf(Color(0xA6141B29))
+    var GlassFill by mutableStateOf(Color(0xA61D1714))
         private set
-    var GlassFillElevated by mutableStateOf(Color(0xCC1B2334))
+    var GlassFillElevated by mutableStateOf(Color(0xC228201B))
         private set
 
     var isLightMode by mutableStateOf(false)
@@ -61,10 +61,16 @@ object ScoldColors {
 
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
 
-    val GlassSurface = Color(0xBD101521)
-    val GlassSurfaceLight = Color(0x28FFFFFF)
-    val GlassBorder = Color(0x26FFFFFF)
-    val GlassBorderStrong = Color(0x42FFFFFF)
+    val GlassSurface = Color(0xBD181310)
+    val GlassSurfaceLight = Color(0x2EFFF8EE)
+    val GlassBorder = Color(0x2BFFF9F0)
+    val GlassBorderStrong = Color(0x4DFFF9F0)
+
+    // Warm optical glass reflection accents (smoky brown / champagne / amber)
+    val GlassWarmTint = Color(0xFF3A2A1E)
+    val GlassAmberRim = Color(0xFFD9A773)
+    val GlassPearlHighlight = Color(0xFFFFF8EE)
+    val GlassShadowColor = Color(0xFF140D08)
 
     var Crimson by mutableStateOf(Color(0xFF4DA3FF))
         private set
@@ -89,19 +95,21 @@ object ScoldColors {
     var GlassEdgeBrush: Brush by mutableStateOf(
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.30f),
-                Color.White.copy(alpha = 0.08f),
-                Color(0xFF7C6EFF).copy(alpha = 0.16f)
+                Color(0xFFFFF8EE).copy(alpha = 0.38f),
+                Color(0xFFD9A773).copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.06f),
+                Color(0xFFD9A773).copy(alpha = 0.14f),
+                Color(0xFFFFF8EE).copy(alpha = 0.24f)
             )
         )
     )
         private set
 
-    var TextPrimary by mutableStateOf(Color(0xFFF6F8FC))
+    var TextPrimary by mutableStateOf(Color(0xFFFAF6F1))
         private set
-    var TextSecondary by mutableStateOf(Color(0xFFA8B3C6))
+    var TextSecondary by mutableStateOf(Color(0xFFC2B7AC))
         private set
-    var TextMuted by mutableStateOf(Color(0xFF6F7B90))
+    var TextMuted by mutableStateOf(Color(0xFF8A7E73))
         private set
 
     val Success = Color(0xFF34D399)
@@ -153,12 +161,12 @@ object ScoldColors {
         if (useLight) {
             when (backgroundStyle) {
                 "AMOLED" -> {
-                    Background = Color(0xFFFFFFFF)
-                    Surface = Color(0xFFF7F8FA)
-                    SurfaceElevated = Color(0xFFFFFFFF)
-                    SurfaceBright = Color(0xFFECEFF4)
-                    GlassFill = Color(0xE8FFFFFF)
-                    GlassFillElevated = Color(0xF5FFFFFF)
+                    Background = Color(0xFFFAF8F5)
+                    Surface = Color(0xFFF3EFEA)
+                    SurfaceElevated = Color(0xFFFFFDFB)
+                    SurfaceBright = Color(0xFFEBE5DD)
+                    GlassFill = Color(0xE6FFFDF9)
+                    GlassFillElevated = Color(0xF5FFFEFC)
                 }
                 "Midnight" -> {
                     Background = Color(0xFFE2EBF8)
@@ -169,36 +177,36 @@ object ScoldColors {
                     GlassFillElevated = Color(0xEBF4F8FE)
                 }
                 "Graphite" -> {
-                    Background = Color(0xFFE6E8EC)
-                    Surface = Color(0xFFF0F2F5)
-                    SurfaceElevated = Color(0xFFF8F9FB)
-                    SurfaceBright = Color(0xFFDCDFE5)
-                    GlassFill = Color(0xDCF2F4F7)
-                    GlassFillElevated = Color(0xEFFAFAFC)
+                    Background = Color(0xFFE8E4DF)
+                    Surface = Color(0xFFF0ECE7)
+                    SurfaceElevated = Color(0xFFF9F6F2)
+                    SurfaceBright = Color(0xFFDCD6CE)
+                    GlassFill = Color(0xDBF5F1EC)
+                    GlassFillElevated = Color(0xEFFBF9F6)
                 }
                 else -> {
-                    Background = Color(0xFFEEF2F9)
-                    Surface = Color(0xFFF6F8FC)
-                    SurfaceElevated = Color(0xFFFFFFFF)
-                    SurfaceBright = Color(0xFFE4EAF5)
-                    GlassFill = Color(0xD6FFFFFF)
-                    GlassFillElevated = Color(0xEBFFFFFF)
+                    Background = Color(0xFFF0EBE4)
+                    Surface = Color(0xFFF7F3EE)
+                    SurfaceElevated = Color(0xFFFFFCFA)
+                    SurfaceBright = Color(0xFFE6DED4)
+                    GlassFill = Color(0xD4FFFBF6)
+                    GlassFillElevated = Color(0xEBFFFDFA)
                 }
             }
-            Border = Color(0x220E121B)
-            TextPrimary = Color(0xFF0A0E17)
-            TextSecondary = Color(0xFF4A556A)
-            TextMuted = Color(0xFF727E94)
+            Border = Color(0x241B140E)
+            TextPrimary = Color(0xFF17120E)
+            TextSecondary = Color(0xFF564A40)
+            TextMuted = Color(0xFF817366)
         } else {
             when (backgroundStyle) {
                 "AMOLED" -> {
                     Background = Color(0xFF000000)
-                    Surface = Color(0xFF07080B)
-                    SurfaceElevated = Color(0xFF101218)
-                    SurfaceBright = Color(0xFF1A1E28)
-                    Border = Color(0x26FFFFFF)
-                    GlassFill = Color(0xC20A0C11)
-                    GlassFillElevated = Color(0xDB12151E)
+                    Surface = Color(0xFF0C0908)
+                    SurfaceElevated = Color(0xFF15110E)
+                    SurfaceBright = Color(0xFF211B16)
+                    Border = Color(0x2BFFF9F0)
+                    GlassFill = Color(0xB8110D0B)
+                    GlassFillElevated = Color(0xD11B1512)
                 }
                 "Midnight" -> {
                     Background = Color(0xFF071226)
@@ -210,27 +218,27 @@ object ScoldColors {
                     GlassFillElevated = Color(0xDA162B54)
                 }
                 "Graphite" -> {
-                    Background = Color(0xFF181A20)
-                    Surface = Color(0xFF22252E)
-                    SurfaceElevated = Color(0xFF2C303B)
-                    SurfaceBright = Color(0xFF373C4A)
-                    Border = Color(0x2EFFFFFF)
-                    GlassFill = Color(0xC4242832)
-                    GlassFillElevated = Color(0xDE2E3340)
+                    Background = Color(0xFF1A1715)
+                    Surface = Color(0xFF24201C)
+                    SurfaceElevated = Color(0xFF2F2A25)
+                    SurfaceBright = Color(0xFF3C352E)
+                    Border = Color(0x30FFF9F0)
+                    GlassFill = Color(0xBD26201C)
+                    GlassFillElevated = Color(0xD6322A24)
                 }
-                else -> { // Obsidian
-                    Background = Color(0xFF07090F)
-                    Surface = Color(0xFF10141E)
-                    SurfaceElevated = Color(0xFF171D2B)
-                    SurfaceBright = Color(0xFF222A3D)
-                    Border = Color(0x28FFFFFF)
-                    GlassFill = Color(0xB8131824)
-                    GlassFillElevated = Color(0xD41B2232)
+                else -> { // Obsidian — warm smoky charcoal / espresso glass
+                    Background = Color(0xFF0A0807)
+                    Surface = Color(0xFF161210)
+                    SurfaceElevated = Color(0xFF211B17)
+                    SurfaceBright = Color(0xFF2E251F)
+                    Border = Color(0x2EFFF9F0)
+                    GlassFill = Color(0xA61D1714)
+                    GlassFillElevated = Color(0xC228201B)
                 }
             }
-            TextPrimary = Color(0xFFF6F8FC)
-            TextSecondary = Color(0xFFA8B3C6)
-            TextMuted = Color(0xFF6F7B90)
+            TextPrimary = Color(0xFFFAF6F1)
+            TextSecondary = Color(0xFFC2B7AC)
+            TextMuted = Color(0xFF8A7E73)
         }
 
         if (dynamicPrimary != null) {
@@ -242,9 +250,10 @@ object ScoldColors {
             GlassEdgeBrush = if (gradientsOn) {
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
-                        Color.White.copy(alpha = if (useLight) 0.16f else 0.08f),
-                        dynamicPrimary.copy(alpha = 0.22f)
+                        GlassPearlHighlight.copy(alpha = if (useLight) 0.88f else 0.36f),
+                        GlassAmberRim.copy(alpha = if (useLight) 0.26f else 0.16f),
+                        Color.White.copy(alpha = if (useLight) 0.14f else 0.06f),
+                        dynamicPrimary.copy(alpha = 0.20f)
                     )
                 )
             } else {
@@ -305,9 +314,11 @@ object ScoldColors {
         GlassEdgeBrush = if (gradientsOn) {
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = if (useLight) 0.85f else 0.30f),
-                    Color.White.copy(alpha = if (useLight) 0.14f else 0.08f),
-                    AccentEnd.copy(alpha = 0.18f)
+                    GlassPearlHighlight.copy(alpha = if (useLight) 0.90f else 0.38f),
+                    GlassAmberRim.copy(alpha = if (useLight) 0.24f else 0.16f),
+                    Color.White.copy(alpha = if (useLight) 0.12f else 0.06f),
+                    GlassAmberRim.copy(alpha = if (useLight) 0.18f else 0.14f),
+                    GlassPearlHighlight.copy(alpha = if (useLight) 0.65f else 0.24f)
                 )
             )
         } else {

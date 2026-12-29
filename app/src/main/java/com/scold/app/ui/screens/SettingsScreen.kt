@@ -681,7 +681,7 @@ fun SettingsScreen(
                                                     .size(40.dp)
                                                     .clip(RoundedCornerShape(13.dp))
                                                     .background(
-                                                        if (ScoldColors.isLightMode) Color(0xFF1A202D)
+                                                        if (ScoldColors.isLightMode) Color(0xFF261D17)
                                                         else Color.White.copy(alpha = 0.11f)
                                                     )
                                                     .border(
@@ -994,25 +994,25 @@ private fun AppearanceSectionContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val options = listOf(
-                    Triple("Liquid Glass", "Translucent & glossy", Brush.linearGradient(listOf(Color(0x9E24344F), Color(0x660E1525)))),
-                    Triple("Frosted Glass", "Soft matte blur", Brush.verticalGradient(listOf(Color(0xE82A2E3A), Color(0xE01B1F29)))),
-                    Triple("Solid", "Opaque & crisp", Brush.verticalGradient(listOf(Color(0xFF1A1D24), Color(0xFF14171E))))
+                    Triple("Liquid Glass", "Translucent & glossy", Brush.linearGradient(listOf(Color(0xA63B2D22), Color(0x7016110D)))),
+                    Triple("Frosted Glass", "Soft matte blur", Brush.verticalGradient(listOf(Color(0xE8322922), Color(0xE01E1814)))),
+                    Triple("Solid", "Opaque & crisp", Brush.verticalGradient(listOf(Color(0xFF221C18), Color(0xFF171310))))
                 )
                 options.forEach { (name, desc, previewBrush) ->
                     val selected = s.uiSurfaceStyle == name
                     val previewFill = if (ScoldColors.isLightMode) {
                         when (name) {
                             "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
-                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEFAFBFD), Color(0xE4EDF1F8)))
-                            else -> Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x99DDE8FA)))
+                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEFAF7F2), Color(0xE4EDE5DC)))
+                            else -> Brush.linearGradient(listOf(Color(0xCCFFFDF9), Color(0x99EBDCCD)))
                         }
                     } else previewBrush
                     val previewBorder = when {
                         selected -> ScoldColors.Crimson
-                        ScoldColors.isLightMode -> Color(0x220E121B)
-                        name == "Liquid Glass" -> Color.White.copy(alpha = 0.36f)
-                        name == "Frosted Glass" -> Color.White.copy(alpha = 0.16f)
-                        else -> Color(0xFF2D323E)
+                        ScoldColors.isLightMode -> Color(0x241B140E)
+                        name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.42f)
+                        name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.20f)
+                        else -> Color(0xFF3A3028)
                     }
                     Column(
                         modifier = Modifier
@@ -2285,9 +2285,9 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Color(0xFF1A2942),
-                                ScoldColors.AccentEnd.copy(alpha = 0.36f),
-                                Color(0xFF0A0F1A)
+                                Color(0xFF2D2118),
+                                ScoldColors.GlassAmberRim.copy(alpha = 0.28f),
+                                Color(0xFF120E0B)
                             )
                         )
                     )
@@ -2318,7 +2318,7 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0x88141A28))
+                                .background(Color(0x88241C17))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                                 .padding(horizontal = 7.dp, vertical = 2.5.dp)
                         ) {
@@ -2330,7 +2330,7 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x88141A28))
+                                .background(Color(0x88241C17))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2461,7 +2461,7 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                                 .background(
                                     Brush.linearGradient(
                                         listOf(
-                                            Color(0xFF1F2B42),
+                                            Color(0xFF2E231B),
                                             ScoldColors.Crimson.copy(alpha = 0.22f + idx * 0.08f)
                                         )
                                     )
@@ -3036,7 +3036,7 @@ private fun AboutIconRow(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.10f))
+                .background(if (ScoldColors.isLightMode) Color(0xFF261D17) else Color.White.copy(alpha = 0.10f))
                 .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -3080,7 +3080,7 @@ private fun AccountSyncCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.11f))
+                        .background(if (ScoldColors.isLightMode) Color(0xFF261D17) else Color.White.copy(alpha = 0.11f))
                         .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -3160,7 +3160,7 @@ private fun AccountSyncCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (ScoldColors.isLightMode) Color(0xFF1A202D) else Color.White.copy(alpha = 0.11f))
+                        .background(if (ScoldColors.isLightMode) Color(0xFF261D17) else Color.White.copy(alpha = 0.11f))
                         .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {

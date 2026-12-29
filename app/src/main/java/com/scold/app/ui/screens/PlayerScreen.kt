@@ -1212,13 +1212,13 @@ fun PlayerOverlay(
 
             val surfaceBg = when {
                 isMinimalLayout -> Color.Transparent
-                isNetflixLayout -> Color(0xFF0A0C10).copy(alpha = (opacity * 0.76f).coerceIn(0.28f, 0.88f))
-                isAppleLayout -> Color(0xFF1A202D).copy(alpha = (opacity * 0.84f).coerceIn(0.32f, 0.92f))
-                else -> PlayerGlassBg.copy(alpha = (opacity * 0.95f).coerceIn(0.32f, 0.96f))
+                isNetflixLayout -> Color(0xFF120E0B).copy(alpha = (opacity * 0.78f).coerceIn(0.28f, 0.88f))
+                isAppleLayout -> Color(0xFF231B16).copy(alpha = (opacity * 0.84f).coerceIn(0.32f, 0.92f))
+                else -> PlayerGlassBg.copy(alpha = (opacity * 0.94f).coerceIn(0.32f, 0.96f))
             }
             val borderStroke: BorderStroke? = when {
                 isMinimalBtn || isNetflixLayout -> null
-                isAppleLayout -> BorderStroke(0.95.dp, Color.White.copy(alpha = 0.28f))
+                isAppleLayout -> BorderStroke(0.95.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.34f))
                 else -> BorderStroke(0.85.dp, PlayerGlassBorder)
             }
             val hPad = if (isCompactLayout) 14.dp else 20.dp
@@ -1472,7 +1472,7 @@ fun PlayerOverlay(
 
                         Surface(
                             shape = btnShape,
-                            color = if (isMinimalLayout) Color.Transparent else Color(0x7815171A).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
+                            color = if (isMinimalLayout) Color.Transparent else Color(0x80211914).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
                             border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .size((54 * cScale).dp)
@@ -1497,7 +1497,7 @@ fun PlayerOverlay(
                             }
                             Surface(
                                 shape = btnShape,
-                                color = if (isMinimalLayout) Color.White.copy(alpha = 0.14f) else Color(0x8A17191D).copy(alpha = (opacity * 0.88f).coerceIn(0.32f, 0.95f)),
+                                color = if (isMinimalLayout) Color.White.copy(alpha = 0.14f) else Color(0x94261D17).copy(alpha = (opacity * 0.88f).coerceIn(0.32f, 0.95f)),
                                 border = if (isMinimalBtn) null else BorderStroke(1.0.dp, Color.White.copy(alpha = 0.36f)),
                                 modifier = Modifier
                                     .size((76 * cScale).dp)
@@ -1527,7 +1527,7 @@ fun PlayerOverlay(
 
                         Surface(
                             shape = btnShape,
-                            color = if (isMinimalLayout) Color.Transparent else Color(0x7815171A).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
+                            color = if (isMinimalLayout) Color.Transparent else Color(0x80211914).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
                             border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .size((54 * cScale).dp)

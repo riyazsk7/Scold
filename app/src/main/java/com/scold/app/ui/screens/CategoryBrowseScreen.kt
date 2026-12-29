@@ -425,7 +425,7 @@ fun CategoryBrowseScreen(
                             onClick = onRefresh,
                             size = 38.dp,
                             iconSize = 18.dp,
-                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
+                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x6E201914) else Color(0x99261D17)
                         )
                         GlassCircleButton(
                             icon = Icons.Rounded.Search,
@@ -433,7 +433,7 @@ fun CategoryBrowseScreen(
                             onClick = onNavigateToSearch,
                             size = 38.dp,
                             iconSize = 18.dp,
-                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x66101521) else Color(0x99151C2A)
+                            containerColor = if (heroItems.isNotEmpty() && !headerSolid) Color(0x6E201914) else Color(0x99261D17)
                         )
                     }
                 }
