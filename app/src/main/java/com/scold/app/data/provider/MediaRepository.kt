@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.getQualityFromName
+import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.HomeLoadResult
 import com.scold.app.data.model.HomeSection
@@ -560,14 +561,32 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             else -> null
         }
 
+        val castMembers = this.actors.orEmpty()
+            .mapNotNull { data ->
+                val name = data.actor.name.trim()
+                if (name.isBlank()) return@mapNotNull null
+                CastMember(
+                    name = name,
+                    role = data.role?.name?.takeIf { it.isNotBlank() },
+                    imageUrl = MetadataEnricher.normalizeImageUrl(data.actor.image),
+                    character = data.roleString?.trim()?.takeIf { it.isNotBlank() }
+                )
+            }
+            .distinctBy { it.name.lowercase(Locale.US) }
+        val imdbFromSync = this.syncData.entries.firstOrNull { (k, v) ->
+            k.contains("imdb", ignoreCase = true) && v.trim().startsWith("tt")
+        }?.value?.trim()
+            ?: Regex("""\b(tt\d{6,10})\b""").find(this.url)?.groupValues?.get(1)
+
         return MediaDetails(
             title = this.name.trim(),
             url = this.url,
             providerName = this.apiName.ifBlank { fallbackProvider },
             type = this.type.name,
-            posterUrl = this.posterUrl?.takeIf { it.isNotBlank() },
-            backgroundUrl = (this.backgroundPosterUrl ?: this.posterUrl)?.takeIf { it.isNotBlank() },
-            logoUrl = this.logoUrl?.takeIf { it.isNotBlank() },
+            posterUrl = MetadataEnricher.normalizeImageUrl(this.posterUrl),
+            backgroundUrl = MetadataEnricher.normalizeImageUrl(this.backgroundPosterUrl)
+                ?: MetadataEnricher.normalizeImageUrl(this.posterUrl),
+            logoUrl = MetadataEnricher.normalizeImageUrl(this.logoUrl),
             posterHeaders = sanitizeHeaders(this.posterHeaders.orEmpty()),
             year = this.year,
             rating = formatScore(this.score),
@@ -575,7 +594,9 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             durationMinutes = this.duration?.takeIf { it > 0 },
             plot = this.plot?.trim()?.takeIf { it.isNotBlank() },
             tags = this.tags.orEmpty().map { it.trim() }.filter { it.isNotBlank() }.distinct(),
-            cast = this.actors.orEmpty().map { it.actor.name.trim() }.filter { it.isNotBlank() }.distinct(),
+            cast = castMembers.map { it.name },
+            castMembers = castMembers,
+            imdbId = imdbFromSync,
             movieDataUrl = movieData,
             episodes = episodes,
             recommendations = this.recommendations.orEmpty()

@@ -217,6 +217,59 @@ fun ScoldImage(
     }
 }
 
+/**
+ * Transparent PNG title logo loader with NO background fill and automatic fallback
+ * to crisp styled typography if the URL is missing, blank, or fails to decode.
+ */
+@Composable
+fun ScoldLogoImage(
+    url: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+    headers: Map<String, String> = emptyMap(),
+    alignment: Alignment = Alignment.CenterStart,
+    fallback: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    if (url.isNullOrBlank()) {
+        Box(modifier = modifier, contentAlignment = alignment) {
+            fallback()
+        }
+        return
+    }
+    val request = remember(url, headers) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(true)
+            .allowHardware(true)
+            .apply {
+                if (headers.isNotEmpty()) {
+                    headers.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
+                    }
+                }
+            }
+            .build()
+    }
+    coil.compose.SubcomposeAsyncImage(
+        model = request,
+        contentDescription = title,
+        contentScale = ContentScale.Fit,
+        alignment = alignment,
+        modifier = modifier,
+        loading = {
+            Box(contentAlignment = alignment) {
+                fallback()
+            }
+        },
+        error = {
+            Box(contentAlignment = alignment) {
+                fallback()
+            }
+        }
+    )
+}
+
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier) {
     val isLight = ScoldColors.isLightMode

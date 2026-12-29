@@ -117,6 +117,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var mediaRepository: MediaRepository
         private set
+    lateinit var metadataEnricher: com.scold.app.data.provider.MetadataEnricher
+        private set
     lateinit var downloadManager: DownloadManager
         private set
     lateinit var authSyncManager: AuthSyncManager
@@ -143,6 +145,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
             mirrorUrlTransform = repositoryManager::toJsDelivrMirror
         )
         mediaRepository = MediaRepository(pluginEngine)
+        metadataEnricher = com.scold.app.data.provider.MetadataEnricher(clientProvider = { httpClient })
         downloadManager = DownloadManager(
             context = this,
             store = store,

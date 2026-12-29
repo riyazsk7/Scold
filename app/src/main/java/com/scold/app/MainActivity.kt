@@ -565,7 +565,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             ScoldTab.entries.map { DockItemSpec(it.name, it.label, it.icon, it.selectedIcon) }
         }
         AnimatedVisibility(
-            visible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None,
+            visible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.76f, stiffness = 340f)) { it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -583,7 +583,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
 
         // Cinematic Details Overlay
         AnimatedVisibility(
-            visible = showDetails && !showPlayer,
+            visible = showDetails && !showPlayer && state.castProfile == null,
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 320f)) { it / 14 } + scaleIn(initialScale = 0.97f, animationSpec = tween(220)),
             exit = fadeOut(tween(150)) + slideOutVertically { it / 14 } + scaleOut(targetScale = 0.97f, animationSpec = tween(160))
         ) {
@@ -592,11 +592,33 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
                 onDismiss = viewModel::dismissDetails,
                 onToggleMyList = viewModel::toggleMyList,
                 onPlayClicked = viewModel::loadStreamsAndShowPicker,
+                onTriggerPrimaryAction = viewModel::triggerPrimaryAction,
                 onStreamSelected = viewModel::startPlayback,
                 onStreamDownload = viewModel::startDownload,
                 onDismissStreamPicker = viewModel::dismissStreamPicker,
-                onRecommendationClick = viewModel::openDetails
+                onRecommendationClick = viewModel::openDetails,
+                onCastClick = viewModel::openCastProfile
             )
+        }
+
+        // Cast Profile & Complete Filmography Overlay
+        AnimatedVisibility(
+            visible = state.castProfile != null && !showPlayer,
+            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.86f, stiffness = 330f)) { it / 12 } + scaleIn(initialScale = 0.97f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + slideOutVertically { it / 12 } + scaleOut(targetScale = 0.97f, animationSpec = tween(160))
+        ) {
+            state.castProfile?.let { profile ->
+                com.scold.app.ui.screens.CastProfileOverlay(
+                    profile = profile,
+                    showRatingBadges = state.settings.showRatingBadges,
+                    onDismiss = viewModel::dismissCastProfile,
+                    onPlayableItemClick = { item ->
+                        viewModel.dismissCastProfile()
+                        viewModel.openDetails(item)
+                    },
+                    onCreditClick = viewModel::openCastCredit
+                )
+            }
         }
 
         // Fullscreen Liquid Glass Video Player

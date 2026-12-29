@@ -1123,16 +1123,14 @@ fun PlayerOverlay(
 
                                     if (settings.playerShowTitleLogo) {
                                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            if (!request.logoUrl.isNullOrBlank()) {
-                                                ScoldImage(
-                                                    url = request.logoUrl,
-                                                    contentDescription = request.title,
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier
-                                                        .height(if (isCompactLayout) 28.dp else 34.dp)
-                                                        .widthIn(min = 90.dp, max = 230.dp)
-                                                )
-                                            } else {
+                                            com.scold.app.ui.components.ScoldLogoImage(
+                                                url = request.logoUrl,
+                                                title = request.title,
+                                                alignment = Alignment.CenterStart,
+                                                modifier = Modifier
+                                                    .height(if (isCompactLayout) 28.dp else 36.dp)
+                                                    .widthIn(min = 90.dp, max = 240.dp)
+                                            ) {
                                                 Text(
                                                     text = request.title.uppercase(),
                                                     color = Color.White,

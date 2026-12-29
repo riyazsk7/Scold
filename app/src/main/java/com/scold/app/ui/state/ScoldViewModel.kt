@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.scold.app.ScoldApp
+import com.scold.app.data.model.CastCredit
+import com.scold.app.data.model.CastMember
+import com.scold.app.data.model.CastProfileState
 import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.DownloadItem
@@ -144,7 +147,9 @@ data class ScoldUiState(
     val isLoadingCatalog: Boolean = false,
     val isLoadingMoreCatalog: Boolean = false,
     // In-Home "View more" unlimited section page state
-    val activeHomeSectionPage: HomeSectionPageState? = null
+    val activeHomeSectionPage: HomeSectionPageState? = null,
+    // Cast Profile overlay state (real bio + full Movies/Series filmography)
+    val castProfile: CastProfileState? = null
 )
 
 data class HomeSectionPageState(
@@ -161,11 +166,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private val repoManager = app.repositoryManager
     private val pluginEngine = app.pluginEngine
     private val mediaRepo = app.mediaRepository
+    private val metadataEnricher = app.metadataEnricher
     private val downloadManager = app.downloadManager
     private val authSyncManager = app.authSyncManager
 
     private val _uiState = MutableStateFlow(ScoldUiState())
     val uiState: StateFlow<ScoldUiState> = _uiState.asStateFlow()
+
+    private val detailsCache = object : LinkedHashMap<String, MediaDetails>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaDetails>?): Boolean =
+            size > 64
+    }
 
     private var searchJob: Job? = null
     private var catalogJob: Job? = null
@@ -174,6 +185,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private var directPlayJob: Job? = null
     private var homeJob: Job? = null
     private var detailsJob: Job? = null
+    private var detailsEnrichJob: Job? = null
+    private var castProfileJob: Job? = null
+    private var pendingActionJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -1214,42 +1228,314 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Details & Streams ---
+    // --- Details, Instant Cache, Enrichment, Cast Profile & Streams ---
+
+    private fun detailsCacheKey(providerName: String, url: String): String =
+        "${providerName.trim().lowercase()}::${url.trim()}"
+
+    private fun getCachedDetails(providerName: String, url: String): MediaDetails? =
+        synchronized(detailsCache) { detailsCache[detailsCacheKey(providerName, url)] }
+
+    private fun putCachedDetails(details: MediaDetails) {
+        synchronized(detailsCache) {
+            detailsCache[detailsCacheKey(details.providerName, details.url)] = details
+        }
+    }
+
+    private fun mergeDetailsWithEnrichment(base: MediaDetails, enriched: MediaDetails): MediaDetails {
+        val mergedCast = if (enriched.castMembers.isNotEmpty()) {
+            val byName = base.castMembers.associateBy { it.name.trim().lowercase() }
+            val out = linkedMapOf<String, CastMember>()
+            base.castMembers.forEach { m ->
+                val k = m.name.trim().lowercase()
+                val e = enriched.castMembers.firstOrNull { it.name.trim().lowercase() == k }
+                out[k] = m.copy(
+                    imageUrl = m.imageUrl?.takeIf { it.isNotBlank() } ?: e?.imageUrl,
+                    character = m.character?.takeIf { it.isNotBlank() } ?: e?.character,
+                    role = m.role?.takeIf { it.isNotBlank() } ?: e?.role
+                )
+            }
+            enriched.castMembers.forEach { e ->
+                val k = e.name.trim().lowercase()
+                if (k.isNotBlank() && !out.containsKey(k)) {
+                    out[k] = byName[k] ?: e
+                }
+            }
+            out.values.take(30)
+        } else base.castMembers
+
+        return base.copy(
+            logoUrl = base.logoUrl?.takeIf { it.isNotBlank() } ?: enriched.logoUrl,
+            backgroundUrl = when {
+                !base.backgroundUrl.isNullOrBlank() && base.backgroundUrl != base.posterUrl -> base.backgroundUrl
+                !enriched.backgroundUrl.isNullOrBlank() -> enriched.backgroundUrl
+                else -> base.backgroundUrl ?: base.posterUrl
+            },
+            plot = base.plot?.takeIf { it.isNotBlank() } ?: enriched.plot,
+            durationMinutes = base.durationMinutes ?: enriched.durationMinutes,
+            contentRating = base.contentRating?.takeIf { it.isNotBlank() } ?: enriched.contentRating,
+            rating = base.rating?.takeIf { it.isNotBlank() } ?: enriched.rating,
+            year = base.year ?: enriched.year,
+            tags = base.tags.ifEmpty { enriched.tags },
+            cast = mergedCast.map { it.name }.ifEmpty { base.cast },
+            castMembers = mergedCast,
+            imdbId = base.imdbId?.takeIf { it.isNotBlank() } ?: enriched.imdbId
+        )
+    }
 
     fun openDetails(item: MediaItem) {
         detailsJob?.cancel()
-        detailsJob = viewModelScope.launch {
+        detailsEnrichJob?.cancel()
+        pendingActionJob?.cancel()
+
+        val cached = getCachedDetails(item.providerName, item.url)
+        if (cached != null) {
             _uiState.update {
                 it.copy(
                     selectedPreviewItem = item,
-                    selectedDetails = null,
-                    isLoadingDetails = true,
+                    selectedDetails = cached,
+                    isLoadingDetails = false,
                     detailsError = null,
                     streamPickerVisible = false,
                     streamError = null
                 )
             }
+            val needsEnrich = cached.logoUrl.isNullOrBlank() ||
+                cached.castMembers.isEmpty() ||
+                cached.castMembers.none { !it.imageUrl.isNullOrBlank() }
+            if (needsEnrich) {
+                detailsEnrichJob = viewModelScope.launch {
+                    val enriched = runCatching { metadataEnricher.enrichDetails(cached) }.getOrNull() ?: return@launch
+                    val merged = mergeDetailsWithEnrichment(cached, enriched)
+                    putCachedDetails(merged)
+                    _uiState.update { cur ->
+                        val active = cur.selectedDetails
+                        if (active != null && active.url == cached.url && active.providerName == cached.providerName) {
+                            cur.copy(selectedDetails = mergeDetailsWithEnrichment(active, enriched))
+                        } else cur
+                    }
+                }
+            }
+            return
+        }
+
+        // Instant open: seed UI with preview item immediately — zero dead Loading wall!
+        val seedDetails = MediaDetails(
+            title = item.title,
+            url = item.url,
+            providerName = item.providerName,
+            type = item.type,
+            posterUrl = item.posterUrl,
+            backgroundUrl = item.backgroundUrl ?: item.posterUrl,
+            posterHeaders = item.posterHeaders,
+            year = item.year,
+            rating = item.rating,
+            plot = item.plot,
+            tags = item.tags
+        )
+        _uiState.update {
+            it.copy(
+                selectedPreviewItem = item,
+                selectedDetails = null,
+                isLoadingDetails = true,
+                detailsError = null,
+                streamPickerVisible = false,
+                streamError = null
+            )
+        }
+
+        // Run metadata enrichment (Title PNG + Cast portraits + IMDb ID) in PARALLEL with provider load()
+        detailsEnrichJob = viewModelScope.launch {
+            val enriched = runCatching { metadataEnricher.enrichDetails(seedDetails) }.getOrNull() ?: return@launch
+            _uiState.update { cur ->
+                if (cur.selectedPreviewItem?.url != item.url || cur.selectedPreviewItem.providerName != item.providerName) {
+                    return@update cur
+                }
+                val current = cur.selectedDetails
+                if (current != null) {
+                    val merged = mergeDetailsWithEnrichment(current, enriched)
+                    putCachedDetails(merged)
+                    cur.copy(selectedDetails = merged)
+                } else {
+                    // Show title PNG logo & cast photos immediately even before slow provider finishes!
+                    cur.copy(selectedDetails = enriched.copy(url = item.url, providerName = item.providerName))
+                }
+            }
+        }
+
+        detailsJob = viewModelScope.launch {
             val res = mediaRepo.loadDetails(item.url, item.providerName)
             res.onSuccess { details ->
-                // Preserve artwork/rating/plot from preview item if the provider left them blank
-                val merged = details.copy(
+                // Preserve artwork/rating/plot from preview item & any already-enriched logo/cast
+                val cur = _uiState.value.selectedDetails?.takeIf {
+                    it.url == item.url && it.providerName == item.providerName
+                }
+                val baseMerged = details.copy(
                     posterUrl = details.posterUrl ?: item.posterUrl,
-                    backgroundUrl = details.backgroundUrl ?: item.backgroundUrl ?: details.posterUrl ?: item.posterUrl,
+                    backgroundUrl = when {
+                        !details.backgroundUrl.isNullOrBlank() && details.backgroundUrl != details.posterUrl -> details.backgroundUrl
+                        !cur?.backgroundUrl.isNullOrBlank() -> cur?.backgroundUrl
+                        else -> item.backgroundUrl ?: details.posterUrl ?: item.posterUrl
+                    },
                     rating = details.rating ?: item.rating,
                     year = details.year ?: item.year,
                     plot = details.plot ?: item.plot,
                     posterHeaders = details.posterHeaders.ifEmpty { item.posterHeaders }
                 )
+                val merged = if (cur != null) mergeDetailsWithEnrichment(baseMerged, cur) else baseMerged
+                putCachedDetails(merged)
                 _uiState.update {
                     it.copy(selectedDetails = merged, isLoadingDetails = false)
                 }
+                // Second light enrichment pass if provider returned new year/imdbId that we didn't have in seed
+                val stillNeedsMeta = merged.logoUrl.isNullOrBlank() ||
+                    merged.castMembers.isEmpty() ||
+                    merged.castMembers.none { !it.imageUrl.isNullOrBlank() }
+                if (stillNeedsMeta) {
+                    detailsEnrichJob?.cancel()
+                    detailsEnrichJob = viewModelScope.launch {
+                        val enriched = runCatching { metadataEnricher.enrichDetails(merged) }.getOrNull() ?: return@launch
+                        val updated = mergeDetailsWithEnrichment(merged, enriched)
+                        putCachedDetails(updated)
+                        _uiState.update { st ->
+                            val active = st.selectedDetails
+                            if (active != null && active.url == merged.url && active.providerName == merged.providerName) {
+                                st.copy(selectedDetails = mergeDetailsWithEnrichment(active, enriched))
+                            } else st
+                        }
+                    }
+                }
             }.onFailure { err ->
+                // Keep enriched preview visible if we already fetched metadata; only show hard error if nothing loaded
+                val hasEnriched = _uiState.value.selectedDetails?.let {
+                    it.url == item.url && (!it.plot.isNullOrBlank() || it.castMembers.isNotEmpty() || !it.logoUrl.isNullOrBlank())
+                } == true
                 _uiState.update {
                     it.copy(
                         isLoadingDetails = false,
-                        detailsError = err.message ?: "Failed to load details"
+                        detailsError = if (hasEnriched) null else (err.message ?: "Failed to load details")
                     )
                 }
+                if (hasEnriched) {
+                    showStatus(err.message ?: "Could not load episodes from ${item.providerName}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Allows Watch Now, Choose Source, and Download to stay instantly tappable even while a
+     * cold provider fetch is still finishing in the background.
+     */
+    fun triggerPrimaryAction(
+        previewItem: MediaItem,
+        downloadMode: Boolean = false,
+        forcePicker: Boolean = false
+    ) {
+        val current = _uiState.value.selectedDetails
+        val readyEp = current?.let { det ->
+            val mediaId = "${det.providerName}::${det.url}"
+            val cw = _uiState.value.continueWatching.firstOrNull { it.id == mediaId }
+            val resumeEp = cw?.episodeData?.let { d -> det.episodes.firstOrNull { it.data == d } }
+            if (det.movieDataUrl == null) resumeEp ?: det.episodes.firstOrNull() else null
+        }
+        val readyData = current?.let { readyEp?.data ?: it.movieDataUrl ?: it.episodes.firstOrNull()?.data }
+        if (current != null && !readyData.isNullOrBlank()) {
+            loadStreamsAndShowPicker(current, readyData, readyEp, downloadMode, forcePicker)
+            return
+        }
+
+        // Wait seamlessly for the in-flight details fetch, then launch immediately
+        pendingActionJob?.cancel()
+        showStatus("Preparing ${previewItem.title}…")
+        pendingActionJob = viewModelScope.launch {
+            detailsJob?.join()
+            val det = _uiState.value.selectedDetails ?: getCachedDetails(previewItem.providerName, previewItem.url)
+            if (det == null) {
+                showStatus("Unable to fetch playable link from ${previewItem.providerName}")
+                return@launch
+            }
+            val mediaId = "${det.providerName}::${det.url}"
+            val cw = _uiState.value.continueWatching.firstOrNull { it.id == mediaId }
+            val resumeEp = cw?.episodeData?.let { d -> det.episodes.firstOrNull { it.data == d } }
+            val primaryEp = if (det.movieDataUrl == null) resumeEp ?: det.episodes.firstOrNull() else null
+            val primaryData = primaryEp?.data ?: det.movieDataUrl ?: det.episodes.firstOrNull()?.data
+            if (primaryData.isNullOrBlank()) {
+                showStatus("No playable episodes or video link found yet")
+                return@launch
+            }
+            loadStreamsAndShowPicker(det, primaryData, primaryEp, downloadMode, forcePicker)
+        }
+    }
+
+    fun openCastProfile(actor: CastMember) {
+        castProfileJob?.cancel()
+        val cached = metadataEnricher.getCachedCastProfile(actor.name)
+        if (cached != null) {
+            _uiState.update { it.copy(castProfile = cached) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                castProfile = CastProfileState(
+                    actor = actor,
+                    isLoading = true,
+                    highResImageUrl = actor.imageUrl
+                )
+            )
+        }
+        castProfileJob = viewModelScope.launch {
+            val st = _uiState.value
+            val localCatalog = buildList {
+                st.homeSections.forEach { addAll(it.items) }
+                addAll(st.myList)
+                addAll(st.catalogItems)
+                st.selectedDetails?.recommendations?.let { addAll(it) }
+            }.distinctBy { it.id }
+
+            val profile = metadataEnricher.fetchCastProfile(
+                actor = actor,
+                localCatalog = localCatalog,
+                searchExtensions = { q -> mediaRepo.search(q) }
+            )
+            _uiState.update { cur ->
+                if (cur.castProfile?.actor?.name.equals(actor.name, ignoreCase = true)) {
+                    cur.copy(castProfile = profile)
+                } else cur
+            }
+        }
+    }
+
+    fun dismissCastProfile() {
+        castProfileJob?.cancel()
+        castProfileJob = null
+        _uiState.update { it.copy(castProfile = null) }
+    }
+
+    fun openCastCredit(credit: CastCredit) {
+        val matched = credit.matchedItem
+        if (matched != null) {
+            dismissCastProfile()
+            openDetails(matched)
+            return
+        }
+        showStatus("Searching extensions for \"${credit.title}\"…")
+        viewModelScope.launch {
+            val hits = runCatching { mediaRepo.search(credit.title) }.getOrDefault(emptyList())
+            val normTarget = credit.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            val best = hits.firstOrNull {
+                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                n == normTarget && (credit.year == null || it.year == null || it.year == credit.year)
+            } ?: hits.firstOrNull {
+                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                n == normTarget || n.contains(normTarget) || normTarget.contains(n)
+            } ?: hits.firstOrNull()
+
+            if (best != null) {
+                dismissCastProfile()
+                openDetails(best)
+            } else {
+                showStatus("\"${credit.title}\" isn't available in your active extensions")
             }
         }
     }
@@ -1273,6 +1559,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissDetails() {
         detailsJob?.cancel()
         detailsJob = null
+        detailsEnrichJob?.cancel()
+        detailsEnrichJob = null
+        pendingActionJob?.cancel()
+        pendingActionJob = null
         _uiState.update {
             it.copy(
                 selectedPreviewItem = null,

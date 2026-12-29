@@ -1,9 +1,16 @@
 package com.scold.app.ui.screens
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,11 +43,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
@@ -60,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,8 +82,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,16 +94,57 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.GlassCircleButton
+import com.scold.app.ui.components.LiquidAtmosphereBackdrop
+import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.LiquidGlassPill
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
-import com.scold.app.ui.components.SmallPill
+import com.scold.app.ui.components.ScoldLogoImage
+import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+
+@Composable
+internal fun NonBlockingShimmerBar(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "top_sync_shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sync_shift"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(Color.White.copy(alpha = 0.06f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        (shift - 0.18f).coerceIn(0f, 1f) to Color.Transparent,
+                        shift.coerceIn(0f, 1f) to ScoldColors.CrimsonBright,
+                        (shift + 0.18f).coerceIn(0f, 1f) to Color.Transparent,
+                        1f to Color.Transparent
+                    )
+                )
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,10 +153,12 @@ fun DetailsOverlay(
     onDismiss: () -> Unit,
     onToggleMyList: (MediaItem) -> Unit,
     onPlayClicked: (MediaDetails, String, EpisodeItem?, Boolean, Boolean) -> Unit,
+    onTriggerPrimaryAction: (MediaItem, Boolean, Boolean) -> Unit,
     onStreamSelected: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onStreamDownload: (MediaDetails, StreamSource, EpisodeItem?) -> Unit,
     onDismissStreamPicker: () -> Unit,
-    onRecommendationClick: (MediaItem) -> Unit
+    onRecommendationClick: (MediaItem) -> Unit,
+    onCastClick: (CastMember) -> Unit
 ) {
     val context = LocalContext.current
     BackHandler { onDismiss() }
@@ -113,7 +169,7 @@ fun DetailsOverlay(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 300 }
     }
     val topBarBg by animateColorAsState(
-        targetValue = if (scrolledPastHero) ScoldColors.Background.copy(alpha = 0.92f) else Color.Transparent,
+        targetValue = if (scrolledPastHero) ScoldColors.Background.copy(alpha = 0.88f) else Color.Transparent,
         label = "details_topbar_bg"
     )
 
@@ -122,18 +178,20 @@ fun DetailsOverlay(
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
+        LiquidAtmosphereBackdrop(subtleOrbs = true)
+
         when {
-            state.detailsError != null -> {
+            state.detailsError != null && state.selectedDetails == null -> {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .padding(28.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = ScoldColors.Surface,
-                        border = BorderStroke(0.8.dp, ScoldColors.GlassBorder)
+                    LiquidGlassPanel(
+                        shape = RoundedCornerShape(26.dp),
+                        cornerRadiusForSheen = 26.dp,
+                        elevated = true
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
@@ -150,6 +208,7 @@ fun DetailsOverlay(
                             Text(
                                 state.detailsError,
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = ScoldColors.TextSecondary,
                                 textAlign = TextAlign.Center
                             )
                             Button(
@@ -165,10 +224,9 @@ fun DetailsOverlay(
                 }
             }
 
-            state.selectedDetails != null || (state.isLoadingDetails && preview != null) -> {
-                val isStillLoading = state.selectedDetails == null
+            state.selectedDetails != null || preview != null -> {
                 val details = state.selectedDetails ?: MediaDetails(
-                    title = preview?.title.orEmpty().ifBlank { "Loading…" },
+                    title = preview?.title.orEmpty(),
                     url = preview?.url.orEmpty(),
                     providerName = preview?.providerName.orEmpty(),
                     type = preview?.type ?: "Movie",
@@ -177,10 +235,11 @@ fun DetailsOverlay(
                     posterHeaders = preview?.posterHeaders.orEmpty(),
                     year = preview?.year,
                     rating = preview?.rating,
-                    plot = preview?.plot
+                    plot = preview?.plot,
+                    tags = preview?.tags.orEmpty()
                 )
                 val mediaId = "${details.providerName}::${details.url}"
-                val mediaItem = MediaItem(
+                val mediaItem = preview ?: MediaItem(
                     title = details.title,
                     url = details.url,
                     providerName = details.providerName,
@@ -190,11 +249,17 @@ fun DetailsOverlay(
                     type = details.type,
                     year = details.year,
                     rating = details.rating,
-                    plot = details.plot
+                    plot = details.plot,
+                    tags = details.tags
                 )
                 val inMyList = state.myList.any { it.id == mediaId }
                 val cwItem = state.continueWatching.firstOrNull { it.id == mediaId }
                 val hasEpisodes = details.episodes.isNotEmpty()
+                val castMembers = remember(details.castMembers, details.cast) {
+                    if (details.castMembers.isNotEmpty()) details.castMembers
+                    else details.cast.map { CastMember(name = it, role = "Cast") }
+                }
+                val hasCast = castMembers.isNotEmpty()
                 val seasons = remember(details.episodes) {
                     details.episodes.map { it.season }.distinct().sorted()
                 }
@@ -204,15 +269,17 @@ fun DetailsOverlay(
                 var reverseEpisodes by remember { mutableStateOf(false) }
                 var plotExpanded by remember(details.url) { mutableStateOf(false) }
 
-                val tabs = remember(hasEpisodes, details.recommendations.isNotEmpty()) {
+                val tabs = remember(hasEpisodes, hasCast, details.recommendations.isNotEmpty()) {
                     buildList {
                         add("Overview")
                         if (hasEpisodes) add("Episodes")
+                        if (hasCast) add("Cast")
                         if (details.recommendations.isNotEmpty()) add("Related")
                     }
                 }
-                var activeTabIndex by remember(details.url) {
-                    mutableIntStateOf(if (hasEpisodes) 1 else 0)
+                var activeTabIndex by remember(details.url) { mutableIntStateOf(0) }
+                LaunchedEffect(tabs.size) {
+                    if (activeTabIndex >= tabs.size) activeTabIndex = 0
                 }
 
                 val visibleEpisodes = remember(details.episodes, selectedSeason, reverseEpisodes) {
@@ -230,20 +297,20 @@ fun DetailsOverlay(
                 } else null
                 val primaryData = primaryEp?.data ?: details.movieDataUrl ?: details.episodes.firstOrNull()?.data
 
-                // iOS 26 real-time blurred ambient backdrop (gracefully falls back on API 24–30)
+                val heroBackdrop = details.backgroundUrl ?: details.posterUrl
+
+                // iOS 26/27 Real-Time Blurred Ambient Backdrop extending smoothly across full screen
                 Box(modifier = Modifier.fillMaxSize()) {
                     ScoldImage(
-                        url = details.backgroundUrl ?: details.posterUrl,
+                        url = heroBackdrop,
                         headers = details.posterHeaders,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(500.dp)
-                            .alpha(0.42f)
+                            .height(580.dp)
+                            .alpha(0.45f)
                             .let {
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                    it.blur(32.dp)
-                                } else it
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(36.dp) else it
                             }
                     )
                     Box(
@@ -252,17 +319,16 @@ fun DetailsOverlay(
                             .background(
                                 if (ScoldColors.gradientsEnabled) {
                                     Brush.verticalGradient(
-                                        listOf(
-                                            ScoldColors.Background.copy(alpha = 0.36f),
-                                            ScoldColors.Background.copy(alpha = 0.86f),
-                                            ScoldColors.Background
-                                        )
+                                        0f to ScoldColors.Background.copy(alpha = 0.25f),
+                                        0.38f to ScoldColors.Background.copy(alpha = 0.72f),
+                                        0.72f to ScoldColors.Background.copy(alpha = 0.94f),
+                                        1f to ScoldColors.Background
                                     )
                                 } else {
                                     Brush.verticalGradient(
                                         listOf(
-                                            ScoldColors.Background.copy(alpha = 0.82f),
-                                            ScoldColors.Background.copy(alpha = 0.82f)
+                                            ScoldColors.Background.copy(alpha = 0.80f),
+                                            ScoldColors.Background.copy(alpha = 0.80f)
                                         )
                                     )
                                 }
@@ -273,60 +339,58 @@ fun DetailsOverlay(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 64.dp)
+                    contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
-                    // 1. Unique Editorial Split-Poster Cinematic Hero
+                    // 1. Edge-to-Edge Immersive Hero + Floating Glass Poster + Transparent Title PNG
                     item(key = "details_hero") {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             ScoldImage(
-                                url = details.backgroundUrl ?: details.posterUrl,
+                                url = heroBackdrop,
                                 headers = details.posterHeaders,
                                 contentDescription = details.title,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(310.dp)
+                                    .height(356.dp)
                             )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(310.dp)
+                                    .height(356.dp)
                                     .background(
                                         if (ScoldColors.gradientsEnabled) {
                                             Brush.verticalGradient(
-                                                listOf(
-                                                    ScoldColors.Background.copy(alpha = 0.65f),
-                                                    ScoldColors.Background.copy(alpha = 0.22f),
-                                                    ScoldColors.Background.copy(alpha = 0.90f),
-                                                    ScoldColors.Background
-                                                )
+                                                0f to ScoldColors.Background.copy(alpha = 0.56f),
+                                                0.30f to ScoldColors.Background.copy(alpha = 0.14f),
+                                                0.72f to ScoldColors.Background.copy(alpha = 0.80f),
+                                                1f to ScoldColors.Background
                                             )
                                         } else {
                                             Brush.verticalGradient(
                                                 listOf(
-                                                    ScoldColors.Background.copy(alpha = 0.58f),
-                                                    ScoldColors.Background.copy(alpha = 0.58f)
+                                                    ScoldColors.Background.copy(alpha = 0.52f),
+                                                    ScoldColors.Background.copy(alpha = 0.52f)
                                                 )
                                             )
                                         }
                                     )
                             )
 
-                            // Signature Asymmetrical Poster + Editorial Stack
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 128.dp, start = 16.dp, end = 16.dp, bottom = 8.dp),
+                                    .padding(top = 152.dp, start = 16.dp, end = 16.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    shadowElevation = 20.dp,
-                                    border = BorderStroke(1.dp, ScoldColors.GlassEdgeBrush),
-                                    color = ScoldColors.SurfaceElevated,
+                                // Floating 5-layer Glass Poster
+                                Box(
                                     modifier = Modifier
-                                        .width(126.dp)
+                                        .width(124.dp)
                                         .aspectRatio(2f / 3f)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .border(1.1.dp, ScoldColors.GlassEdgeBrush, RoundedCornerShape(20.dp))
+                                        .adaptiveGlassSheen(cornerRadius = 20.dp, topAlpha = 0.22f)
                                 ) {
                                     ScoldImage(
                                         url = details.posterUrl ?: details.backgroundUrl,
@@ -334,95 +398,143 @@ fun DetailsOverlay(
                                         contentDescription = details.title,
                                         modifier = Modifier.fillMaxSize()
                                     )
+                                    details.rating?.let { r ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xCC07090F),
+                                            border = BorderStroke(0.6.dp, ScoldColors.Gold.copy(alpha = 0.45f)),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(7.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Star,
+                                                    contentDescription = null,
+                                                    tint = ScoldColors.Gold,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = r,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = ScoldColors.Gold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(bottom = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SmallPill(details.providerName, highlight = true)
-                                        SmallPill(details.type)
+                                    // Clean glass provider & format chips
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        LiquidGlassPill(selected = true, accentColor = ScoldColors.Crimson) {
+                                            Text(
+                                                text = details.providerName.ifBlank { "Source" },
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        LiquidGlassPill {
+                                            Text(
+                                                text = details.type,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ScoldColors.TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        details.contentRating?.let { cr ->
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color.White.copy(alpha = 0.10f),
+                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f))
+                                            ) {
+                                                Text(
+                                                    text = cr,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                     }
 
-                                    if (!details.logoUrl.isNullOrBlank()) {
-                                        ScoldImage(
-                                            url = details.logoUrl,
-                                            headers = details.posterHeaders,
-                                            contentDescription = details.title,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .fillMaxWidth(0.9f)
-                                                .height(54.dp)
-                                        )
-                                    } else {
+                                    // Transparent crisp Title PNG Logo (with zero dark rectangle + styled text fallback!)
+                                    ScoldLogoImage(
+                                        url = details.logoUrl,
+                                        title = details.title,
+                                        headers = details.posterHeaders,
+                                        alignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(64.dp)
+                                    ) {
                                         Text(
                                             text = details.title,
                                             style = MaterialTheme.typography.headlineMedium.copy(
-                                                fontSize = 24.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                lineHeight = 28.sp
+                                                fontSize = 25.sp,
+                                                fontWeight = FontWeight.Black,
+                                                lineHeight = 29.sp,
+                                                letterSpacing = (-0.4).sp,
+                                                color = Color.White,
+                                                shadow = Shadow(
+                                                    color = Color(0xCC000000),
+                                                    offset = Offset(0f, 3f),
+                                                    blurRadius = 10f
+                                                )
                                             ),
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
+                                    // Compact metadata row
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        details.rating?.let { r ->
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Star,
-                                                    contentDescription = null,
-                                                    tint = ScoldColors.Gold,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Text(
-                                                    r,
-                                                    color = ScoldColors.Gold,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 13.sp
-                                                )
-                                            }
-                                        }
                                         details.year?.let {
                                             Text(
-                                                it.toString(),
+                                                text = it.toString(),
+                                                color = ScoldColors.TextPrimary.copy(alpha = 0.88f),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        details.durationMinutes?.let { mins ->
+                                            Text("•", color = ScoldColors.TextMuted, fontSize = 11.sp)
+                                            val label = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
+                                            Text(
+                                                text = label,
                                                 color = ScoldColors.TextSecondary,
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.Medium
                                             )
                                         }
-                                        details.durationMinutes?.let { mins ->
-                                            val label = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
+                                        if (hasEpisodes) {
+                                            Text("•", color = ScoldColors.TextMuted, fontSize = 11.sp)
                                             Text(
-                                                label,
+                                                text = "${seasons.size}S · ${details.episodes.size}E",
                                                 color = ScoldColors.TextSecondary,
-                                                fontSize = 12.5.sp
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium
                                             )
-                                        }
-                                        details.contentRating?.let { cr ->
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = Color.White.copy(alpha = 0.08f),
-                                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f))
-                                            ) {
-                                                Text(
-                                                    cr,
-                                                    color = ScoldColors.TextPrimary,
-                                                    fontSize = 9.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -430,7 +542,7 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 2. Quick-Stats Glass Strip
+                    // 2. Elevated 5-Layer Liquid Glass Quick-Stats Strip
                     item(key = "quick_stats") {
                         val statItems = buildList {
                             details.rating?.let { add(Triple(Icons.Rounded.Star, "$it / 10", "Rating")) }
@@ -453,15 +565,18 @@ fun DetailsOverlay(
                                     )
                                 )
                             }
+                            if (hasCast) {
+                                add(Triple(Icons.Rounded.Groups, "${castMembers.size}", "Cast"))
+                            }
                             if (details.isComingSoon) {
                                 add(Triple(Icons.Rounded.Schedule, "Soon", "Status"))
                             }
                         }
                         if (statItems.size >= 2) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = ScoldColors.Surface,
-                                border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+                            LiquidGlassPanel(
+                                shape = RoundedCornerShape(22.dp),
+                                cornerRadiusForSheen = 22.dp,
+                                elevated = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -469,10 +584,19 @@ fun DetailsOverlay(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                        .padding(vertical = 13.dp, horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    statItems.forEach { (icon, value, label) ->
+                                    statItems.take(4).forEachIndexed { idx, (icon, value, label) ->
+                                        if (idx > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(0.7.dp)
+                                                    .height(26.dp)
+                                                    .background(ScoldColors.GlassBorder)
+                                            )
+                                        }
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -485,17 +609,17 @@ fun DetailsOverlay(
                                                     icon,
                                                     contentDescription = null,
                                                     tint = if (label == "Rating") ScoldColors.Gold else ScoldColors.CrimsonBright,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(13.5.dp)
                                                 )
                                                 Text(
-                                                    value,
+                                                    text = value,
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White
+                                                    color = ScoldColors.TextPrimary
                                                 )
                                             }
                                             Text(
-                                                label,
+                                                text = label,
                                                 fontSize = 10.sp,
                                                 color = ScoldColors.TextMuted
                                             )
@@ -506,7 +630,7 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 3. Primary Action Dock: White pill Watch/Resume + Glass actions
+                    // 3. Always-Active Action Dock (ZERO dead "Loading..." button!)
                     item(key = "actions") {
                         Column(
                             modifier = Modifier
@@ -519,39 +643,44 @@ fun DetailsOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Button(
-                                    onClick = {
-                                        if (!primaryData.isNullOrBlank()) {
-                                            onPlayClicked(details, primaryData, primaryEp, false, false)
-                                        }
-                                    },
-                                    enabled = !isStillLoading && !primaryData.isNullOrBlank(),
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.White,
-                                        contentColor = Color(0xFF07080B),
-                                        disabledContainerColor = Color.White.copy(alpha = 0.25f),
-                                        disabledContentColor = Color.White
-                                    ),
+                                // Luminous Instant Play / Resume Pill
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(50.dp)
-                                ) {
-                                    if (isStillLoading) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp)
+                                        .height(52.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    Color.White,
+                                                    Color(0xFFEAEFF7)
+                                                )
+                                            )
                                         )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Loading…", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    } else {
+                                        .border(
+                                            0.9.dp,
+                                            Color.White.copy(alpha = 0.85f),
+                                            CircleShape
+                                        )
+                                        .liquidClickable(pressedScale = 0.96f, haptic = true) {
+                                            if (!primaryData.isNullOrBlank()) {
+                                                onPlayClicked(details, primaryData, primaryEp, false, false)
+                                            } else {
+                                                onTriggerPrimaryAction(mediaItem, false, false)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Icon(
                                             Icons.Rounded.PlayArrow,
                                             contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
+                                            tint = Color(0xFF07090F),
+                                            modifier = Modifier.size(23.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = when {
                                                 cwItem != null && primaryEp != null -> "Resume S${primaryEp.season} E${primaryEp.episode}"
@@ -559,23 +688,26 @@ fun DetailsOverlay(
                                                 primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
                                                 else -> "Watch Now"
                                             },
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp
+                                            color = Color(0xFF07090F),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.5.sp
                                         )
                                     }
                                 }
 
                                 GlassCircleButton(
-                                    icon = androidx.compose.material.icons.Icons.Rounded.Tune,
+                                    icon = Icons.Rounded.Tune,
                                     contentDescription = "Choose Source",
                                     onClick = {
                                         if (!primaryData.isNullOrBlank()) {
                                             onPlayClicked(details, primaryData, primaryEp, false, true)
+                                        } else {
+                                            onTriggerPrimaryAction(mediaItem, false, true)
                                         }
                                     },
-                                    size = 50.dp,
+                                    size = 52.dp,
                                     iconSize = 20.dp,
-                                    tint = if (!primaryData.isNullOrBlank()) Color.White else ScoldColors.TextMuted,
+                                    tint = Color.White,
                                     containerColor = ScoldColors.SurfaceElevated
                                 )
 
@@ -583,7 +715,7 @@ fun DetailsOverlay(
                                     icon = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                     contentDescription = if (inMyList) "Saved" else "Add to List",
                                     onClick = { onToggleMyList(mediaItem) },
-                                    size = 50.dp,
+                                    size = 52.dp,
                                     iconSize = 22.dp,
                                     tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
                                     containerColor = if (inMyList) ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated
@@ -595,11 +727,13 @@ fun DetailsOverlay(
                                     onClick = {
                                         if (!primaryData.isNullOrBlank()) {
                                             onPlayClicked(details, primaryData, primaryEp, true, false)
+                                        } else {
+                                            onTriggerPrimaryAction(mediaItem, true, false)
                                         }
                                     },
-                                    size = 50.dp,
+                                    size = 52.dp,
                                     iconSize = 21.dp,
-                                    tint = if (!primaryData.isNullOrBlank()) Color.White else ScoldColors.TextMuted,
+                                    tint = Color.White,
                                     containerColor = ScoldColors.SurfaceElevated
                                 )
                             }
@@ -637,104 +771,133 @@ fun DetailsOverlay(
                         }
                     }
 
-                    // 4. Segmented Glass Tab Switcher
-                    item(key = "segmented_tabs") {
-                        Surface(
-                            shape = CircleShape,
-                            color = ScoldColors.Surface,
-                            border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Row(
+                    // 4. Ultra-Modern Glass Segmented Tab Bar (Overview | Episodes | Cast | Related)
+                    if (tabs.size > 1) {
+                        item(key = "segmented_tabs") {
+                            LiquidGlassPanel(
+                                shape = CircleShape,
+                                cornerRadiusForSheen = 28.dp,
+                                elevated = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                tabs.forEachIndexed { idx, label ->
-                                    val selected = idx == activeTabIndex
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (selected) Color.White else Color.Transparent,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(CircleShape)
-                                            .clickable { activeTabIndex = idx }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 9.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    tabs.forEachIndexed { idx, label ->
+                                        val selected = idx == activeTabIndex
+                                        val pillColor by animateColorAsState(
+                                            targetValue = if (selected) Color.White else Color.Transparent,
+                                            label = "tab_pill_bg"
                                         )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    when (tabs.getOrNull(activeTabIndex)) {
-                        "Overview" -> {
-                            if (!details.plot.isNullOrBlank()) {
-                                item(key = "plot") {
-                                    Column(
-                                        modifier = Modifier
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                            .clickable { plotExpanded = !plotExpanded }
-                                    ) {
-                                        Text(
-                                            text = "Synopsis",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White
+                                        val textColor by animateColorAsState(
+                                            targetValue = if (selected) Color(0xFF07090F) else ScoldColors.TextSecondary,
+                                            label = "tab_pill_text"
                                         )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = details.plot,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                lineHeight = 22.sp,
-                                                color = ScoldColors.TextSecondary
-                                            ),
-                                            maxLines = if (plotExpanded) Int.MAX_VALUE else 4,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (details.plot.length > 180) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = pillColor,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .clickable { activeTabIndex = idx }
+                                        ) {
                                             Text(
-                                                text = if (plotExpanded) "Show less" else "Read more",
+                                                text = label,
                                                 fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.padding(top = 4.dp)
+                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                color = textColor,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(vertical = 9.dp)
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+                    } else {
+                        item(key = "tabs_spacer") {
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
 
+                    when (tabs.getOrNull(activeTabIndex)) {
+                        "Overview" -> {
+                            // Synopsis in 5-layer Liquid Glass Panel
+                            if (!details.plot.isNullOrBlank()) {
+                                item(key = "plot") {
+                                    LiquidGlassPanel(
+                                        shape = RoundedCornerShape(22.dp),
+                                        cornerRadiusForSheen = 22.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                            .liquidClickable(pressedScale = 0.99f, haptic = false) {
+                                                plotExpanded = !plotExpanded
+                                            }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Text(
+                                                text = "Synopsis",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ScoldColors.TextPrimary
+                                                )
+                                            )
+                                            Text(
+                                                text = details.plot,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    lineHeight = 22.sp,
+                                                    color = ScoldColors.TextSecondary
+                                                ),
+                                                maxLines = if (plotExpanded) Int.MAX_VALUE else 4,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (details.plot.length > 170) {
+                                                Text(
+                                                    text = if (plotExpanded) "Show less" else "Read more",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ScoldColors.CrimsonBright
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Genres
                             if (details.tags.isNotEmpty()) {
                                 item(key = "tags") {
-                                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                                        Text("Genres", style = MaterialTheme.typography.titleMedium)
+                                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                        Text(
+                                            text = "Genres",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = ScoldColors.TextPrimary
+                                            )
+                                        )
                                         Spacer(Modifier.height(8.dp))
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             details.tags.take(12).forEach { tag ->
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = ScoldColors.SurfaceElevated,
-                                                    border = BorderStroke(0.7.dp, ScoldColors.GlassBorder)
-                                                ) {
+                                                LiquidGlassPill {
                                                     Text(
-                                                        tag,
+                                                        text = tag,
                                                         fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.Medium,
                                                         color = ScoldColors.TextPrimary,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                                                     )
                                                 }
                                             }
@@ -743,35 +906,85 @@ fun DetailsOverlay(
                                 }
                             }
 
-                            if (details.cast.isNotEmpty()) {
-                                item(key = "cast") {
-                                    Column(modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
-                                        Text(
-                                            "Cast",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                        )
-                                        Spacer(Modifier.height(10.dp))
+                            // Cast Photo Rail (tap any actor -> Cast Profile!)
+                            if (hasCast) {
+                                item(key = "cast_rail") {
+                                    Column(modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(3.5.dp)
+                                                        .height(17.dp)
+                                                        .clip(CircleShape)
+                                                        .background(ScoldColors.AccentBrush)
+                                                )
+                                                Text(
+                                                    text = "Cast & Crew",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ScoldColors.TextPrimary
+                                                    )
+                                                )
+                                            }
+                                            val castTabIdx = tabs.indexOf("Cast")
+                                            if (castTabIdx >= 0 && castMembers.size > 4) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable { activeTabIndex = castTabIdx }
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "View all",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = ScoldColors.CrimsonBright
+                                                    )
+                                                    Icon(
+                                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = ScoldColors.CrimsonBright,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(12.dp))
                                         LazyRow(
                                             contentPadding = PaddingValues(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            items(details.cast.take(15)) { actor ->
-                                                CastPillCard(actor)
+                                            items(castMembers.take(18), key = { it.name }) { member ->
+                                                CastPortraitCard(
+                                                    member = member,
+                                                    onClick = { onCastClick(member) },
+                                                    modifier = Modifier.width(96.dp)
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
 
+                            // Source Information Card
                             item(key = "source_info") {
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = ScoldColors.Surface,
-                                    border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+                                LiquidGlassPanel(
+                                    shape = RoundedCornerShape(22.dp),
+                                    cornerRadiusForSheen = 22.dp,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
@@ -779,26 +992,41 @@ fun DetailsOverlay(
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Layers,
                                                 contentDescription = null,
                                                 tint = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(17.dp)
                                             )
-                                            Text("Source Information", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                text = "Source Information",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ScoldColors.TextPrimary
+                                                )
+                                            )
                                         }
                                         Text(
-                                            "Extension: ${details.providerName}",
-                                            style = MaterialTheme.typography.bodySmall
+                                            text = "Extension: ${details.providerName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ScoldColors.TextSecondary
                                         )
                                         Text(
-                                            "Format: ${details.type}${if (hasEpisodes) " • ${seasons.size} season(s), ${details.episodes.size} episode(s)" else ""}",
-                                            style = MaterialTheme.typography.bodySmall
+                                            text = "Format: ${details.type}${if (hasEpisodes) " • ${seasons.size} season(s), ${details.episodes.size} episode(s)" else ""}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ScoldColors.TextSecondary
                                         )
+                                        details.imdbId?.let { id ->
+                                            Text(
+                                                text = "IMDb ID: $id",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ScoldColors.TextSecondary
+                                            )
+                                        }
                                         Text(
-                                            "Tip: Tap Watch Now to choose the best quality server (4K / 1080p / HLS).",
+                                            text = "Tip: Tap the sliders icon beside Watch Now to pick a server (4K / 1080p / HLS).",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ScoldColors.TextMuted
                                         )
@@ -822,22 +1050,15 @@ fun DetailsOverlay(
                                         ) {
                                             items(seasons) { season ->
                                                 val selected = season == selectedSeason
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = if (selected) ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated,
-                                                    border = BorderStroke(
-                                                        0.8.dp,
-                                                        if (selected) ScoldColors.Crimson else ScoldColors.GlassBorder
-                                                    ),
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { selectedSeason = season }
+                                                LiquidGlassPill(
+                                                    selected = selected,
+                                                    onClick = { selectedSeason = season }
                                                 ) {
                                                     Text(
-                                                        "Season $season",
+                                                        text = "Season $season",
                                                         fontSize = 12.sp,
                                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (selected) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                                                        color = if (selected) Color.White else ScoldColors.TextSecondary,
                                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                                     )
                                                 }
@@ -852,18 +1073,11 @@ fun DetailsOverlay(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            "${visibleEpisodes.size} Episodes",
+                                            text = "${visibleEpisodes.size} Episodes",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = ScoldColors.TextSecondary
                                         )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = ScoldColors.SurfaceElevated,
-                                            border = BorderStroke(0.6.dp, ScoldColors.GlassBorder),
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { reverseEpisodes = !reverseEpisodes }
-                                        ) {
+                                        LiquidGlassPill(onClick = { reverseEpisodes = !reverseEpisodes }) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -876,7 +1090,7 @@ fun DetailsOverlay(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
-                                                    if (reverseEpisodes) "Newest" else "Oldest",
+                                                    text = if (reverseEpisodes) "Newest" else "Oldest",
                                                     fontSize = 11.sp,
                                                     color = ScoldColors.TextPrimary
                                                 )
@@ -898,6 +1112,30 @@ fun DetailsOverlay(
                                     onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
                                     onDownload = { onPlayClicked(details, ep.data, ep, true, false) }
                                 )
+                            }
+                        }
+
+                        "Cast" -> {
+                            val rows = castMembers.chunked(3)
+                            items(rows.size, key = { idx -> "cast_grid_row_$idx" }) { idx ->
+                                val rowItems = rows[idx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowItems.forEach { member ->
+                                        CastPortraitCard(
+                                            member = member,
+                                            onClick = { onCastClick(member) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(3 - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
 
@@ -931,7 +1169,7 @@ fun DetailsOverlay(
                     }
                 }
 
-                // Unique Nuvio-Style Stream Selector Sheet with quality filters
+                // Stream Selector Bottom Sheet (5-layer Liquid Glass)
                 if (state.streamPickerVisible) {
                     var streamFilter by remember(state.foundStreams) { mutableStateOf("All") }
                     val filterOptions = remember(state.foundStreams) {
@@ -984,11 +1222,7 @@ fun DetailsOverlay(
                                     )
                                 }
                                 if (state.foundSubtitles.isNotEmpty()) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ScoldColors.SurfaceBright,
-                                        border = BorderStroke(0.6.dp, ScoldColors.GlassBorder)
-                                    ) {
+                                    LiquidGlassPill {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1015,22 +1249,15 @@ fun DetailsOverlay(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     items(filterOptions) { opt ->
                                         val selected = opt == streamFilter
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (selected) Color.White else ScoldColors.Surface,
-                                            border = BorderStroke(
-                                                0.7.dp,
-                                                if (selected) Color.White else ScoldColors.GlassBorder
-                                            ),
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { streamFilter = opt }
+                                        LiquidGlassPill(
+                                            selected = selected,
+                                            onClick = { streamFilter = opt }
                                         ) {
                                             Text(
-                                                opt,
+                                                text = opt,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (selected) Color(0xFF07080B) else ScoldColors.TextSecondary,
+                                                color = if (selected) Color.White else ScoldColors.TextSecondary,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                             )
                                         }
@@ -1063,10 +1290,10 @@ fun DetailsOverlay(
                                 }
 
                                 state.streamError != null && state.foundStreams.isEmpty() -> {
-                                    Surface(
+                                    LiquidGlassPanel(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color(0x1AFBBF24),
-                                        border = BorderStroke(0.8.dp, ScoldColors.Warning.copy(alpha = 0.4f)),
+                                        accentTinted = true,
+                                        accentColor = ScoldColors.Warning,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
@@ -1081,7 +1308,7 @@ fun DetailsOverlay(
                                 else -> {
                                     LazyColumn(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.height((filteredStreams.size * 72).coerceIn(80, 380).dp)
+                                        modifier = Modifier.height((filteredStreams.size * 74).coerceIn(80, 380).dp)
                                     ) {
                                         items(filteredStreams, key = { it.url }) { stream ->
                                             StreamSourceCard(
@@ -1109,105 +1336,131 @@ fun DetailsOverlay(
             }
         }
 
-        // Scroll-aware floating glass top bar
-        Row(
+        // Scroll-aware floating glass top bar + subtle non-blocking sync line
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(topBarBg)
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            GlassCircleButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                onClick = onDismiss,
-                size = 38.dp,
-                iconSize = 20.dp
-            )
-
-            AnimatedVisibility(
-                visible = scrolledPastHero && state.selectedDetails != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = state.selectedDetails?.title.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            if (state.selectedDetails != null) {
-                val details = state.selectedDetails
                 GlassCircleButton(
-                    icon = Icons.Rounded.Share,
-                    contentDescription = "Share",
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                "${details.title}${details.year?.let { " ($it)" }.orEmpty()} — ${details.url}"
-                            )
-                        }
-                        runCatching { context.startActivity(Intent.createChooser(send, "Share title")) }
-                    },
-                    size = 38.dp,
-                    iconSize = 18.dp
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onDismiss,
+                    size = 40.dp,
+                    iconSize = 20.dp
                 )
-            } else {
-                Spacer(Modifier.size(38.dp))
+
+                val barTitle = state.selectedDetails?.title ?: preview?.title.orEmpty()
+                AnimatedVisibility(
+                    visible = scrolledPastHero && barTitle.isNotBlank(),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Text(
+                        text = barTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = ScoldColors.TextPrimary
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                val shareDetails = state.selectedDetails
+                if (shareDetails != null) {
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Share,
+                        contentDescription = "Share",
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "${shareDetails.title}${shareDetails.year?.let { " ($it)" }.orEmpty()} — ${shareDetails.url}"
+                                )
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share title")) }
+                        },
+                        size = 40.dp,
+                        iconSize = 18.dp
+                    )
+                } else {
+                    Spacer(Modifier.size(40.dp))
+                }
+            }
+            if (state.isLoadingDetails) {
+                NonBlockingShimmerBar()
             }
         }
     }
 }
 
 @Composable
-private fun CastPillCard(name: String) {
-    val initials = remember(name) {
-        name.split(" ")
-            .filter { it.isNotBlank() }
-            .take(2)
-            .joinToString("") { it.first().uppercase() }
-            .ifBlank { "?" }
-    }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.GlassBorder)
+private fun CastPortraitCard(
+    member: CastMember,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .liquidClickable(pressedScale = 0.95f, haptic = true, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f / 4f)
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.9.dp, ScoldColors.GlassEdgeBrush, RoundedCornerShape(16.dp))
+                .adaptiveGlassSheen(cornerRadius = 16.dp, topAlpha = 0.14f)
         ) {
+            ActorPortraitImage(
+                url = member.imageUrl,
+                name = member.name,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(ScoldColors.SurfaceBright),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    initials,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ScoldColors.CrimsonBright
-                )
-            }
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x8805060A)))
+                    )
+            )
+        }
+        Text(
+            text = member.name,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = ScoldColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        member.character?.takeIf { it.isNotBlank() }?.let { ch ->
             Text(
-                name,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = ScoldColors.TextPrimary,
-                maxLines = 1
+                text = ch,
+                fontSize = 10.sp,
+                color = ScoldColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -1221,15 +1474,13 @@ private fun EpisodeCard(
     onPlay: () -> Unit,
     onDownload: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(0.7.dp, ScoldColors.GlassBorder),
+    LiquidGlassPanel(
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusForSheen = 18.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onPlay)
+            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPlay)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -1238,9 +1489,10 @@ private fun EpisodeCard(
         ) {
             Box(
                 modifier = Modifier
-                    .width(126.dp)
+                    .width(128.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
             ) {
                 ScoldImage(
                     url = episode.posterUrl ?: fallbackPoster,
@@ -1250,21 +1502,21 @@ private fun EpisodeCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x44000000)),
+                        .background(Color(0x40000000)),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xCCFFFFFF)),
+                            .background(Color(0xDDFFFFFF)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Rounded.PlayArrow,
                             contentDescription = "Play",
                             tint = Color(0xFF07080B),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -1352,19 +1604,19 @@ private fun StreamSourceCard(
     onDownloadClick: () -> Unit
 ) {
     val isUltra = stream.quality >= 1080
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ScoldColors.Surface,
-        border = BorderStroke(
-            0.8.dp,
-            if (stream.quality >= 2160) ScoldColors.Gold.copy(alpha = 0.5f)
-            else if (isUltra) ScoldColors.Crimson.copy(alpha = 0.45f)
-            else ScoldColors.GlassBorder
-        ),
+    val accent = when {
+        stream.quality >= 2160 -> ScoldColors.Gold
+        isUltra -> ScoldColors.Crimson
+        else -> ScoldColors.TextSecondary
+    }
+    LiquidGlassPanel(
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusForSheen = 18.dp,
+        accentTinted = isUltra,
+        accentColor = accent,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onPrimaryClick)
+            .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPrimaryClick)
     ) {
         Row(
             modifier = Modifier.padding(13.dp),
@@ -1392,13 +1644,13 @@ private fun StreamSourceCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    stream.name,
+                    text = stream.name,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    buildString {
+                    text = buildString {
                         append(stream.source)
                         append(" • ")
                         when {
@@ -1406,6 +1658,7 @@ private fun StreamSourceCard(
                             stream.isDash -> append("DASH Stream")
                             else -> append("Direct Video")
                         }
+                        stream.sizeLabel?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                     maxLines = 1,

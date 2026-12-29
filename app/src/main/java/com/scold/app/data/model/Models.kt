@@ -125,6 +125,40 @@ data class HomeLoadResult(
     val errors: List<ProviderError> = emptyList()
 )
 
+data class CastMember(
+    val name: String,
+    val role: String? = null,
+    val imageUrl: String? = null,
+    val character: String? = null
+)
+
+data class CastCredit(
+    val title: String,
+    val year: Int? = null,
+    val type: String = "Movie",
+    val role: String? = null,
+    val character: String? = null,
+    val posterUrl: String? = null,
+    val rating: String? = null,
+    val imdbId: String? = null,
+    val matchedItem: MediaItem? = null
+)
+
+data class CastProfileState(
+    val actor: CastMember,
+    val isLoading: Boolean = true,
+    val biography: String? = null,
+    val birthDate: String? = null,
+    val birthPlace: String? = null,
+    val deathDate: String? = null,
+    val knownFor: String? = null,
+    val highResImageUrl: String? = null,
+    val wikipediaUrl: String? = null,
+    val credits: List<CastCredit> = emptyList(),
+    val playableItems: List<MediaItem> = emptyList(),
+    val error: String? = null
+)
+
 data class MediaDetails(
     val title: String,
     val url: String,
@@ -141,6 +175,8 @@ data class MediaDetails(
     val plot: String? = null,
     val tags: List<String> = emptyList(),
     val cast: List<String> = emptyList(),
+    val castMembers: List<CastMember> = emptyList(),
+    val imdbId: String? = null,
     val movieDataUrl: String? = null,
     val episodes: List<EpisodeItem> = emptyList(),
     val recommendations: List<MediaItem> = emptyList(),
