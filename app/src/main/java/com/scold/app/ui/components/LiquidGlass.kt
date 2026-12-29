@@ -622,13 +622,19 @@ fun LiquidGlassPanel(
         accentColor = accentColor
     )
     val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.opticalSheenEnabled
-    val shadowMod = if (elevated && ScoldColors.glowEnabled && ScoldColors.glowIntensity > 0.05f && ScoldColors.surfaceStyle != "Solid" && !ScoldColors.isAmoledMode) {
+    val spreadFactor = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
+    val shadowMod = if (ScoldColors.shadowsEnabled && !ScoldColors.isAmoledMode) {
+        val baseElev = if (elevated) {
+            (spec.shadowElevation.value * (0.65f + 0.35f * ScoldColors.glowIntensity.coerceIn(0.2f, 1.8f)) * (0.6f + 0.4f * spreadFactor)).dp
+        } else {
+            (6f * (0.7f + 0.3f * spreadFactor)).dp
+        }
         modifier.shadow(
-            elevation = (spec.shadowElevation.value * ScoldColors.glowIntensity.coerceIn(0.2f, 1.8f)).dp,
+            elevation = baseElev.coerceIn(2.dp, 36.dp),
             shape = shape,
             clip = false,
-            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = (0.55f * ScoldColors.glowIntensity).coerceAtMost(0.85f)),
-            spotColor = Color.Black.copy(alpha = 0.72f)
+            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = if (ScoldColors.isLightMode) 0.30f else 0.72f),
+            spotColor = Color.Black.copy(alpha = if (ScoldColors.isLightMode) 0.28f else 0.85f)
         )
     } else modifier
     val base = shadowMod
@@ -742,6 +748,11 @@ fun LiquidGlassPill(
     }
     val showSheen = style == "Liquid Glass" && gradOn
     val base = modifier
+        .adaptiveShadow(
+            elevation = if (selected) 9.dp else 5.dp,
+            shape = CircleShape,
+            ambientAlpha = if (selected) 0.62f else 0.45f
+        )
         .clip(CircleShape)
         .background(fill, CircleShape)
         .border(0.85.dp, border, CircleShape)
@@ -793,66 +804,70 @@ fun LiquidAtmosphereBackdrop(
     } else 0.35f
 
     val orbScale = (if (style == "Frosted Glass") 0.52f else 1.0f) * glowAmt * (if (isAmoled) 0.32f else 1.0f)
+    val spread = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glow Intensity
+    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glow Intensity + Spread Area
     val warmOrb = ScoldColors.ThemeOrbA.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.45f))
     val espressoOrb = ScoldColors.ThemeOrbB.copy(alpha = ((if (isLight) 0.12f else 0.30f) * orbScale * refraction).coerceAtMost(0.55f))
     val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.14f) * orbScale * refraction).coerceAtMost(0.36f))
+    val blurDp = ((if (style == "Liquid Glass") 44f else 28f) * (0.65f + 0.35f * spread)).coerceIn(14f, 88f).dp
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
-            .liquidBlur(if (style == "Liquid Glass") 44.dp else 28.dp)
+            .liquidBlur(blurDp)
     ) {
         val w = size.width
         val h = size.height
         val x1 = w * (0.14f + 0.16f * drift)
         val y1 = h * (0.09f + 0.06f * drift)
+        val r1 = w * 0.78f * spread
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(warmOrb, espressoOrb.copy(alpha = espressoOrb.alpha * 0.6f), Color.Transparent),
                 center = Offset(x1, y1),
-                radius = w * 0.78f
+                radius = r1
             ),
-            radius = w * 0.78f,
+            radius = r1,
             center = Offset(x1, y1)
         )
         val x2 = w * (0.86f - 0.14f * drift)
         val y2 = h * (0.54f - 0.08f * drift)
+        val r2 = w * 0.72f * spread
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(espressoOrb, warmOrb.copy(alpha = warmOrb.alpha * 0.45f), Color.Transparent),
                 center = Offset(x2, y2),
-                radius = w * 0.72f
+                radius = r2
             ),
-            radius = w * 0.72f,
+            radius = r2,
             center = Offset(x2, y2)
         )
         val x3 = w * (0.36f + 0.12f * drift)
         val y3 = h * 0.92f
+        val r3 = w * 0.66f * spread
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(orbAccent, warmOrb.copy(alpha = warmOrb.alpha * 0.4f), Color.Transparent),
                 center = Offset(x3, y3),
-                radius = w * 0.66f
+                radius = r3
             ),
-            radius = w * 0.66f,
+            radius = r3,
             center = Offset(x3, y3)
         )
-        // Subtle diagonal refractive caustic sweep across Liquid Glass canvas
+        // Subtle refractive caustic sweep across Liquid Glass canvas matching active Gradient Style
         if (style == "Liquid Glass" && ScoldColors.opticalSheenEnabled && !isAmoled) {
             val causticAlpha = ((if (isLight) 0.12f else 0.055f) * refraction * glowAmt.coerceAtMost(1.4f)).coerceAtMost(0.18f)
             drawRect(
-                brush = Brush.linearGradient(
+                brush = ScoldColors.buildGradientBrush(
                     colors = listOf(
                         Color.Transparent,
                         ScoldColors.GlassAmberRim.copy(alpha = causticAlpha),
                         ScoldColors.GlassPearlHighlight.copy(alpha = causticAlpha * 0.72f),
                         Color.Transparent
                     ),
-                    start = Offset(w * (-0.12f + 0.24f * drift), 0f),
-                    end = Offset(w * (0.84f + 0.20f * drift), h * 0.74f)
+                    style = ScoldColors.gradientStyle
                 )
             )
         }
@@ -891,6 +906,31 @@ fun Modifier.adaptiveGlassSheen(
     isLight: Boolean = ScoldColors.isLightMode
 ): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.opticalSheenEnabled) {
     this.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = topAlpha, isLight = isLight)
+} else {
+    this
+}
+
+/**
+ * Global depth shadow modifier controlled by Appearance -> Shadows toggle.
+ * Scales smoothly with glowSpread and adapts to Dark/Light/AMOLED modes.
+ */
+fun Modifier.adaptiveShadow(
+    elevation: Dp = 10.dp,
+    shape: Shape = RoundedCornerShape(18.dp),
+    ambientAlpha: Float = 0.58f,
+    spotAlpha: Float = 0.74f,
+    clip: Boolean = false
+): Modifier = if (ScoldColors.shadowsEnabled) {
+    val spread = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
+    val scaledElev = (elevation.value * (0.72f + 0.28f * spread)).coerceIn(2f, 36f).dp
+    val lightFactor = if (ScoldColors.isLightMode) 0.42f else 1.0f
+    this.shadow(
+        elevation = scaledElev,
+        shape = shape,
+        clip = clip,
+        ambientColor = ScoldColors.GlassShadowColor.copy(alpha = (ambientAlpha * lightFactor).coerceIn(0f, 0.95f)),
+        spotColor = Color.Black.copy(alpha = (spotAlpha * lightFactor).coerceIn(0f, 0.95f))
+    )
 } else {
     this
 }

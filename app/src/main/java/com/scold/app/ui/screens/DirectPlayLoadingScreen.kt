@@ -88,6 +88,7 @@ import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldLogoImage
+import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.DirectPlayOverlayState
@@ -211,7 +212,7 @@ fun DirectPlayLoadingScreen(
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
-        val isWide = maxWidth >= 560.dp || maxWidth > maxHeight
+        val isWide = maxWidth >= 500.dp || maxWidth > maxHeight
 
         // 1. FULL-SCREEN EDGE-TO-EDGE POSTER / BACKDROP (clean & unblurred so artwork shines!)
         if (!artworkUrl.isNullOrBlank()) {
@@ -287,6 +288,7 @@ fun DirectPlayLoadingScreen(
 
             Row(
                 modifier = Modifier
+                    .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.65f)
                     .clip(CircleShape)
                     .background(if (isSolid) Color(0xDD1E1814) else Color(0x7A221A15))
                     .border(0.8.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f), CircleShape)

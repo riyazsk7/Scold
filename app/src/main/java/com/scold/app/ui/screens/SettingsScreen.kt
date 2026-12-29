@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -253,6 +254,9 @@ fun SettingsScreen(
     onSignUp: (String, String, String) -> Unit,
     onGetGoogleSignInIntent: () -> android.content.Intent = { android.content.Intent() },
     onGoogleSignInResult: (android.content.Intent?) -> Unit = {},
+    onGetDeviceGoogleAccountIntent: () -> android.content.Intent = { android.content.Intent() },
+    onDeviceGoogleAccountResult: (android.content.Intent?) -> Unit = {},
+    onGetAppSigningSha1: () -> String = { "" },
     onClearDriveConsentIntent: () -> Unit = {},
     onClearAuthError: () -> Unit = {},
     onSignOut: () -> Unit,
@@ -337,6 +341,14 @@ fun SettingsScreen(
         onGoogleSignInResult(result.data)
     }
 
+    val deviceGoogleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            onDeviceGoogleAccountResult(result.data)
+        }
+    }
+
     val driveConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -362,6 +374,14 @@ fun SettingsScreen(
             googleSignInLauncher.launch(onGetGoogleSignInIntent())
         }.onFailure { err ->
             onShowMessage("Google Sign-In unavailable: ${err.message}")
+        }
+    }
+
+    val launchDeviceGoogleAccount: () -> Unit = {
+        runCatching {
+            deviceGoogleLauncher.launch(onGetDeviceGoogleAccountIntent())
+        }.onFailure { err ->
+            onShowMessage("Could not open device Google accounts: ${err.message}")
         }
     }
 
@@ -628,7 +648,14 @@ fun SettingsScreen(
                                 }
                             },
                             onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } },
-                            onGoogleSignIn = launchGoogleSignIn
+                            onGoogleSignIn = launchGoogleSignIn,
+                            onUseDeviceGoogleAccount = launchDeviceGoogleAccount,
+                            appSha1 = remember { onGetAppSigningSha1() },
+                            onCopySha1 = { sha ->
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Scold SHA-1", sha))
+                                onShowMessage("Copied SHA-1: $sha")
+                            }
                         )
                     }
                 }
@@ -1268,12 +1295,88 @@ private fun AppearanceSectionContent(
                 subtitle = "Adjust ambient glow brightness across dock, panels & detail backdrops"
             ) { v -> onUpdate { it.copy(glowIntensity = v) } }
             Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Glow Spread Area",
+                valueLabel = "${(s.glowSpread * 100f).roundToInt()}%",
+                value = s.glowSpread,
+                valueRange = 0.4f..2.2f,
+                subtitle = "Expand or tighten ambient glow radius & shadow spread on every page"
+            ) { v -> onUpdate { it.copy(glowSpread = v) } }
+            Spacer(Modifier.height(8.dp))
+            ToggleRow(
+                "Shadows",
+                "Add depth shadows behind posters, icons, cards & controls across every page",
+                s.shadowsEnabled
+            ) { v -> onUpdate { it.copy(shadowsEnabled = v) } }
+            Spacer(Modifier.height(8.dp))
             ToggleRow(
                 "Optical Sheen",
                 "Enable specular meniscus arcs, Fresnel crown highlights & press glints",
                 s.opticalSheenEnabled
             ) { v -> onUpdate { it.copy(opticalSheenEnabled = v) } }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
+            Text("Gradient Style", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${ScoldColors.gradientStyleOptions.size} styles · changes gradient direction & flow app-wide",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextMuted
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ScoldColors.AccentBrush, RoundedCornerShape(14.dp))
+                    .border(0.85.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${s.gradientStyle} · ${s.gradientPreset}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (s.gradientPreset == "Arctic Ice" || s.gradientPreset == "Champagne") Color(0xFF17120E) else Color.White
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ScoldColors.gradientStyleOptions, key = { it }) { styleName ->
+                    val selected = s.gradientStyle == styleName
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) ScoldColors.AccentBrush
+                                else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated)),
+                                CircleShape
+                            )
+                            .border(
+                                width = if (selected) 1.6.dp else 0.8.dp,
+                                color = if (selected) Color.White.copy(alpha = 0.72f) else ScoldColors.Border,
+                                shape = CircleShape
+                            )
+                            .clickable { onUpdate { it.copy(gradientStyle = styleName) } }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                        Text(
+                            text = styleName,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else ScoldColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Text("Gradient Color Preset", style = MaterialTheme.typography.titleMedium)
             Text(
                 "${ScoldColors.gradientPresets.size} presets · tap any swatch to recolor gradients live",
@@ -1292,13 +1395,13 @@ private fun AppearanceSectionContent(
                     } else {
                         listOf(preset.start, preset.mid, preset.end)
                     }
-                    val isBrightPreset = preset.name == "Arctic Ice" || preset.name == "Champagne"
+                    val isBrightPreset = preset.name == "Arctic Ice" || preset.name == "Champagne" || preset.name == "Nordic Frost" || preset.name == "Mint Breeze" || preset.name == "Lavender Haze"
                     val presetInk = if (isBrightPreset) Color(0xFF17120E) else Color.White
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                Brush.linearGradient(swatchColors),
+                                ScoldColors.buildGradientBrush(swatchColors, s.gradientStyle),
                                 CircleShape
                             )
                             .border(
@@ -3289,6 +3392,9 @@ private fun AccountSyncCard(
     state: ScoldUiState,
     onShowAuth: () -> Unit,
     onGoogleSignIn: () -> Unit,
+    onUseDeviceGoogleAccount: () -> Unit = {},
+    appSha1: String = "",
+    onCopySha1: (String) -> Unit = {},
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
     onExport: () -> Unit,
@@ -3354,6 +3460,23 @@ private fun AccountSyncCard(
             }
             Spacer(Modifier.height(6.dp))
             OutlinedButton(
+                onClick = onUseDeviceGoogleAccount,
+                enabled = !state.isAuthBusy,
+                shape = CircleShape,
+                border = BorderStroke(0.9.dp, ScoldColors.Crimson.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = ScoldColors.CrimsonBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Use Device Google Account", color = ScoldColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
                 onClick = onShowAuth,
                 enabled = !state.isAuthBusy,
                 shape = CircleShape,
@@ -3370,13 +3493,30 @@ private fun AccountSyncCard(
                     border = BorderStroke(0.7.dp, ScoldColors.Danger.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = state.authError,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = ScoldColors.Danger,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = state.authError,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = ScoldColors.Danger
+                        )
+                        if (appSha1.isNotBlank() && state.authError.contains("SHA-1", ignoreCase = true)) {
+                            OutlinedButton(
+                                onClick = { onCopySha1(appSha1) },
+                                shape = CircleShape,
+                                border = BorderStroke(0.8.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Copy SHA-1", color = ScoldColors.Danger, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         } else {

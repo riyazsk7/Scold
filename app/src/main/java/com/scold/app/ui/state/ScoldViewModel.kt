@@ -364,6 +364,38 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getGoogleSignInIntent(): android.content.Intent = authSyncManager.buildGoogleSignInIntent()
 
+    fun getDeviceGoogleAccountIntent(): android.content.Intent = authSyncManager.buildDeviceAccountPickerIntent()
+
+    fun getAppSigningSha1(): String = authSyncManager.getAppSigningSha1()
+
+    fun handleDeviceGoogleAccountResult(data: android.content.Intent?) {
+        _uiState.update { it.copy(isAuthBusy = true, authError = null) }
+        authSyncManager.parseDeviceAccountResult(data).onSuccess { account ->
+            _uiState.update {
+                it.copy(
+                    activeAccount = account,
+                    isAuthBusy = false,
+                    authError = null,
+                    authSuccessToken = it.authSuccessToken + 1,
+                    statusMessage = "Linked ${account.email} (local profile until OAuth SHA-1 is added for Drive sync)"
+                )
+            }
+            syncNow(
+                silent = true,
+                explicitAccount = account,
+                preferSavedSettings = true,
+                fromLogin = true
+            )
+        }.onFailure { err ->
+            _uiState.update {
+                it.copy(
+                    isAuthBusy = false,
+                    authError = err.message ?: "No Google account selected"
+                )
+            }
+        }
+    }
+
     fun handleGoogleSignInResult(data: android.content.Intent?) {
         _uiState.update { it.copy(isAuthBusy = true, authError = null) }
         authSyncManager.parseGoogleSignInResult(data).onSuccess { account ->
@@ -383,12 +415,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             )
         }.onFailure { err ->
             val apiEx = err as? com.google.android.gms.common.api.ApiException
+            val sha1 = authSyncManager.getAppSigningSha1()
             val msg = when (apiEx?.statusCode) {
                 com.google.android.gms.common.api.CommonStatusCodes.CANCELED, 12501 -> {
                     _uiState.update { it.copy(isAuthBusy = false) }
                     return
                 }
-                10 -> "Google Sign-In not configured for this build (DEVELOPER_ERROR 10). Add Android OAuth client for com.scold.app + SHA-1 in Google Cloud Console."
+                10 -> "Cloud Google Sign-In needs Android OAuth client for com.scold.app with SHA-1:\n$sha1\nYou can also tap \"Use Device Google Account\" below right now."
                 7 -> "Network error while signing in with Google"
                 else -> err.message ?: "Google Sign-In failed"
             }
@@ -396,7 +429,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isAuthBusy = false,
                     authError = msg,
-                    statusMessage = msg
+                    statusMessage = if (apiEx?.statusCode == 10) "Tap Use Device Google Account or register SHA-1 in Cloud Console" else msg
                 )
             }
         }
@@ -2203,9 +2236,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         )
         val targetHost = tempRec?.hostGroup.orEmpty()
         val targetQuality = tempRec?.quality ?: 0
-        // Show the full-screen loading screen when watching for the first time OR when long-pressing Play
+        // Always open the landscape loading screen directly when resuming or playing a movie (or first watch / long press)
         val isFirstWatch = stickyKey == null && (tempRec == null || !tempRec.hasWatchedOnce)
-        val showLoadingOverlay = forceLoadingOverlay || isFirstWatch
+        val showLoadingOverlay = forceLoadingOverlay || isFirstWatch || resumeItem != null || episode == null
         val label = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else details.title
 
         directPlayJob = viewModelScope.launch {
@@ -2410,8 +2443,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         )
         val targetHost = tempRec?.hostGroup.orEmpty()
         val targetQuality = tempRec?.quality ?: 0
-        // Skip the full-screen loading popup when resuming a title with a previously selected source!
-        val showLoadingOverlay = stickyKey == null && (tempRec == null || !tempRec.hasWatchedOnce)
+        // Always open the landscape loading screen immediately on Keep Watching / Resume click, then load
+        val showLoadingOverlay = true
 
         directPlayJob = viewModelScope.launch {
             if (showLoadingOverlay) {

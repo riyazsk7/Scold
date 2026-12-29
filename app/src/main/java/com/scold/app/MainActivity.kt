@@ -138,7 +138,10 @@ class MainActivity : ComponentActivity() {
                         s.glowEnabled != value.glowEnabled ||
                         s.opticalSheenEnabled != value.opticalSheenEnabled ||
                         s.glowIntensity != value.glowIntensity ||
+                        s.glowSpread != value.glowSpread ||
+                        s.shadowsEnabled != value.shadowsEnabled ||
                         s.gradientPreset != value.gradientPreset ||
+                        s.gradientStyle != value.gradientStyle ||
                         s.glassColorTone != value.glassColorTone ||
                         s.glassRefractionStrength != value.glassRefractionStrength ||
                         s.dynamicColors != value.dynamicColors ||
@@ -175,7 +178,10 @@ class MainActivity : ComponentActivity() {
                 glowEnabled = themeConfig.glowEnabled,
                 opticalSheenEnabled = themeConfig.opticalSheenEnabled,
                 glowIntensity = themeConfig.glowIntensity,
+                glowSpread = themeConfig.glowSpread,
+                shadowsEnabled = themeConfig.shadowsEnabled,
                 gradientPreset = themeConfig.gradientPreset,
+                gradientStyle = themeConfig.gradientStyle,
                 glassColorTone = themeConfig.glassColorTone,
                 dynamicColors = themeConfig.dynamicColors,
                 backgroundStyle = themeConfig.backgroundStyle,
@@ -267,6 +273,28 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     val showPlayer = state.playerRequest != null
     val showDirectPlay = state.directPlayOverlay != null
     val showSectionPage = state.activeHomeSectionPage != null
+
+    val hostActivity = context as? android.app.Activity
+    LaunchedEffect(showDirectPlay, showPlayer, state.settings.fullscreenOrientation) {
+        if (showDirectPlay || showPlayer) {
+            hostActivity?.requestedOrientation = when (state.settings.fullscreenOrientation) {
+                "Landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                "Reverse" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            hostActivity?.window?.let { win ->
+                val controller = WindowCompat.getInsetsController(win, win.decorView)
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        } else {
+            hostActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            hostActivity?.window?.let { win ->
+                WindowCompat.getInsetsController(win, win.decorView)
+                    .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showDirectPlay && !showSectionPage) {
         subOverlay = SubOverlay.None
@@ -538,6 +566,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onSignUp = viewModel::signUpWithEmail,
                     onGetGoogleSignInIntent = viewModel::getGoogleSignInIntent,
                     onGoogleSignInResult = viewModel::handleGoogleSignInResult,
+                    onGetDeviceGoogleAccountIntent = viewModel::getDeviceGoogleAccountIntent,
+                    onDeviceGoogleAccountResult = viewModel::handleDeviceGoogleAccountResult,
+                    onGetAppSigningSha1 = viewModel::getAppSigningSha1,
                     onClearDriveConsentIntent = viewModel::clearPendingDriveConsentIntent,
                     onClearAuthError = viewModel::clearAuthError,
                     onSignOut = viewModel::signOut,

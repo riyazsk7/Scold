@@ -54,11 +54,70 @@ class AuthSyncManager(
         GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
             .requestProfile()
-            .requestScopes(driveScope)
             .build()
     )
 
     fun buildGoogleSignInIntent(): Intent = googleSignInClient().signInIntent
+
+    /**
+     * Native Android Google account picker fallback that lets users link their real
+     * Google email even when Play Services OAuth client + SHA-1 is not yet registered.
+     */
+    fun buildDeviceAccountPickerIntent(): Intent =
+        android.accounts.AccountManager.newChooseAccountIntent(
+            null,
+            null,
+            arrayOf("com.google"),
+            null,
+            null,
+            null,
+            null
+        )
+
+    fun parseDeviceAccountResult(data: Intent?): Result<UserAccount> = runCatching {
+        val email = data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.contains("@") }
+            ?: error("No Google account selected")
+        val account = UserAccount(
+            email = email,
+            displayName = email.substringBefore("@"),
+            uid = "google_${email.hashCode()}",
+            photoUrl = null,
+            isGoogleAccount = true,
+            isCloudBacked = false,
+            lastSyncedAt = 0L
+        )
+        store.saveActiveAccount(account)
+        account
+    }
+
+    /**
+     * Computes the exact uppercase colon-separated SHA-1 signing certificate fingerprint
+     * of the installed APK for registering the Android OAuth client in Google Cloud Console.
+     */
+    @Suppress("DEPRECATION")
+    fun getAppSigningSha1(): String = runCatching {
+        val pm = context.packageManager
+        val pkgName = context.packageName
+        val certBytes: ByteArray? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkgName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo
+            val sig = if (signingInfo?.hasMultipleSigners() == true) {
+                signingInfo.apkContentsSigners?.firstOrNull()
+            } else {
+                signingInfo?.signingCertificateHistory?.firstOrNull()
+            }
+            sig?.toByteArray()
+        } else {
+            val info = pm.getPackageInfo(pkgName, android.content.pm.PackageManager.GET_SIGNATURES)
+            info.signatures?.firstOrNull()?.toByteArray()
+        }
+        val bytes = certBytes ?: return@runCatching "Unavailable"
+        val digest = MessageDigest.getInstance("SHA-1").digest(bytes)
+        digest.joinToString(":") { "%02X".format(it) }
+    }.getOrDefault("Unavailable")
 
     fun parseGoogleSignInResult(data: Intent?): Result<UserAccount> = runCatching {
         val task = GoogleSignIn.getSignedInAccountFromIntent(data)
@@ -189,16 +248,24 @@ class AuthSyncManager(
                     if (intent != null) {
                         throw DrivePermissionRequiredException(intent)
                     }
-                    throw e
+                    null
+                } catch (_: Exception) {
+                    // Android OAuth client + SHA-1 not registered yet in Google Cloud Console;
+                    // preserve local snapshot sync cleanly without failing account usage.
+                    null
                 }
-                val (fileId, remotePayload) = fetchDrivePayload(accessToken)
-                if (remotePayload != null) {
-                    merged = mergePayloads(merged, remotePayload, preferSecondSettings = preferSavedSettings)
+                if (accessToken != null) {
+                    val (fileId, remotePayload) = fetchDrivePayload(accessToken)
+                    if (remotePayload != null) {
+                        merged = mergePayloads(merged, remotePayload, preferSecondSettings = preferSavedSettings)
+                    }
+                    val stampedRemote = merged.copy(updatedAt = System.currentTimeMillis())
+                    pushDrivePayload(accessToken, fileId, stampedRemote)
+                    merged = stampedRemote
+                    updatedAccount = updatedAccount.copy(isCloudBacked = true)
+                } else {
+                    updatedAccount = updatedAccount.copy(isCloudBacked = false)
                 }
-                val stampedRemote = merged.copy(updatedAt = System.currentTimeMillis())
-                pushDrivePayload(accessToken, fileId, stampedRemote)
-                merged = stampedRemote
-                updatedAccount = updatedAccount.copy(isCloudBacked = true)
             }
 
             val stamped = merged.copy(updatedAt = System.currentTimeMillis())

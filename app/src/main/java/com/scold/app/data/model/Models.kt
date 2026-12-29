@@ -338,7 +338,10 @@ data class ScoldSettings(
     val glowEnabled: Boolean = true,
     val opticalSheenEnabled: Boolean = true,
     val glowIntensity: Float = 1.0f, // 0.0..2.0 ambient glow strength
+    val glowSpread: Float = 1.0f, // 0.4..2.2 ambient glow spread area
+    val shadowsEnabled: Boolean = true, // global depth shadows behind posters, icons, cards & surfaces
     val gradientPreset: String = "Auto", // Auto, Sunset Gold, Cyber Neon, Oceanic, Aurora, etc.
+    val gradientStyle: String = "Diagonal", // Diagonal, Horizontal, Vertical, Reverse Diagonal, Radial, Sweep, Multi-Stop Silk, Duotone Split, Prism Edge, Aurora Wave
     val glassColorTone: String = "Dark Translucent", // Dark Translucent, Light Translucent, Crystal Clear, etc.
     val detailsAmbientEnabled: Boolean = true,
     val detailsPosterBlurEnabled: Boolean = true,
@@ -389,8 +392,8 @@ data class ScoldSettings(
     val fastStreamSelection: Boolean = true,
     val preferredSourceKey: String = "",
     // Player UI Customization, Layouts, Sliders & 3-Section Icon Placement
-    val playerLayoutStyle: String = "Cinema Glass", // Cinema Glass, Minimal Clean, Netflix Classic, Apple TV, Compact Pro
-    val playerSeekBarStyle: String = "Capsule White", // Capsule White, Accent Glow, Thin Line, Segmented
+    val playerLayoutStyle: String = "Cinema Glass", // Cinema Glass, Stremio, Nuvio, YouTube, Netflix, Prime Video, Minimal Clean, Apple TV
+    val playerSeekBarStyle: String = "Capsule White", // Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet
     val playerButtonShape: String = "Circle", // Circle, Rounded, Minimal
     val playerControlsOpacity: Float = 0.78f, // 0.35..1.0
     val playerCenterButtonScale: Float = 1.0f, // 0.80..1.25

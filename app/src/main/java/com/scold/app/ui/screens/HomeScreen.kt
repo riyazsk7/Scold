@@ -101,6 +101,7 @@ import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
@@ -1234,6 +1235,7 @@ private fun ReferenceKeepWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
+                .adaptiveShadow(elevation = 14.dp, shape = shape, ambientAlpha = 0.68f, spotAlpha = 0.85f)
                 .clip(shape)
                 .border(0.8.dp, Color.White.copy(alpha = 0.20f), shape)
                 .adaptiveGlassSheen(cornerRadius = cornerRadius, topAlpha = 0.14f)
@@ -1378,6 +1380,7 @@ private fun ReferencePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
+                .adaptiveShadow(elevation = 14.dp, shape = shape, ambientAlpha = 0.68f, spotAlpha = 0.85f)
                 .clip(shape)
                 .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
         ) {

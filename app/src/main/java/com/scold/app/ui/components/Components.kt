@@ -92,6 +92,7 @@ fun ScoldBrandMark(
         Box(
             modifier = Modifier
                 .size(29.dp)
+                .adaptiveShadow(elevation = 8.dp, shape = RoundedCornerShape(10.dp), ambientAlpha = 0.65f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(ScoldColors.AccentBrush)
                 .border(
@@ -139,6 +140,7 @@ fun GlassCircleButton(
     Box(
         modifier = modifier
             .size(size)
+            .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.80f)
             .clip(CircleShape)
             .background(
                 Brush.verticalGradient(
@@ -780,6 +782,7 @@ fun MediaPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
+                .adaptiveShadow(elevation = 14.dp, shape = cardShape, ambientAlpha = 0.68f, spotAlpha = 0.85f)
                 .clip(cardShape)
                 .border(
                     0.85.dp,

@@ -158,6 +158,7 @@ import com.scold.app.ui.components.PlayerActionRegistry
 import com.scold.app.ui.components.PlayerVerticalSlider
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
@@ -1201,29 +1202,20 @@ fun PlayerOverlay(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            val layout = settings.playerLayoutStyle
-            val isMinimalLayout = layout == "Minimal Clean"
-            val isNetflixLayout = layout == "Netflix Classic"
-            val isAppleLayout = layout == "Apple TV"
-            val isCompactLayout = false
-            val btnShape: Shape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 14.dp)
-            val isMinimalBtn = settings.playerButtonShape == "Minimal" || isMinimalLayout
             val opacity = settings.playerControlsOpacity.coerceIn(0.35f, 1.0f)
-
-            val surfaceBg = when {
-                isMinimalLayout -> Color.Transparent
-                isNetflixLayout -> Color(0xFF120E0B).copy(alpha = (opacity * 0.78f).coerceIn(0.28f, 0.88f))
-                isAppleLayout -> Color(0xFF231B16).copy(alpha = (opacity * 0.84f).coerceIn(0.32f, 0.92f))
-                else -> PlayerGlassBg.copy(alpha = (opacity * 0.94f).coerceIn(0.32f, 0.96f))
-            }
-            val borderStroke: BorderStroke? = when {
-                isMinimalBtn || isNetflixLayout -> null
-                isAppleLayout -> BorderStroke(0.95.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.34f))
-                else -> BorderStroke(0.85.dp, PlayerGlassBorder)
-            }
-            val hPad = if (isCompactLayout) 14.dp else 20.dp
-            val vPad = if (isCompactLayout) 10.dp else 14.dp
-            val barHeight = if (isCompactLayout) 40.dp else 46.dp
+            val design = PlayerActionRegistry.resolveDesignSpec(
+                layoutStyle = settings.playerLayoutStyle,
+                seekBarStyle = settings.playerSeekBarStyle,
+                opacity = opacity
+            )
+            val isMinimalLayout = design.isFlatControls
+            val btnShape: Shape = PlayerActionRegistry.resolveShape(settings.playerButtonShape, 14.dp)
+            val isMinimalBtn = settings.playerButtonShape == "Minimal" || design.isFlatControls
+            val surfaceBg = design.panelBg
+            val borderStroke: BorderStroke? = if (isMinimalBtn) null else design.panelBorder
+            val hPad = 20.dp
+            val vPad = 14.dp
+            val barHeight = 46.dp
             val cScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
 
             val dispatchPlayerAction: (String) -> Unit = { id ->
@@ -1247,7 +1239,7 @@ fun PlayerOverlay(
 
             val iconTintFor: (String) -> Color = { id ->
                 when {
-                    id == "subtitles" && selectedSubtitleUrl != null -> ScoldColors.CrimsonBright
+                    id == "subtitles" && selectedSubtitleUrl != null -> design.displayAccent
                     id == "next" && request.nextEpisode == null && request.allEpisodes.isEmpty() -> Color.White.copy(alpha = 0.45f)
                     else -> Color.White
                 }
@@ -1258,10 +1250,10 @@ fun PlayerOverlay(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = (0.62f * opacity).coerceIn(0.28f, 0.72f)),
+                            0.0f to Color.Black.copy(alpha = (design.topScrimAlpha * opacity).coerceIn(0.28f, 0.86f)),
                             0.35f to Color.Transparent,
                             0.68f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = (0.74f * opacity).coerceIn(0.35f, 0.84f))
+                            1.0f to Color.Black.copy(alpha = (design.bottomScrimAlpha * opacity).coerceIn(0.35f, 0.90f))
                         )
                     )
                     .displayCutoutPadding()
@@ -1276,6 +1268,7 @@ fun PlayerOverlay(
                             .align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
                             .size(50.dp)
+                            .adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.65f)
                             .liquidClickable(pressedScale = 0.92f, haptic = true) { isLocked = false }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1283,7 +1276,74 @@ fun PlayerOverlay(
                         }
                     }
                 } else {
-                    // --- TOP BAR (Left Title/Logo + Right Customizable Top Icons) ---
+                    // --- TOP BAR (centered title for Netflix, X-Ray tag for Prime Video, flat for YouTube/Minimal) ---
+                    if (design.centerTitleTop) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .align(Alignment.CenterStart)
+                                    .clip(CircleShape)
+                                    .liquidClickable(pressedScale = 0.90f, haptic = true) {
+                                        onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                        onClose()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            if (settings.playerShowTitleLogo) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .widthIn(max = 320.dp)
+                                ) {
+                                    Text(
+                                        text = request.title,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = episodeSubtitle,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (settings.playerTopIcons.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    settings.playerTopIcons.forEach { id ->
+                                        PlayerActionRegistry.get(id)?.let { spec ->
+                                            TopBarIconButton(
+                                                icon = spec.icon,
+                                                contentDescription = if (id == "aspect") "Aspect ($aspectLabel)" else spec.label,
+                                                tint = iconTintFor(id)
+                                            ) { dispatchPlayerAction(id) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1301,14 +1361,18 @@ fun PlayerOverlay(
                                 border = if (isMinimalLayout) null else borderStroke,
                                 modifier = Modifier
                                     .widthIn(max = 390.dp)
-                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp, topAlpha = 0.19f, isLight = false) else m }
+                                    .let { m ->
+                                        if (!isMinimalLayout && design.useGlassSheen) {
+                                            m.adaptiveGlassSheen(cornerRadius = if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp, topAlpha = 0.19f, isLight = false)
+                                        } else m
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(
                                         start = if (isMinimalLayout) 2.dp else 10.dp,
                                         end = if (settings.playerShowTitleLogo) 18.dp else 6.dp,
-                                        top = if (isCompactLayout) 6.dp else 8.dp,
-                                        bottom = if (isCompactLayout) 6.dp else 9.dp
+                                        top = 8.dp,
+                                        bottom = 9.dp
                                     ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1338,14 +1402,14 @@ fun PlayerOverlay(
                                                 title = request.title,
                                                 alignment = Alignment.CenterStart,
                                                 modifier = Modifier
-                                                    .height(if (isCompactLayout) 28.dp else 36.dp)
+                                                    .height(36.dp)
                                                     .widthIn(min = 90.dp, max = 240.dp)
                                             ) {
                                                 Text(
                                                     text = request.title.uppercase(),
                                                     color = Color.White,
                                                     fontWeight = FontWeight.Black,
-                                                    fontSize = if (isCompactLayout) 15.sp else 18.sp,
+                                                    fontSize = 18.sp,
                                                     letterSpacing = 0.6.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -1364,6 +1428,21 @@ fun PlayerOverlay(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
+                                                if (design.showXRayTag) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .border(0.7.dp, Color(0xFF00A8E1).copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                                            .background(Color(0xFF00A8E1).copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            "X-Ray",
+                                                            color = Color(0xFF4CD3FF),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        )
+                                                    }
+                                                }
                                                 if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank()) {
                                                     Box(
                                                         modifier = Modifier
@@ -1410,7 +1489,7 @@ fun PlayerOverlay(
                                 modifier = Modifier
                                     .padding(top = 4.dp)
                                     .height(barHeight)
-                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
+                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -1430,15 +1509,17 @@ fun PlayerOverlay(
                             }
                         }
                     }
+                    }
 
                     // --- LEFT INTERACTIVE BRIGHTNESS SLIDER ---
+                    val hasAccentSeek = design.seekFillColors.first() != Color.White
                     if (settings.playerShowSideSliders && settings.playerBrightnessGesture) {
                         PlayerVerticalSlider(
                             value = brightnessLevel,
                             isVolume = false,
                             controlsOpacity = opacity,
                             buttonShape = settings.playerButtonShape,
-                            accentGlow = settings.playerSeekBarStyle == "Accent Glow",
+                            accentGlow = hasAccentSeek,
                             onValueChange = applyBrightness,
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
@@ -1454,7 +1535,7 @@ fun PlayerOverlay(
                             isVolume = true,
                             controlsOpacity = opacity,
                             buttonShape = settings.playerButtonShape,
-                            accentGlow = settings.playerSeekBarStyle == "Accent Glow",
+                            accentGlow = hasAccentSeek,
                             onValueChange = applyVolume,
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
@@ -1472,10 +1553,11 @@ fun PlayerOverlay(
 
                         Surface(
                             shape = btnShape,
-                            color = if (isMinimalLayout) Color.Transparent else Color(0x80211914).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
-                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
+                            color = design.centerBtnBg,
+                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .size((54 * cScale).dp)
+                                .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
                                 .liquidClickable(pressedScale = 0.90f, haptic = true) {
                                     val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
                                     exoPlayer.seekTo(target)
@@ -1490,18 +1572,19 @@ fun PlayerOverlay(
                         Box(contentAlignment = Alignment.Center) {
                             if (isBuffering && settings.playerShowBufferSpinner) {
                                 CircularProgressIndicator(
-                                    color = if (settings.playerSeekBarStyle == "Accent Glow") ScoldColors.CrimsonBright else Color.White,
+                                    color = design.spinnerColor,
                                     strokeWidth = 2.6.dp,
                                     modifier = Modifier.size((88 * cScale).dp)
                                 )
                             }
                             Surface(
                                 shape = btnShape,
-                                color = if (isMinimalLayout) Color.White.copy(alpha = 0.14f) else Color(0x94261D17).copy(alpha = (opacity * 0.88f).coerceIn(0.32f, 0.95f)),
-                                border = if (isMinimalBtn) null else BorderStroke(1.0.dp, Color.White.copy(alpha = 0.36f)),
+                                color = design.playBtnBg,
+                                border = if (isMinimalBtn) null else BorderStroke(1.05.dp, design.displayAccent.copy(alpha = 0.50f)),
                                 modifier = Modifier
                                     .size((76 * cScale).dp)
-                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
+                                    .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 14.dp, shape = btnShape, ambientAlpha = 0.72f) else m }
+                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
                                     .liquidClickable(pressedScale = 0.92f, haptic = true) {
                                         if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
                                             exoPlayer.pause()
@@ -1527,10 +1610,11 @@ fun PlayerOverlay(
 
                         Surface(
                             shape = btnShape,
-                            color = if (isMinimalLayout) Color.Transparent else Color(0x80211914).copy(alpha = (opacity * 0.72f).coerceIn(0.28f, 0.85f)),
-                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.30f)),
+                            color = design.centerBtnBg,
+                            border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .size((54 * cScale).dp)
+                                .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
                                 .liquidClickable(pressedScale = 0.90f, haptic = true) {
                                     val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
                                     val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
@@ -1549,13 +1633,13 @@ fun PlayerOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter),
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactLayout) 6.dp else 10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ReferenceSeekBar(
                             positionMs = positionMs,
                             bufferedMs = bufferedMs,
                             durationMs = durationMs,
-                            seekBarStyle = settings.playerSeekBarStyle,
+                            design = design,
                             onSeek = { targetMs ->
                                 positionMs = targetMs
                                 exoPlayer.seekTo(targetMs)
@@ -1579,8 +1663,8 @@ fun PlayerOverlay(
                                 color = surfaceBg,
                                 border = borderStroke,
                                 modifier = Modifier
-                                    .height(if (isCompactLayout) 36.dp else 42.dp)
-                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
+                                    .height(42.dp)
+                                    .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
                             ) {
                                 Box(
                                     modifier = Modifier.padding(horizontal = 15.dp),
@@ -1589,7 +1673,7 @@ fun PlayerOverlay(
                                     Text(
                                         text = "${formatTime(positionMs)} / $rightTimeLabel",
                                         color = Color.White,
-                                        fontSize = if (isCompactLayout) 11.sp else 12.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         softWrap = false
@@ -1608,7 +1692,7 @@ fun PlayerOverlay(
                                     modifier = Modifier
                                         .weight(1f, fill = false)
                                         .height(barHeight)
-                                        .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
+                                        .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1900,7 +1984,7 @@ private fun ReferenceSeekBar(
     positionMs: Long,
     bufferedMs: Long,
     durationMs: Long,
-    seekBarStyle: String = "Capsule White",
+    design: PlayerActionRegistry.PlayerDesignSpec,
     onSeek: (Long) -> Unit,
     onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -1952,30 +2036,22 @@ private fun ReferenceSeekBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val trackHeight = when (seekBarStyle) {
-            "Thin Line" -> if (isDragging) 4.dp else 2.5.dp
-            "Segmented" -> if (isDragging) 7.5.dp else 6.dp
-            else -> if (isDragging) 5.5.dp else 4.dp
-        }
-        val thumbSize = when (seekBarStyle) {
-            "Thin Line" -> if (isDragging) 14.dp else 10.dp
-            "Segmented" -> if (isDragging) 18.dp else 15.dp
-            else -> if (isDragging) 17.dp else 14.dp
-        }
+        val trackHeight = (if (isDragging) design.trackHeightDp + 1.8f else design.trackHeightDp).dp
+        val thumbSize = (if (isDragging) design.thumbSizeDp + 4f else design.thumbSizeDp).dp
         val usableWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
-        val fillBrush = if (seekBarStyle == "Accent Glow") {
-            Brush.horizontalGradient(listOf(ScoldColors.Crimson, ScoldColors.AccentEnd))
+        val fillBrush = if (design.seekFillColors.size >= 2) {
+            ScoldColors.buildGradientBrush(design.seekFillColors, "Horizontal")
         } else {
             Brush.horizontalGradient(listOf(Color.White, Color.White))
         }
-        val thumbColor = if (seekBarStyle == "Accent Glow") ScoldColors.CrimsonBright else Color.White
+        val thumbColor = design.seekThumbColor
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeight)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (seekBarStyle == "Segmented") 0.28f else 0.24f))
+                .background(Color.White.copy(alpha = 0.25f))
         )
         if (bufferedFraction > 0f) {
             Box(
@@ -1983,7 +2059,7 @@ private fun ReferenceSeekBar(
                     .fillMaxWidth(bufferedFraction)
                     .height(trackHeight)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (seekBarStyle == "Segmented") 0.56f else 0.42f))
+                    .background(Color.White.copy(alpha = 0.44f))
             )
         }
         if (activeFraction > 0f) {
@@ -2000,6 +2076,7 @@ private fun ReferenceSeekBar(
                 modifier = Modifier
                     .offset(x = usableWidth * activeFraction)
                     .size(thumbSize)
+                    .adaptiveShadow(elevation = 6.dp, shape = CircleShape, ambientAlpha = 0.6f)
                     .clip(CircleShape)
                     .background(thumbColor)
             )

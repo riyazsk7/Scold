@@ -243,12 +243,11 @@ fun LiquidGlassDock(
             modifier = Modifier
                 .weight(1f)
                 .height(baseHeight)
-                .shadow(
+                .adaptiveShadow(
                     elevation = dockElevation,
                     shape = dockShape,
-                    clip = false,
-                    ambientColor = ScoldColors.GlassShadowColor.copy(alpha = 0.72f),
-                    spotColor = Color.Black.copy(alpha = 0.80f)
+                    ambientAlpha = 0.72f,
+                    spotAlpha = 0.80f
                 )
                 .clip(dockShape)
                 .background(dockFill, dockShape)
@@ -427,6 +426,7 @@ fun LiquidGlassDock(
                                     .drawWithContent {
                                         // Soft internal illumination halo beneath active optical glass lens
                                         if (glowOn && glowAmt > 0.02f && surfaceStyle != "Solid" && !isLight) {
+                                            val haloRadius = maxOf(size.width, size.height) * 0.85f * ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
                                             drawCircle(
                                                 brush = Brush.radialGradient(
                                                     colors = listOf(
@@ -435,9 +435,9 @@ fun LiquidGlassDock(
                                                         Color.Transparent
                                                     ),
                                                     center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                                    radius = maxOf(size.width, size.height) * 0.85f
+                                                    radius = haloRadius
                                                 ),
-                                                radius = maxOf(size.width, size.height) * 0.85f,
+                                                radius = haloRadius,
                                                 center = Offset(size.width * 0.5f, size.height * 0.48f)
                                             )
                                         }
@@ -584,12 +584,11 @@ fun LiquidGlassDock(
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .size(baseHeight)
-                    .shadow(
+                    .adaptiveShadow(
                         elevation = dockElevation,
                         shape = gearShape,
-                        clip = false,
-                        ambientColor = ScoldColors.GlassShadowColor.copy(alpha = 0.72f),
-                        spotColor = Color.Black.copy(alpha = 0.80f)
+                        ambientAlpha = 0.72f,
+                        spotAlpha = 0.80f
                     )
                     .clip(gearShape)
                     .background(dockFill, gearShape)

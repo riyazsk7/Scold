@@ -65,10 +65,19 @@ object ScoldColors {
     var glowIntensity by mutableStateOf(1.0f)
         private set
 
+    var glowSpread by mutableStateOf(1.0f)
+        private set
+
+    var shadowsEnabled by mutableStateOf(true)
+        private set
+
     var isAmoledMode by mutableStateOf(false)
         private set
 
     var gradientPreset by mutableStateOf("Auto")
+        private set
+
+    var gradientStyle by mutableStateOf("Diagonal")
         private set
 
     var glassColorTone by mutableStateOf("Dark Translucent")
@@ -84,6 +93,19 @@ object ScoldColors {
         private set
 
     val surfaceStyleOptions = listOf("Liquid Glass", "Frosted Glass", "Solid")
+
+    val gradientStyleOptions = listOf(
+        "Diagonal",
+        "Horizontal",
+        "Vertical",
+        "Reverse Diagonal",
+        "Radial",
+        "Sweep",
+        "Multi-Stop Silk",
+        "Duotone Split",
+        "Prism Edge",
+        "Aurora Wave"
+    )
 
     var GlassSurface by mutableStateOf(Color(0xBD121316))
         private set
@@ -129,7 +151,10 @@ object ScoldColors {
     private var lastGlowEnabled: Boolean? = null
     private var lastSheenEnabled: Boolean? = null
     private var lastGlowIntensity: Float? = null
+    private var lastGlowSpread: Float? = null
+    private var lastShadowsEnabled: Boolean? = null
     private var lastGradientPreset: String = ""
+    private var lastGradientStyle: String = ""
     private var lastGlassColorTone: String = ""
     private var lastDetailsAmbient: Boolean? = null
     private var lastDetailsPosterBlur: Boolean? = null
@@ -194,8 +219,61 @@ object ScoldColors {
         GradientPreset("Solar Flare", Color(0xFFF59E0B), Color(0xFFEF4444), Color(0xFFDB2777)),
         GradientPreset("Arctic Ice", Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF38BDF8)),
         GradientPreset("Champagne", Color(0xFFFFF3E0), Color(0xFFE8C39E), Color(0xFFB88B58)),
-        GradientPreset("Midnight Rose", Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFF43F5E))
+        GradientPreset("Midnight Rose", Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFF43F5E)),
+        GradientPreset("Netflix Red", Color(0xFFE50914), Color(0xFFB20710), Color(0xFFFF4D4D)),
+        GradientPreset("Prime Azure", Color(0xFF00A8E1), Color(0xFF0073A8), Color(0xFF4CD3FF)),
+        GradientPreset("Stremio Violet", Color(0xFF7B5BF5), Color(0xFF5A3AD8), Color(0xFFA78BFA)),
+        GradientPreset("YouTube Crimson", Color(0xFFFF0000), Color(0xFFCC0000), Color(0xFFFF5E5E)),
+        GradientPreset("Synthwave", Color(0xFFFF2A85), Color(0xFF9D4EDD), Color(0xFF3A86FF)),
+        GradientPreset("Obsidian Gold", Color(0xFFD4AF37), Color(0xFFF5D76E), Color(0xFF8C6D1F)),
+        GradientPreset("Lavender Haze", Color(0xFFC4B5FD), Color(0xFFA78BFA), Color(0xFFF0ABFC)),
+        GradientPreset("Mint Breeze", Color(0xFF6EE7B7), Color(0xFF34D399), Color(0xFF2DD4BF)),
+        GradientPreset("Coral Reef", Color(0xFFFF7E5F), Color(0xFFFEB47B), Color(0xFFFF5F6D)),
+        GradientPreset("Electric Lime", Color(0xFFA3E635), Color(0xFF22C55E), Color(0xFF14B8A6)),
+        GradientPreset("Deep Ocean", Color(0xFF0EA5E9), Color(0xFF2563EB), Color(0xFF1E3A8A)),
+        GradientPreset("Blood Moon", Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFF97316)),
+        GradientPreset("Nordic Frost", Color(0xFFCBD5E1), Color(0xFF93C5FD), Color(0xFF3B82F6)),
+        GradientPreset("Copper Ember", Color(0xFFB45309), Color(0xFFD97706), Color(0xFFFBBF24))
     )
+
+    fun buildGradientBrush(
+        colors: List<Color>,
+        style: String = gradientStyle
+    ): Brush {
+        val safe = if (colors.size >= 2) colors else listOf(Crimson, AccentEnd)
+        val first = safe.first()
+        val mid = safe[safe.size / 2]
+        val last = safe.last()
+        return when (style) {
+            "Horizontal" -> Brush.horizontalGradient(safe)
+            "Vertical" -> Brush.verticalGradient(safe)
+            "Reverse Diagonal" -> Brush.linearGradient(
+                colors = safe,
+                start = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, 0f),
+                end = androidx.compose.ui.geometry.Offset(0f, Float.POSITIVE_INFINITY)
+            )
+            "Radial" -> Brush.radialGradient(colors = safe)
+            "Sweep" -> Brush.sweepGradient(colors = safe + first)
+            "Multi-Stop Silk" -> Brush.linearGradient(
+                colors = listOf(first, first.copy(alpha = 0.88f), mid, last.copy(alpha = 0.92f), first)
+            )
+            "Duotone Split" -> Brush.horizontalGradient(
+                0.0f to first,
+                0.48f to first,
+                0.52f to last,
+                1.0f to last
+            )
+            "Prism Edge" -> Brush.linearGradient(
+                colors = listOf(last, first, Color.White.copy(alpha = 0.72f), mid, last)
+            )
+            "Aurora Wave" -> Brush.linearGradient(
+                colors = listOf(first, mid, last, mid, first),
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(800f, 320f)
+            )
+            else -> Brush.linearGradient(colors = safe) // Diagonal
+        }
+    }
 
     data class GlassTonePalette(
         val name: String,
@@ -433,7 +511,10 @@ object ScoldColors {
         glowOn: Boolean = true,
         sheenOn: Boolean = true,
         glowLevel: Float = 1.0f,
+        glowSpreadLevel: Float = 1.0f,
+        shadowsOn: Boolean = true,
         gradPresetName: String = "Auto",
+        gradStyleName: String = "Diagonal",
         glassToneName: String = "Dark Translucent",
         detailsAmbientOn: Boolean = true,
         detailsPosterBlurOn: Boolean = true,
@@ -448,7 +529,10 @@ object ScoldColors {
             lastGlowEnabled == glowOn &&
             lastSheenEnabled == sheenOn &&
             lastGlowIntensity == glowLevel &&
+            lastGlowSpread == glowSpreadLevel &&
+            lastShadowsEnabled == shadowsOn &&
             lastGradientPreset == gradPresetName &&
+            lastGradientStyle == gradStyleName &&
             lastGlassColorTone == glassToneName &&
             lastDetailsAmbient == detailsAmbientOn &&
             lastDetailsPosterBlur == detailsPosterBlurOn &&
@@ -463,7 +547,10 @@ object ScoldColors {
         lastGlowEnabled = glowOn
         lastSheenEnabled = sheenOn
         lastGlowIntensity = glowLevel
+        lastGlowSpread = glowSpreadLevel
+        lastShadowsEnabled = shadowsOn
         lastGradientPreset = gradPresetName
+        lastGradientStyle = gradStyleName
         lastGlassColorTone = glassToneName
         lastDetailsAmbient = detailsAmbientOn
         lastDetailsPosterBlur = detailsPosterBlurOn
@@ -474,7 +561,10 @@ object ScoldColors {
         glowEnabled = glowOn
         opticalSheenEnabled = sheenOn
         glowIntensity = glowLevel.coerceIn(0f, 2.0f)
+        glowSpread = glowSpreadLevel.coerceIn(0.4f, 2.2f)
+        shadowsEnabled = shadowsOn
         gradientPreset = gradPresetName
+        gradientStyle = gradStyleName
         glassColorTone = glassToneName
         detailsAmbientEnabled = detailsAmbientOn
         detailsPosterBlurEnabled = detailsPosterBlurOn
@@ -609,7 +699,7 @@ object ScoldColors {
         }
 
         AccentBrush = if (gradientsOn) {
-            Brush.linearGradient(listOf(Crimson, GradientMid, AccentEnd))
+            buildGradientBrush(listOf(Crimson, GradientMid, AccentEnd), gradStyleName)
         } else {
             Brush.verticalGradient(listOf(Crimson, Crimson))
         }
@@ -694,7 +784,10 @@ fun ScoldTheme(
     glowEnabled: Boolean = true,
     opticalSheenEnabled: Boolean = true,
     glowIntensity: Float = 1.0f,
+    glowSpread: Float = 1.0f,
+    shadowsEnabled: Boolean = true,
     gradientPreset: String = "Auto",
+    gradientStyle: String = "Diagonal",
     glassColorTone: String = "Dark Translucent",
     detailsAmbientEnabled: Boolean = true,
     detailsPosterBlurEnabled: Boolean = true,
@@ -723,7 +816,10 @@ fun ScoldTheme(
         glowOn = glowEnabled,
         sheenOn = opticalSheenEnabled,
         glowLevel = glowIntensity,
+        glowSpreadLevel = glowSpread,
+        shadowsOn = shadowsEnabled,
         gradPresetName = gradientPreset,
+        gradStyleName = gradientStyle,
         glassToneName = glassColorTone,
         detailsAmbientOn = detailsAmbientEnabled,
         detailsPosterBlurOn = detailsPosterBlurEnabled,

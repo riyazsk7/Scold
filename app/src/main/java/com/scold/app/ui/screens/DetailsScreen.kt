@@ -118,6 +118,7 @@ import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldLogoImage
 import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.liquidBlur
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidCombinedClickable
@@ -371,6 +372,9 @@ fun DetailsOverlay(
                             val w = size.width
                             val h = size.height
                             val auraScale = glowAmt * (if (ScoldColors.isAmoledMode) 0.40f else 1.0f)
+                            val spread = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
+                            val rA = w * 0.78f * spread
+                            val rB = w * 0.68f * spread
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
@@ -379,9 +383,9 @@ fun DetailsOverlay(
                                         Color.Transparent
                                     ),
                                     center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f),
-                                    radius = w * 0.78f
+                                    radius = rA
                                 ),
-                                radius = w * 0.78f,
+                                radius = rA,
                                 center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f)
                             )
                             drawCircle(
@@ -391,9 +395,9 @@ fun DetailsOverlay(
                                         Color.Transparent
                                     ),
                                     center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f),
-                                    radius = w * 0.68f
+                                    radius = rB
                                 ),
-                                radius = w * 0.68f,
+                                radius = rB,
                                 center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f)
                             )
                         }
@@ -428,7 +432,7 @@ fun DetailsOverlay(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(388.dp)
+                                    .height(344.dp)
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
@@ -454,7 +458,7 @@ fun DetailsOverlay(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(404.dp)
+                                    .height(348.dp)
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }
@@ -478,7 +482,7 @@ fun DetailsOverlay(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(404.dp)
+                                    .height(348.dp)
                                     .background(
                                         Brush.verticalGradient(
                                             0.00f to ScoldColors.Background.copy(alpha = 0.50f),
@@ -494,15 +498,16 @@ fun DetailsOverlay(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 152.dp, start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                    .padding(top = 152.dp, start = 16.dp, end = 16.dp, bottom = 0.dp),
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                // Floating 5-layer Glass Poster
+                                // Floating 5-layer Glass Poster (duplicate rating badge removed per Image 2)
                                 Box(
                                     modifier = Modifier
                                         .width(124.dp)
                                         .aspectRatio(2f / 3f)
+                                        .adaptiveShadow(elevation = 18.dp, shape = RoundedCornerShape(20.dp), ambientAlpha = 0.72f, spotAlpha = 0.88f)
                                         .clip(RoundedCornerShape(20.dp))
                                         .border(1.1.dp, ScoldColors.GlassEdgeBrush, RoundedCornerShape(20.dp))
                                         .adaptiveGlassSheen(cornerRadius = 20.dp, topAlpha = 0.22f)
@@ -513,41 +518,12 @@ fun DetailsOverlay(
                                         contentDescription = details.title,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    details.rating?.let { r ->
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = Color(0xCC111318),
-                                            border = BorderStroke(0.6.dp, ScoldColors.Gold.copy(alpha = 0.45f)),
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(7.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Star,
-                                                    contentDescription = null,
-                                                    tint = ScoldColors.Gold,
-                                                    modifier = Modifier.size(10.dp)
-                                                )
-                                                Text(
-                                                    text = r,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = ScoldColors.Gold
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
 
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(bottom = 4.dp),
+                                        .padding(bottom = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
                                     // Clean glass provider & format chips
@@ -598,7 +574,7 @@ fun DetailsOverlay(
                                         alignment = Alignment.CenterStart,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(64.dp)
+                                            .height(68.dp)
                                     ) {
                                         Text(
                                             text = details.title,
@@ -616,16 +592,6 @@ fun DetailsOverlay(
                                             ),
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    // Compact metadata row
-                                    details.year?.let { year ->
-                                        Text(
-                                            text = year.toString(),
-                                            color = ScoldColors.TextPrimary.copy(alpha = 0.88f),
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
@@ -667,7 +633,7 @@ fun DetailsOverlay(
                                 elevated = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -736,6 +702,7 @@ fun DetailsOverlay(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(52.dp)
+                                        .adaptiveShadow(elevation = 12.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.80f)
                                         .clip(CircleShape)
                                         .background(
                                             Brush.linearGradient(
