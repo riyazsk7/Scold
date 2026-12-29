@@ -43,6 +43,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     )
 
     private val metaCache = ConcurrentHashMap<String, EnrichedMeta>()
+    private val logoCache = ConcurrentHashMap<String, String>()
     private val profileCache = ConcurrentHashMap<String, CastProfileState>()
 
     private val userAgent = "Scold/3.2 (Android; https://github.com/riyazsk7/Scold)"
@@ -94,6 +95,30 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         val low = type.lowercase(Locale.US)
         return low.contains("series") || low.contains("anime") || low.contains("tv") ||
             low.contains("ova") || low.contains("cartoon") || low.contains("drama")
+    }
+
+    /**
+     * Fast cached lookup for a title's transparent PNG logo URL (MetaHub / Cinemeta)
+     * used to render crisp studio logo art on the Hero Banner instead of plain text.
+     */
+    suspend fun resolveLogoUrl(item: MediaItem): String? = withContext(Dispatchers.IO) {
+        val cleanTitle = cleanSearchTitle(item.title)
+        if (cleanTitle.isBlank()) return@withContext null
+        val kind = if (isSeriesType(item.type)) "series" else "movie"
+        val keyTitle = normalizeKey(cleanTitle).ifBlank { cleanTitle.trim().lowercase(Locale.US) }
+        val cacheKey = "$kind::$keyTitle::${item.year ?: 0}"
+        logoCache[cacheKey]?.let { return@withContext it.takeIf { s -> s.isNotBlank() } }
+
+        val imdb = resolveImdbId(cleanTitle, kind, item.year)
+            ?: resolveImdbId(cleanTitle, if (kind == "series") "movie" else "series", item.year)
+        if (imdb.isNullOrBlank()) {
+            logoCache[cacheKey] = ""
+            return@withContext null
+        }
+        val logoUrl = fetchCinemetaMeta(imdb, kind)?.logoUrl?.takeIf { it.isNotBlank() }
+            ?: "https://images.metahub.space/logo/medium/$imdb/img"
+        logoCache[cacheKey] = logoUrl
+        logoUrl
     }
 
     /**

@@ -468,6 +468,24 @@ fun rememberGlassSpec(
                 }
                 else -> Brush.verticalGradient(listOf(baseSurface, baseSurface))
             }
+            "Smoky Glass" -> when {
+                accentTinted -> Brush.verticalGradient(
+                    listOf(
+                        accentColor.copy(alpha = if (isLight) 0.16f else 0.22f),
+                        Color(if (isLight) 0xFFE6E9EF else 0xFF1D1F23).copy(alpha = 0.78f)
+                    )
+                )
+                isLight -> Brush.verticalGradient(
+                    listOf(Color(0xE8F4F6F9), Color(0xDCE8EBF0), Color(0xE2DFE3EA))
+                )
+                else -> Brush.verticalGradient(
+                    listOf(
+                        Color(if (elevated) 0xFF303339 else 0xFF282B30).copy(alpha = if (elevated) 0.88f else 0.80f),
+                        Color(if (elevated) 0xFF202227 else 0xFF1D1F23).copy(alpha = if (elevated) 0.90f else 0.84f),
+                        Color(if (elevated) 0xFF17191D else 0xFF16171A).copy(alpha = if (elevated) 0.92f else 0.88f)
+                    )
+                )
+            }
             "Frosted Glass" -> when {
                 accentTinted -> if (gradOn) {
                     Brush.verticalGradient(
@@ -537,6 +555,19 @@ fun rememberGlassSpec(
                 accentTinted -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.75f), accentColor.copy(alpha = 0.75f)))
                 else -> Brush.verticalGradient(listOf(borderColor, borderColor))
             }
+            "Smoky Glass" -> if (isLight) {
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.14f)))
+            } else {
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (elevated) 0.44f else 0.36f),
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.13f),
+                        Color.White.copy(alpha = if (elevated) 0.36f else 0.28f)
+                    )
+                )
+            }
             "Frosted Glass" -> when {
                 accentTinted -> if (gradOn) {
                     Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentEnd.copy(alpha = 0.40f)))
@@ -594,6 +625,7 @@ fun rememberGlassSpec(
             borderBrush = border,
             shadowElevation = when (style) {
                 "Solid" -> if (elevated) 4.dp else 1.dp
+                "Smoky Glass" -> if (elevated) 20.dp else 10.dp
                 "Frosted Glass" -> if (elevated) 10.dp else 4.dp
                 else -> if (elevated) 18.dp else 8.dp
             }
@@ -678,6 +710,15 @@ fun LiquidGlassPill(
             selected -> Brush.verticalGradient(listOf(accentColor, accentColor))
             else -> Brush.verticalGradient(listOf(surf, surf))
         }
+        "Smoky Glass" -> when {
+            selected -> Brush.verticalGradient(
+                listOf(Color(0xD8565960), Color(0xDC3A3D43))
+            )
+            isLight -> Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
+            else -> Brush.verticalGradient(
+                listOf(Color(0xCC2A2D33), Color(0xD41B1D21))
+            )
+        }
         "Frosted Glass" -> when {
             selected -> if (gradOn) {
                 Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentEnd.copy(alpha = 0.20f)))
@@ -722,6 +763,17 @@ fun LiquidGlassPill(
     val border = when (style) {
         "Solid" -> if (selected) Brush.verticalGradient(listOf(accentColor, accentColor))
         else Brush.verticalGradient(listOf(borderCol, borderCol))
+        "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = if (selected) 0.44f else 0.32f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.24f)
+                )
+            )
+        }
         "Frosted Glass" -> if (selected) {
             if (gradOn) Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentEnd.copy(alpha = 0.45f)))
             else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor.copy(alpha = 0.6f)))

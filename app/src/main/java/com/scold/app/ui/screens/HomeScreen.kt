@@ -80,11 +80,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -147,7 +151,9 @@ fun HomeScreen(
 ) {
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var pendingRemoveCw by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    var pendingRemoveCwBounds by remember { mutableStateOf<Rect?>(null) }
     var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
+    var quickActionBounds by remember { mutableStateOf<Rect?>(null) }
 
     BackHandler(enabled = providerMenuExpanded || pendingRemoveCw != null || quickActionItem != null) {
         when {
@@ -228,6 +234,7 @@ fun HomeScreen(
                     if (heroSlides.isNotEmpty()) {
                         ReferenceHeroCarousel(
                             items = heroSlides,
+                            heroLogoUrls = state.heroLogoUrls,
                             myListIds = myListIds,
                             settings = s,
                             scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
@@ -280,7 +287,10 @@ fun HomeScreen(
                                     primaryText = primaryTextColor,
                                     secondaryText = secondaryTextColor,
                                     onClick = { onResumeContinueWatching(item) },
-                                    onLongClick = { pendingRemoveCw = item }
+                                    onLongClick = { rect ->
+                                        pendingRemoveCwBounds = rect
+                                        pendingRemoveCw = item
+                                    }
                                 )
                             }
                         }
@@ -316,7 +326,10 @@ fun HomeScreen(
                                     settings = s,
                                     rankNumber = null,
                                     onClick = { onItemClick(item) },
-                                    onLongClick = { quickActionItem = item }
+                                    onLongClick = { rect ->
+                                        quickActionBounds = rect
+                                        quickActionItem = item
+                                    }
                                 )
                             }
                         }
@@ -416,7 +429,10 @@ fun HomeScreen(
                                 settings = s,
                                 rankNumber = if (isRankedSection && itemIdx < 10) itemIdx + 1 else null,
                                 onClick = { onItemClick(item) },
-                                onLongClick = { quickActionItem = item }
+                                onLongClick = { rect ->
+                                    quickActionBounds = rect
+                                    quickActionItem = item
+                                }
                             )
                         }
                     }
@@ -439,28 +455,77 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                val surfaceStyle = ScoldColors.surfaceStyle
+                val gradOn = ScoldColors.gradientsEnabled
                 val isLight = ScoldColors.isLightMode
+                val isAmoled = ScoldColors.isAmoledMode
+                val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
+                val pearl = ScoldColors.GlassPearlHighlight
+                val amber = ScoldColors.GlassAmberRim
+                val sheenOn = ScoldColors.opticalSheenEnabled
+                val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null && heroBlurVisibility > 0.02f
                 val topContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
-                val pillBorderBrush = if (isLight) {
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.14f)))
-                } else {
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color.White.copy(alpha = 0.16f),
-                            Color.White.copy(alpha = 0.28f)
+
+                val pillBorderBrush = when (surfaceStyle) {
+                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    "Smoky Glass" -> if (isLight) {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
+                    } else {
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.44f),
+                                Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.28f)
+                            )
                         )
-                    )
+                    }
+                    "Frosted Glass" -> if (gradOn) {
+                        Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.78f else 0.34f), ScoldColors.Border))
+                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                    else -> if (gradOn || sheenOn) {
+                        val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
+                        Brush.linearGradient(
+                            listOf(
+                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.48f) * str).coerceAtMost(0.95f)),
+                                amber.copy(alpha = (0.28f * str).coerceAtMost(0.50f)),
+                                pearl.copy(alpha = ((if (isLight) 0.65f else 0.28f) * str).coerceAtMost(0.75f))
+                            )
+                        )
+                    } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
                 }
-                val pillTintOverlay = if (isLight) {
-                    Brush.verticalGradient(listOf(Color(0xA8F7F9FC), Color(0x94E8ECF3)))
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0x7023262C),
-                            Color(0x8A15171B)
-                        )
-                    )
+                val pillTintOverlay = when (surfaceStyle) {
+                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                    "Smoky Glass" -> if (isLight) {
+                        Brush.verticalGradient(listOf(Color(0xAAF7F9FC), Color(0x98E8ECF3)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color(0x7424272D), Color(0x8E15171B)))
+                    }
+                    "Frosted Glass" -> {
+                        val top = ScoldColors.SurfaceElevated.copy(alpha = 0.76f)
+                        val bot = if (gradOn) ScoldColors.Surface.copy(alpha = 0.68f) else top
+                        Brush.verticalGradient(listOf(top, bot))
+                    }
+                    else -> { // Liquid Glass
+                        if (isLightTone && !isLight) {
+                            Brush.verticalGradient(listOf(Color(0x46FFFFFF), Color(0x2AE2E9F4)))
+                        } else if (isAmoled) {
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xCC060609),
+                                    if (gradOn) ScoldColors.Crimson.copy(alpha = 0.22f) else Color(0xD8040406)
+                                )
+                            )
+                        } else if (isLight) {
+                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.76f)
+                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.14f) else ScoldColors.Surface.copy(alpha = 0.70f)
+                            Brush.horizontalGradient(listOf(left, right))
+                        } else {
+                            val left = ScoldColors.GlassFillElevated.copy(alpha = 0.62f)
+                            val mid = if (gradOn) ScoldColors.GlassFill.copy(alpha = 0.56f) else left
+                            val right = if (gradOn) ScoldColors.Crimson.copy(alpha = 0.24f) else left
+                            Brush.horizontalGradient(listOf(left, mid, right))
+                        }
+                    }
                 }
 
                 val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
@@ -479,13 +544,14 @@ fun HomeScreen(
                 val pillFontSp = (13.5f * pScale).sp
                 val pillChevron = (18f * pScale).dp
 
+                val brandAccent = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
+                    ?: Color(0xFFF5B942)
                 val brandWordmarkComposable: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier.padding(horizontal = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Subtle dark soft legibility backdrop glow behind letters over bright hero art
-                        if (!isLight) {
+                        if (!isLight && s.homeBrandStyle in setOf("Cinema Slash", "Gold Crest")) {
                             com.scold.app.ui.components.ScoldWordmark(
                                 height = 27.dp,
                                 primaryColor = Color.Black.copy(alpha = 0.42f),
@@ -496,13 +562,11 @@ fun HomeScreen(
                                 }
                             )
                         }
-                        com.scold.app.ui.components.ScoldWordmark(
-                            height = 27.dp,
+                        com.scold.app.ui.components.ScoldHeaderBrand(
+                            style = s.homeBrandStyle,
                             primaryColor = if (isLight) ScoldColors.TextPrimary else Color.White,
-                            accentColor = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
-                                ?: Color(0xFFF5B942),
-                            glowAlpha = if (isLight) 0f else 0.42f,
-                            letterSpacingFactor = 1.04f
+                            accentColor = brandAccent,
+                            height = 27.dp
                         )
                     }
                 }
@@ -518,7 +582,7 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             // Layer 1: Real blurred hero backdrop behind the translucent pill (Android 12+ RenderEffect)
-                            if (heroBackdropForBlur != null && heroBlurVisibility > 0.02f) {
+                            if (useBlurBackdrop) {
                                 ScoldImage(
                                     url = heroBackdropForBlur,
                                     contentDescription = null,
@@ -533,12 +597,16 @@ fun HomeScreen(
                                         .liquidBlur(22.dp)
                                 )
                             }
-                            // Layer 2: Smoky translucent glass tint & specular rim
+                            // Layer 2: Appearance-themed glass tint & specular rim
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
                                     .background(pillTintOverlay, CircleShape)
                                     .border(1.dp, pillBorderBrush, CircleShape)
+                                    .let { m ->
+                                        if (surfaceStyle == "Liquid Glass" && sheenOn) m.adaptiveGlassSheen(cornerRadius = pillHeight / 2, topAlpha = 0.16f, isLight = isLight)
+                                        else m
+                                    }
                             )
                             // Layer 3: Foreground icon + label + chevron
                             Row(
@@ -609,7 +677,7 @@ fun HomeScreen(
                                 .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onNavigateToSearch),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (heroBackdropForBlur != null && heroBlurVisibility > 0.02f) {
+                            if (useBlurBackdrop) {
                                 ScoldImage(
                                     url = heroBackdropForBlur,
                                     contentDescription = null,
@@ -818,55 +886,51 @@ fun HomeScreen(
             }
         }
 
-        // Clean Modern Liquid Glass Keep Watching Options Modal (Image 2)
-        AnimatedVisibility(
-            visible = pendingRemoveCw != null,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(120))
-        ) {
-            pendingRemoveCw?.let { target ->
-                com.scold.app.ui.components.KeepWatchingOptionsModal(
-                    item = target,
-                    onDismiss = { pendingRemoveCw = null },
-                    onResume = { onResumeContinueWatching(target) },
-                    onOpenDetails = {
-                        onItemClick(
-                            MediaItem(
-                                title = target.title,
-                                url = target.url,
-                                providerName = target.providerName,
-                                posterUrl = target.posterUrl,
-                                backgroundUrl = target.backgroundUrl,
-                                type = target.type
-                            )
+        // Clean Modern Image 4 Keep Watching Options Modal with smooth expand-poster morph animation
+        pendingRemoveCw?.let { target ->
+            com.scold.app.ui.components.KeepWatchingOptionsModal(
+                item = target,
+                originRect = pendingRemoveCwBounds,
+                onDismiss = {
+                    pendingRemoveCw = null
+                    pendingRemoveCwBounds = null
+                },
+                onResume = { onResumeContinueWatching(target) },
+                onOpenDetails = {
+                    onItemClick(
+                        MediaItem(
+                            title = target.title,
+                            url = target.url,
+                            providerName = target.providerName,
+                            posterUrl = target.posterUrl,
+                            backgroundUrl = target.backgroundUrl,
+                            type = target.type
                         )
-                    },
-                    onRemove = { onRemoveContinueWatching(target.id) }
-                )
-            }
+                    )
+                },
+                onRemove = { onRemoveContinueWatching(target.id) }
+            )
         }
 
-        // Poster Hold Quick-Actions Popup (Add My List, Choose Stream, Resume if in Keep Watching, Page Details)
-        AnimatedVisibility(
-            visible = quickActionItem != null,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(120))
-        ) {
-            quickActionItem?.let { item ->
-                val cwMatch = state.continueWatching.firstOrNull {
-                    it.id == item.id || (it.url == item.url && it.providerName.equals(item.providerName, ignoreCase = true))
-                }
-                com.scold.app.ui.components.PosterQuickActionsModal(
-                    item = item,
-                    inMyList = item.id in myListIds,
-                    keepWatchingItem = cwMatch,
-                    onDismiss = { quickActionItem = null },
-                    onResume = cwMatch?.let { cw -> { onResumeContinueWatching(cw) } },
-                    onChooseStream = { onChooseStream(item) },
-                    onToggleMyList = { onToggleMyList(item) },
-                    onOpenDetails = { onItemClick(item) }
-                )
+        // Poster Hold Quick-Actions Popup with smooth expand-poster morph animation
+        quickActionItem?.let { item ->
+            val cwMatch = state.continueWatching.firstOrNull {
+                it.id == item.id || (it.url == item.url && it.providerName.equals(item.providerName, ignoreCase = true))
             }
+            com.scold.app.ui.components.PosterQuickActionsModal(
+                item = item,
+                inMyList = item.id in myListIds,
+                keepWatchingItem = cwMatch,
+                originRect = quickActionBounds,
+                onDismiss = {
+                    quickActionItem = null
+                    quickActionBounds = null
+                },
+                onResume = cwMatch?.let { cw -> { onResumeContinueWatching(cw) } },
+                onChooseStream = { onChooseStream(item) },
+                onToggleMyList = { onToggleMyList(item) },
+                onOpenDetails = { onItemClick(item) }
+            )
         }
     }
 }
@@ -880,6 +944,7 @@ fun HomeScreen(
 @Composable
 private fun ReferenceHeroCarousel(
     items: List<MediaItem>,
+    heroLogoUrls: Map<String, String> = emptyMap(),
     myListIds: Set<String>,
     settings: ScoldSettings,
     scrollParallaxPx: Float,
@@ -1030,24 +1095,42 @@ private fun ReferenceHeroCarousel(
                         Spacer(Modifier.height(10.dp))
                     }
 
-                    Text(
-                        text = item.title.uppercase(),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            color = Color.White,
-                            fontSize = if (isEditorial) 26.sp else 32.sp,
-                            lineHeight = if (isEditorial) 29.sp else 36.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.9.sp,
-                            shadow = Shadow(
-                                color = Color(0xCC000000),
-                                offset = Offset(0f, 4f),
-                                blurRadius = 20f
-                            )
-                        ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val heroLogoUrl = heroLogoUrls[item.id]
+                    val fallbackTitleComposable: @Composable () -> Unit = {
+                        Text(
+                            text = item.title.uppercase(),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                color = Color.White,
+                                fontSize = if (isEditorial) 26.sp else 32.sp,
+                                lineHeight = if (isEditorial) 29.sp else 36.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.9.sp,
+                                shadow = Shadow(
+                                    color = Color(0xCC000000),
+                                    offset = Offset(0f, 4f),
+                                    blurRadius = 20f
+                                )
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!heroLogoUrl.isNullOrBlank()) {
+                        SubcomposeAsyncImage(
+                            model = heroLogoUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Fit,
+                            loading = { fallbackTitleComposable() },
+                            error = { fallbackTitleComposable() },
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .heightIn(min = 44.dp, max = if (isEditorial) 74.dp else 94.dp)
+                                .padding(horizontal = 4.dp)
+                        )
+                    } else {
+                        fallbackTitleComposable()
+                    }
 
                     if (subtitleText.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
@@ -1363,7 +1446,7 @@ private fun ReferenceKeepWatchingCard(
     primaryText: Color,
     secondaryText: Color,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: (Rect?) -> Unit
 ) {
     val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
         when {
@@ -1387,14 +1470,16 @@ private fun ReferenceKeepWatchingCard(
     val shape = RoundedCornerShape(cornerRadius)
     val cardWidth = if (wideBackdrop) 224.dp else 146.dp
     val ratio = if (wideBackdrop) 16f / 9f else 2f / 3f
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
 
     Column(
         modifier = Modifier
             .width(cardWidth)
+            .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onLongClick
+                onLongClick = { onLongClick(cardBounds) }
             )
     ) {
         Box(
@@ -1506,7 +1591,7 @@ private fun ReferencePosterCard(
     settings: ScoldSettings,
     rankNumber: Int? = null,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: ((Rect?) -> Unit)? = null
 ) {
     val badge = if (settings.homeCardShowQuality) remember(item.quality) { normalizeQualityBadge(item.quality) } else null
     val aspect = when (settings.homeCardStyle) {
@@ -1538,14 +1623,16 @@ private fun ReferencePosterCard(
     } else {
         item.posterUrl ?: item.backgroundUrl
     }
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
 
     Column(
         modifier = Modifier
             .width(cardWidth)
+            .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onLongClick
+                onLongClick = onLongClick?.let { handler -> { handler(cardBounds) } }
             )
     ) {
         Box(

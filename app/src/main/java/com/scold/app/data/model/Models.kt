@@ -373,6 +373,7 @@ data class ScoldSettings(
     val startupAnimationEnabled: Boolean = true,
     val startupAnimationSoundEnabled: Boolean = true,
     val startupAnimationStyle: String = "Cinema Glow",
+    val homeBrandStyle: String = "Cinema Slash",
     // 2. Video Player
     val defaultPlayer: String = "Built-in", // Built-in, External
     val preferredQuality: String = "Auto",

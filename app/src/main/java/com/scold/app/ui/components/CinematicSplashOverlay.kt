@@ -71,6 +71,212 @@ val STARTUP_ANIMATION_STYLES = listOf(
     "Golden Horizon"
 )
 
+val HEADER_BRAND_STYLES = listOf(
+    "Cinema Slash",
+    "Emblem Badge",
+    "Crown Minimal",
+    "Neon Outline",
+    "Film Ticket",
+    "Apex Mono",
+    "Aperture Mark",
+    "Gold Crest"
+)
+
+/**
+ * Renders 8 unique, crisp APK header name/icon lockups for "SCOLD".
+ */
+@Composable
+fun ScoldHeaderBrand(
+    style: String,
+    primaryColor: Color = Color.White,
+    accentColor: Color = Color(0xFFF5B942),
+    height: Dp = 27.dp,
+    modifier: Modifier = Modifier
+) {
+    val safeStyle = if (style in HEADER_BRAND_STYLES) style else HEADER_BRAND_STYLES.first()
+    when (safeStyle) {
+        "Emblem Badge" -> {
+            androidx.compose.foundation.layout.Row(
+                modifier = modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(height + 3.dp)
+                        .background(
+                            Brush.linearGradient(listOf(accentColor, accentColor.copy(alpha = 0.70f))),
+                            androidx.compose.foundation.shape.RoundedCornerShape(9.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "S",
+                        color = Color(0xFF0A0B0E),
+                        fontSize = (height.value * 0.64f).sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Text(
+                    text = "SCOLD",
+                    color = primaryColor,
+                    fontSize = (height.value * 0.72f).sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.6.sp
+                )
+            }
+        }
+        "Crown Minimal" -> {
+            Column(
+                modifier = modifier,
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "SCOLD",
+                    color = primaryColor,
+                    fontSize = (height.value * 0.70f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 4.5.sp
+                )
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .width(height * 2.8f)
+                        .height(2.2.dp)
+                        .background(
+                            Brush.horizontalGradient(listOf(accentColor, accentColor.copy(alpha = 0.15f))),
+                            androidx.compose.foundation.shape.CircleShape
+                        )
+                )
+            }
+        }
+        "Neon Outline" -> {
+            Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+                ScoldWordmark(
+                    height = height,
+                    primaryColor = primaryColor,
+                    accentColor = accentColor,
+                    glowAlpha = 0.85f,
+                    outlineOnly = true
+                )
+            }
+        }
+        "Film Ticket" -> {
+            Box(
+                modifier = modifier
+                    .background(
+                        Color.Black.copy(alpha = 0.34f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.75f),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                    // Small ticket sprocket dots
+                    val r = 2.dp.toPx()
+                    drawCircle(accentColor, r, Offset(5.dp.toPx(), size.height * 0.5f))
+                    drawCircle(accentColor, r, Offset(size.width - 5.dp.toPx(), size.height * 0.5f))
+                }
+                Text(
+                    text = "SCOLD",
+                    color = primaryColor,
+                    fontSize = (height.value * 0.62f).sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.8.sp,
+                    modifier = Modifier.padding(horizontal = 7.dp)
+                )
+            }
+        }
+        "Apex Mono" -> {
+            androidx.compose.foundation.layout.Row(
+                modifier = modifier,
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "SCOLD",
+                    color = primaryColor,
+                    fontSize = (height.value * 0.78f).sp,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    letterSpacing = (-0.5).sp
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .width(6.dp)
+                        .height((height.value * 0.68f).dp)
+                        .graphicsLayer { rotationZ = 18f }
+                        .background(accentColor, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                )
+            }
+        }
+        "Aperture Mark" -> {
+            androidx.compose.foundation.layout.Row(
+                modifier = modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp)
+            ) {
+                Canvas(modifier = Modifier.size(height + 2.dp)) {
+                    val r = size.minDimension * 0.44f
+                    drawCircle(
+                        color = accentColor,
+                        radius = r,
+                        style = Stroke(width = 2.3.dp.toPx())
+                    )
+                    drawCircle(color = primaryColor, radius = r * 0.36f)
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(size.width * 0.2f, size.height * 0.8f),
+                        end = Offset(size.width * 0.8f, size.height * 0.2f),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                Text(
+                    text = "Scold",
+                    color = primaryColor,
+                    fontSize = (height.value * 0.78f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.4).sp
+                )
+            }
+        }
+        "Gold Crest" -> {
+            val gold = Brush.verticalGradient(listOf(Color(0xFFFFF3C7), Color(0xFFF5B942), Color(0xFFC27F1E)))
+            androidx.compose.foundation.layout.Row(
+                modifier = modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)
+            ) {
+                ScoldWordmark(
+                    height = height,
+                    primaryColor = Color(0xFFFFE599),
+                    accentColor = Color.White,
+                    brushOverride = gold,
+                    glowAlpha = 0.55f,
+                    letterSpacingFactor = 1.06f
+                )
+            }
+        }
+        else -> { // "Cinema Slash"
+            ScoldWordmark(
+                modifier = modifier,
+                height = height,
+                primaryColor = primaryColor,
+                accentColor = accentColor,
+                glowAlpha = 0.42f,
+                letterSpacingFactor = 1.04f
+            )
+        }
+    }
+}
+
 /**
  * Unique bespoke bold geometric cinema display wordmark for "SCOLD".
  * Drawn as crisp resolution-independent vector strokes with a signature

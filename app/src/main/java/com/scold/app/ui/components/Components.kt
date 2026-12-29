@@ -1182,14 +1182,13 @@ fun AddRepoDialog(
 }
 
 /**
- * Clean, modern popup modal matching the exact Image 4 design:
- * Dark smoky translucent glass card, glowing amber progress bar with dot,
- * circular close button, radiant amber primary CTA, frosted charcoal secondary cards
- * with right chevrons, and muted burgundy destructive remove card.
+ * Clean, modern popup modal matching the exact Image 4 design with fluid
+ * hold-poster → expand-poster → morph-into-popup animation.
  */
 @Composable
 fun KeepWatchingOptionsModal(
     item: ContinueWatchingItem,
+    originRect: androidx.compose.ui.geometry.Rect? = null,
     onDismiss: () -> Unit,
     onResume: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -1209,145 +1208,120 @@ fun KeepWatchingOptionsModal(
             else -> "Continue"
         }
     }
-    val cardShape = RoundedCornerShape(28.dp)
-    LiquidModalBackdrop(onDismiss = onDismiss) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(cardShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xF024262A), Color(0xF21B1D20), Color(0xF516181B))
-                    ),
-                    cardShape
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.14f)
-                        )
-                    ),
-                    cardShape
-                )
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) {}
+    MorphingPosterModalHost(
+        posterUrl = item.posterUrl ?: item.backgroundUrl,
+        posterHeaders = emptyMap(),
+        posterContentDescription = item.title,
+        originRect = originRect,
+        onDismiss = onDismiss
+    ) { cardProgress, headerPosterAlpha, animateDismiss ->
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            // Header: Poster thumbnail + Title/Meta/Glowing Progress Bar + X button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header: Poster thumbnail + Title/Meta/Glowing Progress Bar + X button
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                Box(
+                    modifier = Modifier
+                        .width(62.dp)
+                        .height(90.dp)
+                        .graphicsLayer { alpha = headerPosterAlpha }
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(62.dp)
-                            .height(90.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                    ScoldImage(
+                        url = item.posterUrl ?: item.backgroundUrl,
+                        contentDescription = item.title,
+                        sizePx = 240,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        ScoldImage(
-                            url = item.posterUrl ?: item.backgroundUrl,
-                            contentDescription = item.title,
-                            sizePx = 240,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    color = Color.White,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = listOfNotNull(episodeFullLine, item.remainingLabel).joinToString("  •  "),
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF9EA2AA),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.11f))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                                    .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onDismiss),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close",
-                                    tint = Color(0xFFC9CCD4),
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
+                            Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = listOfNotNull(episodeFullLine, item.remainingLabel).joinToString("  •  "),
+                                fontSize = 12.sp,
+                                color = Color(0xFF9EA2AA),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        if (item.durationMs > 0L) {
-                            Image4AmberProgressBar(progress = item.progress)
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.11f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                .liquidClickable(pressedScale = 0.9f, haptic = true) { animateDismiss {} },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = Color(0xFFC9CCD4),
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
+                    }
+                    if (item.durationMs > 0L) {
+                        Image4AmberProgressBar(progress = item.progress)
                     }
                 }
+            }
 
-                Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(2.dp))
 
-                // Stacked Image 4 Action Buttons
-                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            // Stacked Image 4 Action Buttons with staggered reveal
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                StaggeredActionSlot(progress = cardProgress, start = 0.18f) {
                     QuickActionOptionRow(
                         icon = Icons.Rounded.PlayArrow,
                         title = "Resume Watching",
                         subtitle = listOfNotNull(episodeShortLine, item.remainingLabel).joinToString("  •  "),
                         style = QuickActionCardStyle.PrimaryAmber,
-                        onClick = {
-                            onDismiss()
-                            onResume()
-                        }
+                        onClick = { animateDismiss(onResume) }
                     )
+                }
+                StaggeredActionSlot(progress = cardProgress, start = 0.30f) {
                     QuickActionOptionRow(
                         icon = Icons.Outlined.Info,
                         title = "Page Details",
                         subtitle = "View full info, episodes & sources",
                         style = QuickActionCardStyle.NeutralGlass,
                         showChevron = true,
-                        onClick = {
-                            onDismiss()
-                            onOpenDetails()
-                        }
+                        onClick = { animateDismiss(onOpenDetails) }
                     )
+                }
+                StaggeredActionSlot(progress = cardProgress, start = 0.42f) {
                     QuickActionOptionRow(
                         icon = Icons.Outlined.RemoveCircleOutline,
                         title = "Remove from Keep Watching",
                         subtitle = "Hide this title from your continue row",
                         style = QuickActionCardStyle.DestructiveBurgundy,
-                        onClick = {
-                            onDismiss()
-                            onRemove()
-                        }
+                        onClick = { animateDismiss(onRemove) }
                     )
                 }
             }
@@ -1357,26 +1331,252 @@ fun KeepWatchingOptionsModal(
 
 /**
  * Small sleek popup triggered when holding (long-pressing) any poster.
- * Uses the exact Image 4 visual design: radiant amber primary action, frosted neutral
- * cards with chevrons, and subtle close button.
+ * Expands smoothly from the held poster's screen bounds and morphs into the Image 4 card.
  */
 @Composable
 fun PosterQuickActionsModal(
     item: MediaItem,
     inMyList: Boolean,
     keepWatchingItem: ContinueWatchingItem? = null,
+    originRect: androidx.compose.ui.geometry.Rect? = null,
     onDismiss: () -> Unit,
     onResume: (() -> Unit)? = null,
     onChooseStream: () -> Unit,
     onToggleMyList: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
+    MorphingPosterModalHost(
+        posterUrl = item.posterUrl ?: item.backgroundUrl,
+        posterHeaders = item.posterHeaders,
+        posterContentDescription = item.title,
+        originRect = originRect,
+        onDismiss = onDismiss
+    ) { cardProgress, headerPosterAlpha, animateDismiss ->
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(60.dp)
+                        .height(86.dp)
+                        .graphicsLayer { alpha = headerPosterAlpha }
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                ) {
+                    ScoldImage(
+                        url = item.posterUrl ?: item.backgroundUrl,
+                        headers = item.posterHeaders,
+                        contentDescription = item.title,
+                        sizePx = 220,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 18.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = listOfNotNull(
+                                item.type.takeIf { it.isNotBlank() },
+                                item.year?.toString(),
+                                item.rating?.let { "★ $it" }
+                            ).joinToString("  •  ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF9EA2AA),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.11f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                .liquidClickable(pressedScale = 0.9f, haptic = true) { animateDismiss {} },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = Color(0xFFC9CCD4),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                    if (keepWatchingItem != null && keepWatchingItem.durationMs > 0L) {
+                        Image4AmberProgressBar(progress = keepWatchingItem.progress)
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val hasResume = keepWatchingItem != null && onResume != null
+                var step = 0
+                if (hasResume && keepWatchingItem != null) {
+                    val resumeSub = listOfNotNull(
+                        keepWatchingItem.episodeLabel ?: keepWatchingItem.let {
+                            if (it.season != null && it.episode != null) "Episode ${it.episode}" else null
+                        },
+                        keepWatchingItem.remainingLabel
+                    ).joinToString("  •  ").ifBlank { "Continue where you left off" }
+                    StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
+                        QuickActionOptionRow(
+                            icon = Icons.Rounded.PlayArrow,
+                            title = "Resume Watching",
+                            subtitle = resumeSub,
+                            style = QuickActionCardStyle.PrimaryAmber,
+                            onClick = { animateDismiss { onResume?.invoke() } }
+                        )
+                    }
+                    step++
+                }
+                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
+                    QuickActionOptionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "Choose Stream",
+                        subtitle = "Pick server & quality manually",
+                        style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
+                        showChevron = hasResume,
+                        onClick = { animateDismiss(onChooseStream) }
+                    )
+                }
+                step++
+                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
+                    QuickActionOptionRow(
+                        icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+                        title = if (inMyList) "Remove from My List" else "Add to My List",
+                        subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
+                        style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
+                        showChevron = !inMyList,
+                        onClick = { animateDismiss(onToggleMyList) }
+                    )
+                }
+                step++
+                StaggeredActionSlot(progress = cardProgress, start = 0.16f + step * 0.10f) {
+                    QuickActionOptionRow(
+                        icon = Icons.Outlined.Info,
+                        title = "Page Details",
+                        subtitle = "View full info, episodes & sources",
+                        style = QuickActionCardStyle.NeutralGlass,
+                        showChevron = true,
+                        onClick = { animateDismiss(onOpenDetails) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shared fluid hero transition host: expands the held poster smoothly from its
+ * exact screen rectangle (`originRect`) upward toward the center, then unfolds
+ * the dark frosted Image 4 modal card around it while the poster glides cleanly
+ * into its thumbnail slot. Dismissing reverses the transition smoothly.
+ */
+@Composable
+private fun MorphingPosterModalHost(
+    posterUrl: String?,
+    posterHeaders: Map<String, String>,
+    posterContentDescription: String,
+    originRect: androidx.compose.ui.geometry.Rect?,
+    onDismiss: () -> Unit,
+    content: @Composable (cardProgress: Float, headerPosterAlpha: Float, animateDismiss: (() -> Unit) -> Unit) -> Unit
+) {
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var closing by remember { mutableStateOf(false) }
+    var pendingAfterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.78f,
+                stiffness = 290f
+            )
+        )
+    }
+    LaunchedEffect(closing) {
+        if (closing) {
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
+            val after = pendingAfterClose
+            pendingAfterClose = null
+            onDismiss()
+            after?.invoke()
+        }
+    }
+
+    val triggerDismiss: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            pendingAfterClose = action
+            closing = true
+        }
+    }
+
+    val p = progress.value.coerceIn(0f, 1.08f)
+    val backdropAlpha = (p * 1.25f).coerceIn(0f, 1f)
+    // Modal card unfolds smoothly as poster reaches its expanded peak
+    val cardP = ((p - 0.24f) / 0.76f).coerceIn(0f, 1f)
     val cardShape = RoundedCornerShape(28.dp)
-    LiquidModalBackdrop(onDismiss = onDismiss) {
+    val showFlyingPoster = originRect != null && p < 0.96f
+    val headerPosterAlpha = if (originRect == null) 1f else ((p - 0.72f) / 0.24f).coerceIn(0f, 1f)
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.66f * backdropAlpha))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { triggerDismiss {} },
+        contentAlignment = Alignment.Center
+    ) {
+        val rootW = constraints.maxWidth.toFloat()
+        val rootH = constraints.maxHeight.toFloat()
+
+        // Smoothly unfolding Image 4 modal card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
+                .graphicsLayer {
+                    val sx = 0.86f + 0.14f * cardP
+                    val sy = 0.72f + 0.28f * cardP
+                    scaleX = sx
+                    scaleY = sy
+                    alpha = cardP
+                    translationY = (1f - cardP) * 32f
+                }
                 .clip(cardShape)
                 .background(
                     Brush.verticalGradient(
@@ -1400,145 +1600,90 @@ fun PosterQuickActionsModal(
                     indication = null
                 ) {}
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(60.dp)
-                            .height(86.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
-                    ) {
-                        ScoldImage(
-                            url = item.posterUrl ?: item.backgroundUrl,
-                            headers = item.posterHeaders,
-                            contentDescription = item.title,
-                            sizePx = 220,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    color = Color.White,
-                                    fontSize = 18.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val meta = listOfNotNull(
-                                    item.type.takeIf { it.isNotBlank() },
-                                    item.year?.toString(),
-                                    item.rating?.let { "★ $it" }
-                                ).joinToString("  •  ")
-                                if (meta.isNotBlank()) {
-                                    Text(
-                                        text = meta,
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF9EA2AA),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.11f))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                                    .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onDismiss),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close",
-                                    tint = Color(0xFFC9CCD4),
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                        if (keepWatchingItem != null && keepWatchingItem.durationMs > 0L) {
-                            Image4AmberProgressBar(progress = keepWatchingItem.progress)
-                        }
-                    }
-                }
+            content(cardP, headerPosterAlpha, triggerDismiss)
+        }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val hasResume = keepWatchingItem != null && onResume != null
-                    if (hasResume) {
-                        val resumeSub = listOfNotNull(
-                            keepWatchingItem!!.episodeLabel ?: keepWatchingItem.let {
-                                if (it.season != null && it.episode != null) "Episode ${it.episode}" else null
-                            },
-                            keepWatchingItem.remainingLabel
-                        ).joinToString("  •  ").ifBlank { "Continue where you left off" }
-                        QuickActionOptionRow(
-                            icon = Icons.Rounded.PlayArrow,
-                            title = "Resume Watching",
-                            subtitle = resumeSub,
-                            style = QuickActionCardStyle.PrimaryAmber,
-                            onClick = {
-                                onDismiss()
-                                onResume?.invoke()
-                            }
-                        )
+        // Flying expanding hero poster transitioning from grid bounds → expanded pop → modal thumbnail slot
+        if (showFlyingPoster && originRect != null) {
+            val midW = (rootW * 0.48f).coerceIn(originRect.width, with(density) { 210.dp.toPx() })
+            val midH = midW * 1.48f
+            val midX = (rootW - midW) * 0.5f
+            val midY = (rootH - midH) * 0.34f
+
+            val endW = with(density) { 62.dp.toPx() }
+            val endH = with(density) { 90.dp.toPx() }
+            val endX = with(density) { 38.dp.toPx() }
+            val endY = (rootH * 0.5f) - with(density) { 172.dp.toPx() }
+
+            val curX: Float
+            val curY: Float
+            val curW: Float
+            val curH: Float
+            val curRadiusDp: Float
+            if (p < 0.48f) {
+                val u = (p / 0.48f).coerceIn(0f, 1f)
+                val e = androidx.compose.animation.core.FastOutSlowInEasing.transform(u)
+                curX = originRect.left + (midX - originRect.left) * e
+                curY = originRect.top + (midY - originRect.top) * e
+                curW = originRect.width + (midW - originRect.width) * e
+                curH = originRect.height + (midH - originRect.height) * e
+                curRadiusDp = 14f + 6f * e
+            } else {
+                val u = ((p - 0.48f) / 0.48f).coerceIn(0f, 1f)
+                val e = androidx.compose.animation.core.FastOutSlowInEasing.transform(u)
+                curX = midX + (endX - midX) * e
+                curY = midY + (endY - midY) * e
+                curW = midW + (endW - midW) * e
+                curH = midH + (endH - midH) * e
+                curRadiusDp = 20f - 9f * e
+            }
+
+            val flyingAlpha = if (p > 0.72f) (1f - (p - 0.72f) / 0.24f).coerceIn(0f, 1f) else 1f
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .graphicsLayer {
+                        translationX = curX
+                        translationY = curY
+                        alpha = flyingAlpha
                     }
-                    QuickActionOptionRow(
-                        icon = Icons.Rounded.Tune,
-                        title = "Choose Stream",
-                        subtitle = "Pick server & quality manually",
-                        style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
-                        showChevron = hasResume,
-                        onClick = {
-                            onDismiss()
-                            onChooseStream()
-                        }
+                    .width(with(density) { curW.toDp() })
+                    .height(with(density) { curH.toDp() })
+                    .adaptiveShadow(
+                        elevation = 24.dp,
+                        shape = RoundedCornerShape(curRadiusDp.dp),
+                        ambientAlpha = 0.7f,
+                        spotAlpha = 0.85f
                     )
-                    QuickActionOptionRow(
-                        icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
-                        title = if (inMyList) "Remove from My List" else "Add to My List",
-                        subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
-                        style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
-                        showChevron = !inMyList,
-                        onClick = {
-                            onDismiss()
-                            onToggleMyList()
-                        }
-                    )
-                    QuickActionOptionRow(
-                        icon = Icons.Outlined.Info,
-                        title = "Page Details",
-                        subtitle = "View full info, episodes & sources",
-                        style = QuickActionCardStyle.NeutralGlass,
-                        showChevron = true,
-                        onClick = {
-                            onDismiss()
-                            onOpenDetails()
-                        }
-                    )
-                }
+                    .clip(RoundedCornerShape(curRadiusDp.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(curRadiusDp.dp))
+            ) {
+                ScoldImage(
+                    url = posterUrl,
+                    headers = posterHeaders,
+                    contentDescription = posterContentDescription,
+                    sizePx = 420,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun StaggeredActionSlot(
+    progress: Float,
+    start: Float,
+    content: @Composable () -> Unit
+) {
+    val slotP = ((progress - start) / (1f - start).coerceAtLeast(0.15f)).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier.graphicsLayer {
+            alpha = slotP
+            translationY = (1f - slotP) * 22f
+        }
+    ) {
+        content()
     }
 }
 

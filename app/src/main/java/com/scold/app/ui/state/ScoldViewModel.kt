@@ -100,6 +100,7 @@ data class ScoldUiState(
     val homeErrors: List<ProviderError> = emptyList(),
     val heroItems: List<MediaItem> = emptyList(),
     val heroItem: MediaItem? = null,
+    val heroLogoUrls: Map<String, String> = emptyMap(),
     val isLoadingHome: Boolean = false,
     val selectedHomeCategory: String = "All",
     val selectedHomeProvider: String = "All",
@@ -241,6 +242,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     totalStorageBytes = totalBytes
                 )
             }
+            resolveHeroLogos(initialHeroes)
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
                 reloadAllPlugins(silent = true)
@@ -1133,6 +1135,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     isLoadingHome = false
                 )
             }
+            resolveHeroLogos(_uiState.value.heroItems)
 
             // If providers returned few sections, silently fetch page 2 & page 3 so Home feels rich and full
             val distinctCount = result.sections.flatMap { it.items }.distinctBy { it.id }.size
@@ -3366,5 +3369,25 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             store.saveSettings(fresh)
         }
         app.rebuildHttpClient(fresh)
+    }
+
+    private fun resolveHeroLogos(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        val targets = items.take(7)
+        val existing = _uiState.value.heroLogoUrls
+        val missing = targets.filter { it.id !in existing }
+        if (missing.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            missing.forEach { item ->
+                launch {
+                    val logo = runCatching { metadataEnricher.resolveLogoUrl(item) }.getOrNull()
+                    if (!logo.isNullOrBlank()) {
+                        _uiState.update { st ->
+                            st.copy(heroLogoUrls = st.heroLogoUrls + (item.id to logo))
+                        }
+                    }
+                }
+            }
+        }
     }
 }

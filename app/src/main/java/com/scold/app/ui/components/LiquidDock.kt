@@ -160,52 +160,98 @@ fun LiquidGlassDock(
         label = "lens_sy"
     )
 
-    val dockFill = when {
-        isLight -> {
-            val top = Color(0xE8F3F5F8)
-            val bot = Color(0xDCE6E9EF)
-            Brush.verticalGradient(listOf(top, bot))
-        }
-        surfaceStyle == "Solid" -> {
-            val c = Color(0xFF1F2125).copy(alpha = if (isMinimal) 0.72f else userAlpha.coerceAtLeast(0.90f))
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
+    val warmTint = ScoldColors.GlassWarmTint
+
+    val dockFill = when (surfaceStyle) {
+        "Solid" -> {
+            val c = ScoldColors.SurfaceElevated.copy(alpha = if (isMinimal) 0.72f else userAlpha.coerceAtLeast(0.88f))
             Brush.verticalGradient(listOf(c, c))
         }
-        isLightTone -> {
-            val top = Color.White.copy(alpha = (userAlpha * 0.42f).coerceIn(0.22f, 0.56f))
-            val bot = Color(0xFFE4E8F0).copy(alpha = (userAlpha * 0.30f).coerceIn(0.16f, 0.42f))
+        "Smoky Glass" -> {
+            if (isLight) {
+                Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
+            } else {
+                // Neutral frosted smoky charcoal glass with crisp luminous silver-white rim
+                val baseA = if (isMinimal) userAlpha * 0.68f else userAlpha.coerceIn(0.68f, 0.90f)
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF282B30).copy(alpha = baseA),
+                        Color(0xFF1D1F23).copy(alpha = (baseA + 0.04f).coerceAtMost(0.92f)),
+                        Color(0xFF17181B).copy(alpha = (baseA + 0.08f).coerceAtMost(0.94f))
+                    )
+                )
+            }
+        }
+        "Frosted Glass" -> {
+            val top = ScoldColors.SurfaceElevated.copy(alpha = (userAlpha * 1.02f).coerceIn(0.45f, 0.96f))
+            val bot = if (gradOn) ScoldColors.Surface.copy(alpha = (userAlpha * 0.94f).coerceIn(0.40f, 0.94f)) else top
             Brush.verticalGradient(listOf(top, bot))
         }
-        else -> {
-            // Exact Image 3 smoky translucent neutral charcoal glass (zero warm/brown cast)
-            val baseA = if (isMinimal) userAlpha * 0.68f else userAlpha.coerceIn(0.68f, 0.90f)
-            val top = Color(0xFF282B30).copy(alpha = baseA)
-            val mid = Color(0xFF1D1F23).copy(alpha = (baseA + 0.04f).coerceAtMost(0.92f))
-            val bot = Color(0xFF17181B).copy(alpha = (baseA + 0.08f).coerceAtMost(0.94f))
-            Brush.verticalGradient(listOf(top, mid, bot))
+        else -> { // "Liquid Glass" — full Appearance theme adaptation
+            val baseA = if (isMinimal) userAlpha * 0.66f else userAlpha
+            if (isLight) {
+                val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.96f).coerceIn(0.36f, 0.92f))
+                val mid = if (gradOn) ScoldColors.Surface.copy(alpha = (baseA * 0.86f).coerceIn(0.30f, 0.86f)) else top
+                val bot = if (gradOn) amber.copy(alpha = (baseA * 0.14f).coerceIn(0.05f, 0.18f)) else top
+                Brush.verticalGradient(listOf(top, mid, bot))
+            } else if (isLightTone) {
+                val top = Color.White.copy(alpha = (baseA * 0.42f).coerceIn(0.22f, 0.56f))
+                val bot = Color(0xFFE4E8F0).copy(alpha = (baseA * 0.30f).coerceIn(0.16f, 0.42f))
+                Brush.verticalGradient(listOf(top, bot))
+            } else if (isAmoled) {
+                Brush.verticalGradient(listOf(Color(0xEB050507), Color(0xF5000000)))
+            } else {
+                val top = ScoldColors.GlassFillElevated.copy(alpha = (baseA * 0.88f).coerceIn(0.34f, 0.92f))
+                val mid = if (gradOn) ScoldColors.Background.copy(alpha = (baseA * 0.78f).coerceIn(0.28f, 0.88f)) else top
+                val bot = if (gradOn) warmTint.copy(alpha = (baseA * 0.68f).coerceIn(0.22f, 0.78f)) else top
+                Brush.verticalGradient(listOf(top, mid, bot))
+            }
         }
     }
 
     val dockBorder = when {
         isMinimal -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-        isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
-        else -> Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.40f),
-                Color.White.copy(alpha = 0.18f),
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.34f)
+        surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        surfaceStyle == "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = 0.18f),
+                    Color.White.copy(alpha = 0.26f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.34f)
+                )
             )
-        )
+        }
+        surfaceStyle == "Frosted Glass" -> if (gradOn) {
+            Brush.verticalGradient(listOf(pearl.copy(alpha = if (isLight) 0.90f else 0.28f), ScoldColors.Border))
+        } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        else -> if (gradOn || sheenOn) {
+            val strength = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
+            Brush.linearGradient(
+                listOf(
+                    pearl.copy(alpha = ((if (isLight) 0.96f else 0.48f) * strength).coerceAtMost(0.95f)),
+                    amber.copy(alpha = (0.28f * strength).coerceAtMost(0.48f)),
+                    Color.White.copy(alpha = 0.10f),
+                    amber.copy(alpha = (0.22f * strength).coerceAtMost(0.40f)),
+                    pearl.copy(alpha = ((if (isLight) 0.72f else 0.30f) * strength).coerceAtMost(0.75f))
+                )
+            )
+        } else Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
     }
 
     val dockElevation = when {
         isMinimal -> 4.dp
         surfaceStyle == "Solid" -> 8.dp
-        else -> 22.dp
+        surfaceStyle == "Frosted Glass" -> 16.dp
+        else -> 24.dp
     }
 
-    val showSheen = false
+    val showSheen = surfaceStyle == "Liquid Glass" && sheenOn && !isMinimal
 
     val hMargin = if (isPreview || isFullWidth) 0.dp else settings.dockHorizontalMargin.coerceIn(10, 44).dp
     val bOffset = if (isPreview || isFullWidth) 0.dp else settings.dockBottomOffset.coerceIn(6, 28).dp
@@ -361,7 +407,7 @@ fun LiquidGlassDock(
                             )
                         }
                     }
-                    else -> { // "Liquid Lens" — Exact Image 3 frosted neutral smoky capsule (no brown/warm tint)
+                    else -> { // "Liquid Lens" — adapts to all Appearance themes; Smoky Glass uses exact Image 3 neutral capsule
                         Box(
                             modifier = Modifier
                                 .offset(x = indicatorOffsetDp)
@@ -370,33 +416,58 @@ fun LiquidGlassDock(
                             contentAlignment = Alignment.Center
                         ) {
                             val lensShape = RoundedCornerShape(percent = 50)
-                            val lensBg = if (isLight) {
-                                Brush.verticalGradient(
+                            val lensBg = when (surfaceStyle) {
+                                "Solid" -> Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.88f),
-                                        Color(0xFFDDE2EB).copy(alpha = 0.72f)
+                                        ScoldColors.Crimson.copy(alpha = if (isLight) 0.18f else 0.30f),
+                                        ScoldColors.Crimson.copy(alpha = if (isLight) 0.18f else 0.30f)
                                     )
                                 )
-                            } else {
-                                Brush.verticalGradient(
+                                "Smoky Glass" -> if (isLight) {
+                                    Brush.verticalGradient(
+                                        listOf(Color.White.copy(alpha = 0.90f), Color(0xFFDDE2EB).copy(alpha = 0.74f))
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0xFF565960).copy(alpha = 0.72f),
+                                            Color(0xFF3E4046).copy(alpha = 0.68f),
+                                            Color(0xFF323439).copy(alpha = 0.74f)
+                                        )
+                                    )
+                                }
+                                "Frosted Glass" -> Brush.verticalGradient(
                                     listOf(
-                                        Color(0xFF565960).copy(alpha = 0.72f),
-                                        Color(0xFF3E4046).copy(alpha = 0.68f),
-                                        Color(0xFF323439).copy(alpha = 0.74f)
+                                        pearl.copy(alpha = if (isLight) 0.72f else 0.24f),
+                                        pearl.copy(alpha = if (isLight) 0.46f else 0.12f)
+                                    )
+                                )
+                                else -> if (gradOn) Brush.verticalGradient(
+                                    listOf(
+                                        pearl.copy(alpha = if (isLight) 0.78f else 0.30f),
+                                        amber.copy(alpha = if (isLight) 0.20f else 0.12f),
+                                        pearl.copy(alpha = if (isLight) 0.32f else 0.14f)
+                                    )
+                                ) else Brush.verticalGradient(
+                                    listOf(
+                                        pearl.copy(alpha = if (isLight) 0.50f else 0.20f),
+                                        pearl.copy(alpha = if (isLight) 0.50f else 0.20f)
                                     )
                                 )
                             }
-                            val lensRim = if (isLight) {
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.12f))
+                            val lensRim = when (surfaceStyle) {
+                                "Solid" -> Brush.verticalGradient(
+                                    listOf(ScoldColors.Crimson.copy(alpha = 0.58f), ScoldColors.Crimson.copy(alpha = 0.42f))
                                 )
-                            } else {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.34f),
-                                        Color.White.copy(alpha = 0.12f),
-                                        Color.White.copy(alpha = 0.22f)
+                                "Smoky Glass" -> if (isLight) {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.12f)))
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.22f))
                                     )
+                                }
+                                else -> Brush.verticalGradient(
+                                    listOf(pearl.copy(alpha = if (isLight) 0.85f else 0.34f), amber.copy(alpha = 0.22f), pearl.copy(alpha = 0.18f))
                                 )
                             }
                             Box(
@@ -406,6 +477,25 @@ fun LiquidGlassDock(
                                     .graphicsLayer {
                                         scaleX = lensScaleX
                                         scaleY = lensScaleY
+                                    }
+                                    .drawWithContent {
+                                        if (glowOn && glowAmt > 0.02f && surfaceStyle == "Liquid Glass" && !isLight) {
+                                            val haloRadius = maxOf(size.width, size.height) * 0.85f * ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        pearl.copy(alpha = (0.20f * glowAmt).coerceAtMost(0.44f)),
+                                                        amber.copy(alpha = (0.10f * glowAmt).coerceAtMost(0.24f)),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.5f, size.height * 0.48f),
+                                                    radius = haloRadius
+                                                ),
+                                                radius = haloRadius,
+                                                center = Offset(size.width * 0.5f, size.height * 0.48f)
+                                            )
+                                        }
+                                        drawContent()
                                     }
                                     .clip(lensShape)
                                     .background(lensBg, lensShape)

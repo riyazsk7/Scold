@@ -1012,114 +1012,130 @@ private fun AppearanceSectionContent(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("UI Surface Theme") {
             Text(
-                "Changes the material across panels, bars, pills, dialogs, and controls instantly.",
+                "Changes the material across panels, dock, pills, bars, dialogs, and controls instantly.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoldColors.TextSecondary
             )
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val options = listOf(
-                    Triple(
-                        "Liquid Glass",
-                        "Translucent & glossy",
-                        if (ScoldColors.isAmoledMode) Brush.linearGradient(listOf(Color(0xD90A0A0E), Color(0xD9000000)))
-                        else if (ScoldColors.glassColorTone == "Light Translucent") Brush.linearGradient(listOf(Color(0x48FFFFFF), Color(0x28E2E8F0)))
-                        else Brush.linearGradient(listOf(ScoldColors.GlassFillElevated, ScoldColors.GlassFill))
-                    ),
-                    Triple(
-                        "Frosted Glass",
-                        "Soft matte blur",
-                        if (ScoldColors.isAmoledMode) Brush.verticalGradient(listOf(Color(0xF008080A), Color(0xF0000000)))
-                        else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.94f), ScoldColors.Surface.copy(alpha = 0.90f)))
-                    ),
-                    Triple(
-                        "Solid",
-                        "Opaque & crisp",
-                        Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
-                    )
+            val options = listOf(
+                Triple(
+                    "Liquid Glass",
+                    "Translucent & glossy",
+                    if (ScoldColors.isAmoledMode) Brush.linearGradient(listOf(Color(0xD90A0A0E), Color(0xD9000000)))
+                    else if (ScoldColors.glassColorTone == "Light Translucent") Brush.linearGradient(listOf(Color(0x48FFFFFF), Color(0x28E2E8F0)))
+                    else Brush.linearGradient(listOf(ScoldColors.GlassFillElevated, ScoldColors.GlassFill))
+                ),
+                Triple(
+                    "Smoky Glass",
+                    "Charcoal · silver rim",
+                    Brush.verticalGradient(listOf(Color(0xE02D3036), Color(0xE61B1D21)))
+                ),
+                Triple(
+                    "Frosted Glass",
+                    "Soft matte blur",
+                    if (ScoldColors.isAmoledMode) Brush.verticalGradient(listOf(Color(0xF008080A), Color(0xF0000000)))
+                    else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.94f), ScoldColors.Surface.copy(alpha = 0.90f)))
+                ),
+                Triple(
+                    "Solid",
+                    "Opaque & crisp",
+                    Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
                 )
-                options.forEach { (name, desc, previewBrush) ->
-                    val selected = s.uiSurfaceStyle == name
-                    val previewFill = if (ScoldColors.isLightMode) {
-                        when (name) {
-                            "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
-                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEF5F6F8), Color(0xE4E8EBEF)))
-                            else -> Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0xAAE2E8F0)))
-                        }
-                    } else previewBrush
-                    val previewBorder = when {
-                        selected -> ScoldColors.Crimson
-                        ScoldColors.isLightMode -> Color(0x220E121B)
-                        name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.36f)
-                        name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.18f)
-                        else -> ScoldColors.Border
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(previewFill, RoundedCornerShape(16.dp))
-                            .border(
-                                width = if (selected) 1.6.dp else 0.9.dp,
-                                color = previewBorder,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable { onUpdate { it.copy(uiSurfaceStyle = name) } }
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                options.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when (name) {
-                                            "Liquid Glass" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.5f)))
-                                            "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.12f)))
-                                            else -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
-                                        }
-                                    )
-                            )
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(ScoldColors.Crimson),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
+                        rowItems.forEach { (name, desc, previewBrush) ->
+                            val selected = s.uiSurfaceStyle == name
+                            val previewFill = if (ScoldColors.isLightMode) {
+                                when (name) {
+                                    "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
+                                    "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE4E8EE)))
+                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEF5F6F8), Color(0xE4E8EBEF)))
+                                    else -> Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0xAAE2E8F0)))
                                 }
+                            } else previewBrush
+                            val previewBorder = when {
+                                selected && name == "Smoky Glass" -> Color.White.copy(alpha = 0.65f)
+                                selected -> ScoldColors.Crimson
+                                ScoldColors.isLightMode -> Color(0x220E121B)
+                                name == "Smoky Glass" -> Color.White.copy(alpha = 0.36f)
+                                name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.36f)
+                                name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.18f)
+                                else -> ScoldColors.Border
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(previewFill, RoundedCornerShape(16.dp))
+                                    .border(
+                                        width = if (selected) 1.6.dp else 0.9.dp,
+                                        color = previewBorder,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { onUpdate { it.copy(uiSurfaceStyle = name) } }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when (name) {
+                                                    "Liquid Glass" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.5f)))
+                                                    "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xFF565960), Color(0xFF282B30)))
+                                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.12f)))
+                                                    else -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                                                }
+                                            )
+                                            .let { m ->
+                                                if (name == "Smoky Glass") m.border(0.9.dp, Color.White.copy(alpha = 0.45f), CircleShape) else m
+                                            }
+                                    )
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(if (name == "Smoky Glass") Color(0xFFECEEF2) else ScoldColors.Crimson),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = if (name == "Smoky Glass") Color(0xFF14161A) else Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (name == "Smoky Glass" && !ScoldColors.isLightMode) Color(0xFFECEDF1) else ScoldColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = desc,
+                                    fontSize = 10.sp,
+                                    color = if (name == "Smoky Glass" && !ScoldColors.isLightMode) Color(0xFFA6AAB3) else ScoldColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        Text(
-                            text = name,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ScoldColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = desc,
-                            fontSize = 9.5.sp,
-                            color = ScoldColors.TextSecondary,
-                            maxLines = 2,
-                            lineHeight = 12.sp
-                        )
                     }
                 }
             }
@@ -1369,6 +1385,67 @@ private fun AppearanceSectionContent(
             Spacer(Modifier.height(10.dp))
             ChipSelector("Poster Grid Columns", listOf("2", "3", "4"), s.posterGridColumns.toString()) { c ->
                 onUpdate { it.copy(posterGridColumns = c.toIntOrNull() ?: 3) }
+            }
+        }
+
+        SettingsCard("Header Brand Logo") {
+            Text(
+                "Choose a unique icon & wordmark style for the top bar on Home.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+            val brandAccent = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
+                ?: Color(0xFFF5B942)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.scold.app.ui.components.HEADER_BRAND_STYLES.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { styleName ->
+                            val selected = s.homeBrandStyle == styleName
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) Color(0xFF1A1D22) else Color(0xFF111317),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 0.8.dp,
+                                        color = if (selected) brandAccent else Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onUpdate { it.copy(homeBrandStyle = styleName) } }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.height(30.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    com.scold.app.ui.components.ScoldHeaderBrand(
+                                        style = styleName,
+                                        primaryColor = Color.White,
+                                        accentColor = brandAccent,
+                                        height = 20.dp
+                                    )
+                                }
+                                Text(
+                                    text = styleName,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else ScoldColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

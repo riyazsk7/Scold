@@ -134,7 +134,7 @@ class ScoldStore(context: Context) {
         raw.copy(
             themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
-                it == "Liquid Glass" || it == "Frosted Glass" || it == "Solid"
+                it == "Liquid Glass" || it == "Smoky Glass" || it == "Frosted Glass" || it == "Solid"
             } ?: def.uiSurfaceStyle,
             gradientPreset = raw.gradientPreset?.ifBlank { def.gradientPreset } ?: def.gradientPreset,
             glassColorTone = raw.glassColorTone?.ifBlank { def.glassColorTone } ?: def.glassColorTone,
@@ -270,7 +270,13 @@ class ScoldStore(context: Context) {
                     "Cinema Glow", "IMAX Letterbox", "Neon Pulse", "Curtain Reveal",
                     "Film Reel Flare", "Prism Split", "Obsidian Rise", "Golden Horizon"
                 )
-            } ?: def.startupAnimationStyle
+            } ?: def.startupAnimationStyle,
+            homeBrandStyle = raw.homeBrandStyle?.takeIf {
+                it in setOf(
+                    "Cinema Slash", "Emblem Badge", "Crown Minimal", "Neon Outline",
+                    "Film Ticket", "Apex Mono", "Aperture Mark", "Gold Crest"
+                )
+            } ?: def.homeBrandStyle
         )
     }.getOrElse { ScoldSettings() }
 
