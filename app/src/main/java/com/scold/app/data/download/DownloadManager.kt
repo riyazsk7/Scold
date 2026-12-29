@@ -21,12 +21,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -73,8 +75,16 @@ class DownloadManager(
             return Result.failure(IllegalStateException("Wi-Fi only downloads enabled. Switch network or change in Settings."))
         }
         val epData = episode?.data ?: details.movieDataUrl.orEmpty()
-        val id = "${details.providerName}_${details.title}_${episode?.season ?: 0}_${episode?.episode ?: 0}_${stream.url.hashCode()}"
+        val rawId = "${details.providerName}_${details.title}_${episode?.season ?: 0}_${episode?.episode ?: 0}_${stream.url}"
+        val shortHash = MessageDigest.getInstance("SHA-256")
+            .digest(rawId.toByteArray(Charsets.UTF_8))
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        val safePrefix = "${details.providerName}_${details.title}_${episode?.season ?: 0}_${episode?.episode ?: 0}"
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .take(64)
+            .trim('_')
+        val id = "${safePrefix}_$shortHash"
         val subtitle = if (episode != null) "S${episode.season} E${episode.episode} • ${episode.name}" else ""
 
         val item = DownloadItem(
@@ -156,8 +166,9 @@ class DownloadManager(
     }.getOrDefault(0L)
 
     private fun startJob(id: String) {
-        activeJobs[id]?.cancel()
-        val job = scope.launch {
+        activeJobs.remove(id)?.cancel()
+        lateinit var job: Job
+        job = scope.launch {
             val item = _downloads.value.firstOrNull { it.id == id } ?: return@launch
             try {
                 update(id) { it.copy(status = DownloadStatus.DOWNLOADING, errorMessage = null) }
@@ -169,15 +180,19 @@ class DownloadManager(
             } catch (_: CancellationException) {
                 // Paused or deleted
             } catch (err: Throwable) {
-                update(id) {
-                    it.copy(
-                        status = DownloadStatus.FAILED,
-                        speedBytesPerSec = 0L,
-                        errorMessage = err.message ?: "Download failed"
-                    )
+                update(id) { current ->
+                    if (current.status == DownloadStatus.PAUSED || current.status == DownloadStatus.COMPLETED) {
+                        current
+                    } else {
+                        current.copy(
+                            status = DownloadStatus.FAILED,
+                            speedBytesPerSec = 0L,
+                            errorMessage = err.message ?: "Download failed"
+                        )
+                    }
                 }
             } finally {
-                activeJobs.remove(id)
+                activeJobs.remove(id, job)
             }
         }
         activeJobs[id] = job
@@ -199,6 +214,8 @@ class DownloadManager(
             if (key.isEmpty() || value.isEmpty() || lower in blocked) return@forEach
             if (!includeReferer && lower == "referer") return@forEach
             if (!includeOrigin && lower == "origin") return@forEach
+            val existingKey = headers.keys.firstOrNull { it.equals(key, ignoreCase = true) }
+            if (existingKey != null) headers.remove(existingKey)
             headers[key] = value
         }
         if (includeReferer && item.referer.isNotBlank() &&
@@ -212,7 +229,13 @@ class DownloadManager(
                 runCatching {
                     val uri = URI(ref)
                     if (uri.scheme != null && uri.host != null) {
-                        headers["Origin"] = "${uri.scheme}://${uri.host}"
+                        val defaultPort = when (uri.scheme.lowercase()) {
+                            "http" -> 80
+                            "https" -> 443
+                            else -> -1
+                        }
+                        val portPart = if (uri.port != -1 && uri.port != defaultPort) ":${uri.port}" else ""
+                        headers["Origin"] = "${uri.scheme}://${uri.host}$portPart"
                     }
                 }
             }
@@ -263,69 +286,105 @@ class DownloadManager(
 
     private suspend fun downloadDirect(item: DownloadItem) {
         val target = File(downloadsRoot, "${item.id}.mp4")
-        val existingBytes = if (target.exists()) target.length() else 0L
+        var existingBytes = if (target.exists()) target.length() else 0L
         val client = clientProvider()
 
-        executeWithHeaderFallback(client, item.streamUrl, item, existingBytes).use { resp ->
-            val resumed = resp.code == 206 && existingBytes > 0L
-            if (!resp.isSuccessful && resp.code != 206) {
-                if (target.exists() && target.length() == 0L) target.delete()
-                val hint = if (resp.code == 403) " (server rejected link — try another source)" else ""
-                error("HTTP ${resp.code}$hint")
-            }
-            val bodyLen = resp.body.contentLength()
-            val totalBytes = when {
-                resumed && bodyLen > 0L -> existingBytes + bodyLen
-                bodyLen > 0L -> bodyLen
-                else -> item.totalBytes
+        var response = executeWithHeaderFallback(client, item.streamUrl, item, existingBytes)
+        if (existingBytes > 0L && response.code in listOf(416, 400, 403)) {
+            response.close()
+            existingBytes = 0L
+            response = executeWithHeaderFallback(client, item.streamUrl, item, 0L)
+        }
+
+        response.use { resp ->
+            val contentRangeHeader = resp.header("Content-Range")
+            val rangeStartMatches = if (resp.code == 206 && existingBytes > 0L && !contentRangeHeader.isNullOrBlank()) {
+                val startByte = Regex("""bytes\s+(\d+)-""").find(contentRangeHeader)?.groupValues?.get(1)?.toLongOrNull()
+                startByte == existingBytes
+            } else false
+
+            if (resp.code == 206 && existingBytes > 0L && !rangeStartMatches) {
+                resp.close()
+                existingBytes = 0L
+                executeWithHeaderFallback(client, item.streamUrl, item, 0L).use { freshResp ->
+                    writeDirectStream(freshResp, target, item, 0L, resumed = false)
+                }
+                return
             }
 
-            val startOffset = if (resumed) existingBytes else 0L
-            var downloaded = startOffset
-            var lastEmit = System.currentTimeMillis()
-            var bytesSinceEmit = 0L
+            val resumed = resp.code == 206 && existingBytes > 0L && rangeStartMatches
+            writeDirectStream(resp, target, item, if (resumed) existingBytes else 0L, resumed)
+        }
+    }
 
-            update(item.id) {
-                it.copy(localPath = target.absolutePath, bytesDownloaded = downloaded, totalBytes = totalBytes)
-            }
+    private suspend fun writeDirectStream(
+        resp: okhttp3.Response,
+        target: File,
+        item: DownloadItem,
+        startOffset: Long,
+        resumed: Boolean
+    ) {
+        if (!resp.isSuccessful && resp.code != 206) {
+            if (target.exists() && target.length() == 0L) target.delete()
+            val hint = if (resp.code == 403) " (server rejected link — try another source)" else ""
+            error("HTTP ${resp.code}$hint")
+        }
+        val bodyLen = resp.body.contentLength()
+        val totalFromRange = resp.header("Content-Range")
+            ?.substringAfter('/')
+            ?.trim()
+            ?.toLongOrNull()
+        val totalBytes = when {
+            totalFromRange != null && totalFromRange > 0L -> totalFromRange
+            resumed && bodyLen > 0L -> startOffset + bodyLen
+            bodyLen > 0L -> bodyLen
+            else -> item.totalBytes
+        }
 
-            resp.body.byteStream().use { input ->
-                RandomAccessFile(target, "rw").use { raf ->
-                    if (resumed) raf.seek(startOffset) else raf.setLength(0L)
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        raf.write(buf, 0, read)
-                        downloaded += read
-                        bytesSinceEmit += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 650L) {
-                            val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
-                            update(item.id, persist = false) {
-                                it.copy(
-                                    bytesDownloaded = downloaded,
-                                    totalBytes = totalBytes,
-                                    speedBytesPerSec = speed
-                                )
-                            }
-                            lastEmit = now
-                            bytesSinceEmit = 0L
+        var downloaded = startOffset
+        var lastEmit = System.currentTimeMillis()
+        var bytesSinceEmit = 0L
+
+        update(item.id) {
+            it.copy(localPath = target.absolutePath, bytesDownloaded = downloaded, totalBytes = totalBytes)
+        }
+
+        resp.body.byteStream().use { input ->
+            RandomAccessFile(target, "rw").use { raf ->
+                if (resumed) raf.seek(startOffset) else raf.setLength(0L)
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    raf.write(buf, 0, read)
+                    downloaded += read
+                    bytesSinceEmit += read
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 650L) {
+                        val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
+                        update(item.id, persist = false) {
+                            it.copy(
+                                bytesDownloaded = downloaded,
+                                totalBytes = totalBytes,
+                                speedBytesPerSec = speed
+                            )
                         }
+                        lastEmit = now
+                        bytesSinceEmit = 0L
                     }
                 }
             }
+        }
 
-            update(item.id) {
-                it.copy(
-                    localPath = target.absolutePath,
-                    bytesDownloaded = downloaded,
-                    totalBytes = maxOf(totalBytes, downloaded),
-                    speedBytesPerSec = 0L,
-                    status = DownloadStatus.COMPLETED
-                )
-            }
+        update(item.id) {
+            it.copy(
+                localPath = target.absolutePath,
+                bytesDownloaded = downloaded,
+                totalBytes = maxOf(totalBytes, downloaded),
+                speedBytesPerSec = 0L,
+                status = DownloadStatus.COMPLETED
+            )
         }
     }
 
@@ -347,17 +406,18 @@ class DownloadManager(
             val lines = playlistText.lines()
             var bestBw = -1L
             var bestUri: String? = null
-            var lastBw = 0L
+            var lastBw = -1L
             for (line in lines) {
                 val trimmed = line.trim()
                 if (trimmed.startsWith("#EXT-X-STREAM-INF")) {
-                    val bwMatch = Regex("BANDWIDTH=(\\d+)").find(trimmed)
+                    val bwMatch = Regex("(?<![A-Z-])BANDWIDTH=(\\d+)").find(trimmed)
                     lastBw = bwMatch?.groupValues?.get(1)?.toLongOrNull() ?: 0L
                 } else if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                    if (lastBw >= bestBw) {
+                    if (lastBw >= 0L && lastBw >= bestBw) {
                         bestBw = lastBw
                         bestUri = trimmed
                     }
+                    lastBw = -1L
                 }
             }
             if (bestUri != null) {
@@ -369,22 +429,40 @@ class DownloadManager(
             }
         }
 
-        if (playlistText.contains("#EXT-X-KEY") && !playlistText.contains("METHOD=NONE")) {
+        val hasEncryptedKey = playlistText.lines().any { line ->
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("#EXT-X-KEY")) return@any false
+            val method = Regex("""METHOD=([^,\s]+)""").find(trimmed)?.groupValues?.get(1)?.uppercase()
+            method != null && method != "NONE"
+        }
+        if (hasEncryptedKey) {
             error("Encrypted HLS streams are not supported for offline download. Try a Direct/MP4 source.")
         }
 
-        val segmentEntries = mutableListOf<Pair<Int, String>>() // index -> remoteUrl
+        val segmentEntries = mutableListOf<Pair<String, String>>() // localName -> remoteUrl
         val rewrittenLines = mutableListOf<String>()
         var segIdx = 0
+        var initIdx = 0
+        val mapUriRegex = Regex("""URI="([^"]+)"""")
         for (line in playlistText.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
-            if (trimmed.startsWith("#")) {
+            if (trimmed.startsWith("#EXT-X-MAP:")) {
+                val mapMatch = mapUriRegex.find(trimmed)
+                if (mapMatch != null) {
+                    val remoteInit = resolveUrl(playlistUrl, mapMatch.groupValues[1])
+                    val localInit = String.format("init_%03d.mp4", initIdx++)
+                    segmentEntries.add(localInit to remoteInit)
+                    rewrittenLines.add(trimmed.replace(mapMatch.value, """URI="$localInit""""))
+                } else {
+                    rewrittenLines.add(trimmed)
+                }
+            } else if (trimmed.startsWith("#")) {
                 rewrittenLines.add(trimmed)
             } else {
                 val remoteSeg = resolveUrl(playlistUrl, trimmed)
                 val localName = String.format("seg_%05d.ts", segIdx)
-                segmentEntries.add(segIdx to remoteSeg)
+                segmentEntries.add(localName to remoteSeg)
                 rewrittenLines.add(localName)
                 segIdx++
             }
@@ -408,28 +486,47 @@ class DownloadManager(
             )
         }
 
-        for ((index, segUrl) in segmentEntries) {
+        for ((idx, pair) in segmentEntries.withIndex()) {
+            val (localName, segUrl) = pair
             coroutineContext.ensureActive()
-            val segFile = File(dir, String.format("seg_%05d.ts", index))
+            val segFile = File(dir, localName)
             if (segFile.exists() && segFile.length() > 0L) {
                 totalBytes += segFile.length()
                 doneCount++
                 continue
             }
-            executeWithHeaderFallback(client, segUrl, item).use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $index")
-                FileOutputStream(segFile).use { out ->
-                    resp.body.byteStream().copyTo(out)
+            val partFile = File(dir, "$localName.part")
+            try {
+                executeWithHeaderFallback(client, segUrl, item).use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $idx")
+                    resp.body.byteStream().use { input ->
+                        FileOutputStream(partFile).use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                            }
+                        }
+                    }
                 }
+                if (!partFile.renameTo(segFile)) {
+                    partFile.copyTo(segFile, overwrite = true)
+                    partFile.delete()
+                }
+            } catch (t: Throwable) {
+                partFile.delete()
+                throw t
             }
             val len = segFile.length()
             totalBytes += len
             bytesSinceEmit += len
             doneCount++
             val now = System.currentTimeMillis()
-            if (now - lastEmit >= 650L || index == segmentEntries.lastIndex) {
+            if (now - lastEmit >= 650L || idx == segmentEntries.lastIndex) {
                 val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
-                update(item.id, persist = (index == segmentEntries.lastIndex)) {
+                update(item.id, persist = (idx == segmentEntries.lastIndex)) {
                     it.copy(
                         segmentsDone = doneCount,
                         segmentsTotal = segmentEntries.size,
@@ -459,11 +556,12 @@ class DownloadManager(
 
     private fun resolveUrl(baseUrl: String, ref: String): String {
         if (ref.startsWith("http://") || ref.startsWith("https://")) return ref
-        return try {
-            URI(baseUrl).resolve(ref).toString()
-        } catch (_: Throwable) {
-            ref
-        }
+        return baseUrl.toHttpUrlOrNull()?.resolve(ref)?.toString()
+            ?: try {
+                URI(baseUrl).resolve(ref).toString()
+            } catch (_: Throwable) {
+                ref
+            }
     }
 
     private fun upsert(item: DownloadItem) {

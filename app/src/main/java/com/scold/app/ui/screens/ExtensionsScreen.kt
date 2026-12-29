@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -683,11 +684,11 @@ private fun InstalledAndAvailableTab(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
                 )
             }
-            items(
+            itemsIndexed(
                 items = filteredAvailable.take(250),
-                key = { "rem_${it.uniqueId}" },
-                contentType = { "remote_card" }
-            ) { plugin ->
+                key = { idx, it -> "rem_${idx}_${it.uniqueId}" },
+                contentType = { _, _ -> "remote_card" }
+            ) { _, plugin ->
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     RemotePluginCard(
                         plugin = plugin,

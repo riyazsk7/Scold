@@ -3,6 +3,7 @@ package com.scold.app.data.repo
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.RemotePlugin
 import com.scold.app.data.model.RepoEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -10,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -57,10 +59,10 @@ class RepositoryManager(
      * so repositories still load on ISPs/regions where raw GitHub is throttled or blocked.
      */
     fun toJsDelivrMirror(url: String): String? {
-        val regex1 = Regex("^https?://raw\\.githubusercontent\\.com/([^/]+)/([^/]+)/refs/heads/([^/]+)/(.+)$")
-        regex1.find(url)?.let { m ->
-            val (owner, repo, branch, path) = m.destructured
-            return "https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/$path"
+        val regexRefs = Regex("^https?://raw\\.githubusercontent\\.com/([^/]+)/([^/]+)/refs/(?:heads|tags)/([^/]+)/(.+)$")
+        regexRefs.find(url)?.let { m ->
+            val (owner, repo, ref, path) = m.destructured
+            return "https://cdn.jsdelivr.net/gh/$owner/$repo@$ref/$path"
         }
         val regex2 = Regex("^https?://raw\\.githubusercontent\\.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
         regex2.find(url)?.let { m ->
@@ -149,6 +151,8 @@ class RepositoryManager(
                     if (text.isEmpty()) error("Empty response from $candidate")
                     return text
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 lastError = t
             }
@@ -161,11 +165,12 @@ class RepositoryManager(
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             return trimmed
         }
-        return try {
-            URI(baseUrl).resolve(trimmed).toString()
-        } catch (_: Throwable) {
-            trimmed
-        }
+        return baseUrl.toHttpUrlOrNull()?.resolve(trimmed)?.toString()
+            ?: try {
+                URI(baseUrl).resolve(trimmed).toString()
+            } catch (_: Throwable) {
+                trimmed
+            }
     }
 
     /**
@@ -385,7 +390,7 @@ class RepositoryManager(
                         )
                     )
                 }
-            }.distinctBy { it.url.trimEnd('/') }
+            }.distinctBy { it.url.trimEnd('/').lowercase() }
                 .sortedWith(compareByDescending<DirectoryRepo> { it.isVerified }.thenBy { it.name.lowercase() })
 
             // Emit immediately so UI never stalls!
@@ -395,6 +400,18 @@ class RepositoryManager(
             val semaphore = Semaphore(10)
             val lastEmitTime = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
             val pendingUpdates = java.util.concurrent.atomic.AtomicInteger(0)
+            val emitSeq = java.util.concurrent.atomic.AtomicLong(0L)
+            val lastAppliedSeq = java.util.concurrent.atomic.AtomicLong(0L)
+            fun emitIfNewest(seq: Long, snapshot: List<DirectoryRepo>) {
+                while (true) {
+                    val prev = lastAppliedSeq.get()
+                    if (seq <= prev) return
+                    if (lastAppliedSeq.compareAndSet(prev, seq)) {
+                        onUpdate(snapshot)
+                        return
+                    }
+                }
+            }
             coroutineScope {
                 initial.mapIndexed { idx, entry ->
                     async(Dispatchers.IO) {
@@ -418,7 +435,7 @@ class RepositoryManager(
                                     isLoaded = true
                                 )
                             }
-                            var snapshot: List<DirectoryRepo>? = null
+                            var snapshotPair: Pair<Long, List<DirectoryRepo>>? = null
                             synchronized(current) {
                                 current[idx] = enriched
                                 val pending = pendingUpdates.incrementAndGet()
@@ -426,22 +443,25 @@ class RepositoryManager(
                                 if (pending >= 8 || now - lastEmitTime.get() >= 450L) {
                                     pendingUpdates.set(0)
                                     lastEmitTime.set(now)
-                                    snapshot = current.sortedWith(
+                                    val seq = emitSeq.incrementAndGet()
+                                    val sorted = current.sortedWith(
                                         compareByDescending<DirectoryRepo> { it.isVerified }
                                             .thenBy { it.name.lowercase() }
                                     )
+                                    snapshotPair = seq to sorted
                                 }
                             }
-                            snapshot?.let(onUpdate)
+                            snapshotPair?.let { (seq, snap) -> emitIfNewest(seq, snap) }
                         }
                     }
                 }.awaitAll()
             }
 
+            val finalSeq = emitSeq.incrementAndGet()
             val finalSorted = current.sortedWith(
                 compareByDescending<DirectoryRepo> { it.isVerified }.thenBy { it.name.lowercase() }
             )
-            onUpdate(finalSorted)
+            emitIfNewest(finalSeq, finalSorted)
 
             finalSorted
         }

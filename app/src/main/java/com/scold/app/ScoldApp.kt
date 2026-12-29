@@ -77,6 +77,10 @@ private class FallbackDns(private val primary: Dns?) : Dns {
                 return entry.addresses
             }
         }
+        if (cache.size > 256) {
+            cache.entries.removeIf { it.value.expiresAt <= now }
+            if (cache.size > 256) cache.clear()
+        }
         val doh = primary
         if (doh != null) {
             val resolved = runCatching { doh.lookup(hostname) }.getOrNull()
@@ -107,6 +111,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
 
     @Volatile
+    lateinit var playerFallbackHttpClient: OkHttpClient
+        private set
+
+    @Volatile
     private var activeUserAgent: String = ScoldSettings.DEFAULT_USER_AGENT
 
     lateinit var store: ScoldStore
@@ -128,6 +136,13 @@ class ScoldApp : Application(), ImageLoaderFactory {
 
     private val sharedCookieJar = InMemoryCookieJar()
     private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
+    private val imageDispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 48
+        maxRequestsPerHost = 12
+    }
+
+    @Volatile
+    private var cachedImageClient: OkHttpClient? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -139,6 +154,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         activeUserAgent = initialSettings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(initialSettings)
         playerHttpClient = buildPlayerHttpClient(initialSettings)
+        playerFallbackHttpClient = buildPlayerFallbackHttpClient(initialSettings)
+        cachedImageClient = httpClient.newBuilder().dispatcher(imageDispatcher).build()
         applyClientToCloudStream(httpClient)
 
         repositoryManager = RepositoryManager(clientProvider = { httpClient })
@@ -162,16 +179,12 @@ class ScoldApp : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        // Tuned for locked 120 FPS poster carousels: no crossfade jank, hardware bitmaps, generous cache
-        val imageDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 48
-            maxRequestsPerHost = 12
-        }
-        val imageClient = httpClient.newBuilder()
-            .dispatcher(imageDispatcher)
-            .build()
+        // Dynamically delegates to latest cachedImageClient so DNS/UA/timeout changes apply immediately
         return ImageLoader.Builder(this)
-            .okHttpClient { imageClient }
+            .callFactory { request ->
+                val client = cachedImageClient ?: httpClient.newBuilder().dispatcher(imageDispatcher).build()
+                client.newCall(request)
+            }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.30)
@@ -220,6 +233,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         activeUserAgent = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(settings)
         playerHttpClient = buildPlayerHttpClient(settings)
+        playerFallbackHttpClient = buildPlayerFallbackHttpClient(settings)
+        cachedImageClient = httpClient.newBuilder().dispatcher(imageDispatcher).build()
         applyClientToCloudStream(httpClient)
     }
 
@@ -269,7 +284,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
         // Dedicated high-throughput streaming client: pooled HTTP/2 keep-alive connections,
-        // system DNS first for CDN geo-routing accuracy, fast connect, retry on drop.
+        // strips foreign Referer/Origin/Cookie across cross-origin redirects to prevent CDN 403s.
         return OkHttpClient.Builder()
             .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
@@ -287,6 +302,58 @@ class ScoldApp : Application(), ImageLoaderFactory {
                 }
                 if (req.header("Accept").isNullOrBlank()) {
                     builder.header("Accept", "*/*")
+                }
+                chain.proceed(builder.build())
+            }
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val priorHost = req.header("Referer")?.let {
+                    runCatching { java.net.URI(it).host?.lowercase() }.getOrNull()
+                }
+                val reqHost = req.url.host.lowercase()
+                val isStrictCdn = reqHost.contains("pixeldrain.") ||
+                    reqHost.endsWith(".workers.dev") ||
+                    reqHost.endsWith(".r2.dev") ||
+                    reqHost.endsWith(".googleapis.com") ||
+                    reqHost.endsWith(".googleusercontent.com")
+                if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
+                    chain.proceed(
+                        req.newBuilder()
+                            .removeHeader("Referer")
+                            .removeHeader("Origin")
+                            .removeHeader("Cookie")
+                            .build()
+                    )
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
+    }
+
+    private fun buildPlayerFallbackHttpClient(settings: ScoldSettings): OkHttpClient {
+        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 60).toLong()
+        val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
+        // Cookie-free HTTP/1.1 client for strict Cloudflare/Pixeldrain/workers.dev 403 recovery
+        return OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .cookieJar(CookieJar.NO_COOKIES)
+            .connectTimeout(timeout, TimeUnit.SECONDS)
+            .readTimeout(timeout + 25L, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(settings.connectionRetries > 0)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val builder = req.newBuilder()
+                if (req.header("User-Agent").isNullOrBlank()) {
+                    builder.header("User-Agent", ua)
+                }
+                if (req.header("Accept").isNullOrBlank()) {
+                    builder.header("Accept", "*/*")
+                }
+                if (req.header("Accept-Language").isNullOrBlank()) {
+                    builder.header("Accept-Language", "en-US,en;q=0.9")
                 }
                 chain.proceed(builder.build())
             }

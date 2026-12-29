@@ -27,8 +27,13 @@ class ScoldStore(context: Context) {
 
     private fun file(name: String): File = File(storeDir, name)
     private fun profileFile(email: String): File {
-        val safe = email.lowercase().trim().replace(Regex("[^a-z0-9._-]"), "_")
-        return File(profileDir, "$safe.json")
+        val norm = email.lowercase().trim()
+        val safe = norm.replace(Regex("[^a-z0-9._-]"), "_").take(40)
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(norm.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
+        return File(profileDir, "${safe}_$hash.json")
     }
 
     private val ioLock = Any()
@@ -122,7 +127,7 @@ class ScoldStore(context: Context) {
                 it == "Liquid Lens" || it == "Glow Pill" || it == "Dot" || it == "Bar"
             } ?: def.dockIndicatorStyle,
             dockTabAnimation = raw.dockTabAnimation?.takeIf {
-                it == "Icon Expand" || it == "iOS 27 Slide" || it == "Fade"
+                it == "Icon Expand" || it == "iOS 27 Slide" || it == "Liquid Morph" || it == "Fade"
             } ?: def.dockTabAnimation,
             dockOpacity = if (raw.dockOpacity <= 0f) def.dockOpacity else raw.dockOpacity.coerceIn(0.35f, 1.0f),
             dockCornerRadius = if (raw.dockCornerRadius <= 0) def.dockCornerRadius else raw.dockCornerRadius.coerceIn(14, 36),
@@ -141,7 +146,7 @@ class ScoldStore(context: Context) {
             sourceUnavailableBehavior = raw.sourceUnavailableBehavior?.ifBlank { def.sourceUnavailableBehavior } ?: def.sourceUnavailableBehavior,
             preferredSourceKey = raw.preferredSourceKey ?: "",
             playerLayoutStyle = raw.playerLayoutStyle?.takeIf {
-                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV")
+                it in setOf("Cinema Glass", "Minimal Clean", "Netflix Classic", "Apple TV", "Compact Pro")
             } ?: def.playerLayoutStyle,
             playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
                 it in setOf("Capsule White", "Accent Glow", "Thin Line", "Segmented")
@@ -158,7 +163,7 @@ class ScoldStore(context: Context) {
             playerGestureSensitivity = if (raw.playerGestureSensitivity <= 0f) def.playerGestureSensitivity
                 else raw.playerGestureSensitivity.coerceIn(0.5f, 2.0f),
             playerTopIcons = raw.playerTopIcons?.distinct() ?: def.playerTopIcons,
-            playerCenterIcons = emptyList(),
+            playerCenterIcons = raw.playerCenterIcons?.distinct() ?: def.playerCenterIcons,
             playerBottomIcons = raw.playerBottomIcons?.distinct() ?: def.playerBottomIcons,
             wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
             mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,
@@ -290,13 +295,21 @@ class ScoldStore(context: Context) {
     fun exportBackupJson(payload: SyncPayload): String =
         com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(payload)
 
+    @Suppress("USELESS_ELVIS")
     fun parseBackupJson(json: String): SyncPayload {
         val cleaned = json.removePrefix("\uFEFF").trim()
         require(cleaned.startsWith("{")) { "Selected file is not a valid JSON backup" }
         val parsed = gson.fromJson(cleaned, SyncPayload::class.java)
             ?: error("Invalid backup JSON")
         return parsed.copy(
-            settings = sanitizeSettings(parsed.settings ?: ScoldSettings())
+            myList = parsed.myList ?: emptyList(),
+            continueWatching = parsed.continueWatching ?: emptyList(),
+            recentSearches = parsed.recentSearches ?: emptyList(),
+            settings = sanitizeSettings(parsed.settings ?: ScoldSettings()),
+            repos = parsed.repos ?: emptyList(),
+            mediaSources = parsed.mediaSources ?: emptyMap(),
+            sourceRecords = parsed.sourceRecords ?: emptyMap(),
+            installedPlugins = parsed.installedPlugins ?: emptyList()
         )
     }
 }

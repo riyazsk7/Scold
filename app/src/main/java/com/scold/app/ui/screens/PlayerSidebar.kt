@@ -845,7 +845,9 @@ internal fun PlayerSidebarOverlay(
                                                             text = "${sp}x",
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = if (sel) activeInk else textPrimary
+                                                            color = if (sel) activeInk else textPrimary,
+                                                            maxLines = 1,
+                                                            softWrap = false
                                                         )
                                                     }
                                                 }
@@ -1069,7 +1071,8 @@ private fun ModernSourceCard(
                         fontWeight = FontWeight.Medium,
                         color = textMuted,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     techTags.forEach { tag ->
                         Text(
@@ -1276,7 +1279,8 @@ private fun SidebarActionTile(
             color = ScoldColors.TextPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

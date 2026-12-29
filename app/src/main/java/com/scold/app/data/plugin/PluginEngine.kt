@@ -11,7 +11,10 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.scold.app.data.model.InstalledPlugin
 import com.scold.app.data.model.RemotePlugin
 import dalvik.system.DexClassLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,6 +40,7 @@ class PluginEngine(
     private val dexCacheDir = File(context.codeCacheDir, "cs3_dex").apply { mkdirs() }
     private val dexOptDir = File(context.codeCacheDir, "cs3_opt").apply { mkdirs() }
 
+    private val loadMutex = Mutex()
     private val loadedInstances = ConcurrentHashMap<String, BasePlugin>()
     private val providerToPluginId = ConcurrentHashMap<String, String>()
     private val pluginIdToProviders = ConcurrentHashMap<String, List<MainAPI>>()
@@ -45,7 +49,7 @@ class PluginEngine(
         remote: RemotePlugin,
         useMirrorFallback: Boolean = true
     ): Result<InstalledPlugin> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val safeName = safeFileName("${remote.repoUrl.hashCode()}_${remote.internalName}")
             val targetFile = File(pluginsDir, "$safeName.cs3")
             val tmpFile = File(pluginsDir, "$safeName.cs3.tmp")
@@ -79,11 +83,15 @@ class PluginEngine(
                         downloaded = true
                         break
                     }
+                } catch (ce: CancellationException) {
+                    tmpFile.delete()
+                    throw ce
                 } catch (t: Throwable) {
                     lastError = t
                 }
             }
             if (!downloaded) {
+                tmpFile.delete()
                 throw lastError ?: IllegalStateException("Download failed for ${remote.name}")
             }
 
@@ -94,7 +102,8 @@ class PluginEngine(
             if (!expectedHash.isNullOrBlank()) {
                 val actualHash = sha256Hex(tmpFile)
                 if (actualHash != expectedHash) {
-                    Log.w(tag, "Hash mismatch for ${remote.name}: expected $expectedHash got $actualHash")
+                    tmpFile.delete()
+                    error("Integrity check failed for ${remote.name}: SHA-256 mismatch")
                 }
             }
 
@@ -109,140 +118,207 @@ class PluginEngine(
                 tmpFile.copyTo(targetFile, overwrite = true)
                 tmpFile.delete()
             }
-            InstalledPlugin(
-                uniqueId = remote.uniqueId,
-                name = remote.name,
-                internalName = remote.internalName,
-                repoUrl = remote.repoUrl,
-                repoName = remote.repoName,
-                downloadUrl = remote.url,
-                localPath = targetFile.absolutePath,
-                version = manifest?.optInt("version", remote.version) ?: remote.version,
-                description = remote.description,
-                authors = remote.authors,
-                tvTypes = remote.tvTypes,
-                iconUrl = remote.iconUrl,
-                language = remote.language,
-                enabled = true,
-                fileSize = targetFile.length(),
-                pluginClassName = manifest?.optString("pluginClassName")?.takeIf { it.isNotBlank() },
-                requiresResources = manifest?.optBoolean("requiresResources", false) ?: false,
-                installedAt = System.currentTimeMillis()
+            Result.success(
+                InstalledPlugin(
+                    uniqueId = remote.uniqueId,
+                    name = remote.name,
+                    internalName = remote.internalName,
+                    repoUrl = remote.repoUrl,
+                    repoName = remote.repoName,
+                    downloadUrl = remote.url,
+                    localPath = targetFile.absolutePath,
+                    version = manifest.optInt("version", remote.version),
+                    description = remote.description,
+                    authors = remote.authors,
+                    tvTypes = remote.tvTypes,
+                    iconUrl = remote.iconUrl,
+                    language = remote.language,
+                    enabled = true,
+                    fileSize = targetFile.length(),
+                    pluginClassName = manifest.optString("pluginClassName").takeIf { it.isNotBlank() },
+                    requiresResources = manifest.optBoolean("requiresResources", false),
+                    installedAt = System.currentTimeMillis()
+                )
             )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
     suspend fun loadPlugin(installed: InstalledPlugin): Result<InstalledPlugin> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                unloadPlugin(installed.uniqueId)
+            loadMutex.withLock {
+                try {
+                    unloadPlugin(installed.uniqueId)
 
-                val cs3File = File(installed.localPath)
-                if (!cs3File.exists()) {
-                    error("Extension file missing: ${cs3File.name}")
-                }
+                    val cs3File = File(installed.localPath)
+                    if (!cs3File.exists()) {
+                        error("Extension file missing: ${cs3File.name}")
+                    }
 
-                val manifest = readManifest(cs3File)
-                    ?: error("manifest.json missing inside ${installed.name}.cs3")
-                val className = manifest.optString("pluginClassName").takeIf { it.isNotBlank() }
-                    ?: error("pluginClassName missing in manifest.json")
-                val requiresResources = manifest.optBoolean("requiresResources", false)
+                    val manifest = readManifest(cs3File)
+                        ?: error("manifest.json missing inside ${installed.name}.cs3")
+                    val className = manifest.optString("pluginClassName").takeIf { it.isNotBlank() }
+                        ?: error("pluginClassName missing in manifest.json")
+                    val requiresResources = manifest.optBoolean("requiresResources", false)
 
-                val safeKey = safeFileName("${installed.internalName}_v${installed.version}_${cs3File.length()}_${cs3File.lastModified()}")
-                val dexFile = File(dexCacheDir, "$safeKey.dex")
-                val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
+                    val repoHash = installed.repoUrl.hashCode()
+                    val safeKey = safeFileName("${repoHash}_${installed.internalName}_v${installed.version}_${cs3File.length()}_${cs3File.lastModified()}")
+                    val dexFile = File(dexCacheDir, "$safeKey.dex")
+                    val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
 
-                if (!dexFile.exists() || dexFile.length() == 0L) {
-                    ZipFile(cs3File).use { zip ->
-                        val dexEntry = zip.getEntry("classes.dex")
-                            ?: error("classes.dex missing inside ${installed.name}.cs3")
-                        if (dexFile.exists()) {
-                            dexFile.setWritable(true)
-                            dexFile.delete()
+                    // Clean stale version DEX/opt caches for this same repo+plugin
+                    val pluginPrefix = safeFileName("${repoHash}_${installed.internalName}_v")
+                    runCatching {
+                        dexCacheDir.listFiles()?.forEach { f ->
+                            if (f.name.startsWith(pluginPrefix) && f.name != dexFile.name) {
+                                f.setWritable(true)
+                                f.delete()
+                            }
                         }
-                        zip.getInputStream(dexEntry).use { input ->
-                            FileOutputStream(dexFile).use { output ->
-                                input.copyTo(output)
+                        dexOptDir.listFiles()?.forEach { f ->
+                            if (f.name.startsWith(pluginPrefix) && f.name != optDir.name) {
+                                f.deleteRecursively()
                             }
                         }
                     }
-                    dexFile.setReadOnly()
-                }
 
-                val classLoader = DexClassLoader(
-                    dexFile.absolutePath,
-                    optDir.absolutePath,
-                    null,
-                    context.classLoader
-                )
-
-                val pluginClass = classLoader.loadClass(className)
-                val instance = pluginClass.getDeclaredConstructor().newInstance()
-                val basePlugin = instance as? BasePlugin
-                    ?: error("$className does not extend BasePlugin or Plugin")
-
-                basePlugin.filename = cs3File.absolutePath
-
-                if (requiresResources && basePlugin is Plugin) {
-                    basePlugin.resources = loadApkResources(cs3File.absolutePath)
-                }
-
-                val beforeProviders = synchronized(APIHolder.allProviders) {
-                    APIHolder.allProviders.toList()
-                }
-
-                // Many CloudStream plugins initialize Handlers/WebView/context helpers in load(),
-                // so try Main thread first and fall back to IO if a plugin performs synchronous network I/O.
-                val mainErr = try {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (basePlugin is Plugin) {
-                            basePlugin.load(context)
-                        } else {
-                            basePlugin.load()
+                    if (!dexFile.exists() || dexFile.length() == 0L) {
+                        val tmpDex = File(dexCacheDir, "$safeKey.dex.tmp")
+                        try {
+                            ZipFile(cs3File).use { zip ->
+                                val dexEntry = zip.getEntry("classes.dex")
+                                    ?: error("classes.dex missing inside ${installed.name}.cs3")
+                                zip.getInputStream(dexEntry).use { input ->
+                                    FileOutputStream(tmpDex).use { output ->
+                                        input.copyTo(output)
+                                    }
+                                }
+                            }
+                            tmpDex.setReadOnly()
+                            if (dexFile.exists()) {
+                                dexFile.setWritable(true)
+                                dexFile.delete()
+                            }
+                            if (!tmpDex.renameTo(dexFile)) {
+                                tmpDex.copyTo(dexFile, overwrite = true)
+                                tmpDex.delete()
+                            }
+                        } catch (t: Throwable) {
+                            tmpDex.setWritable(true)
+                            tmpDex.delete()
+                            throw t
                         }
                     }
-                    null
-                } catch (t: Throwable) {
-                    if (t is android.os.NetworkOnMainThreadException ||
-                        t.cause is android.os.NetworkOnMainThreadException
-                    ) {
-                        t
-                    } else {
+                    // Android 14+ W^X enforces read-only DEX files on every load
+                    dexFile.setReadOnly()
+
+                    val classLoader = DexClassLoader(
+                        dexFile.absolutePath,
+                        optDir.absolutePath,
+                        null,
+                        context.classLoader
+                    )
+
+                    val pluginClass = classLoader.loadClass(className)
+                    val instance = pluginClass.getDeclaredConstructor().newInstance()
+                    val basePlugin = instance as? BasePlugin
+                        ?: error("$className does not extend BasePlugin or Plugin")
+
+                    basePlugin.filename = cs3File.absolutePath
+
+                    if (requiresResources && basePlugin is Plugin) {
+                        basePlugin.resources = loadApkResources(cs3File.absolutePath)
+                    }
+
+                    val beforeProviders = synchronized(APIHolder.allProviders) {
+                        APIHolder.allProviders.toList()
+                    }
+
+                    fun rollbackAddedProviders() {
+                        val added = synchronized(APIHolder.allProviders) {
+                            val diff = APIHolder.allProviders.filter { after ->
+                                beforeProviders.none { before -> before === after }
+                            }
+                            APIHolder.allProviders.removeAll { candidate ->
+                                diff.any { it === candidate }
+                            }
+                            diff
+                        }
+                        added.forEach { api ->
+                            runCatching { APIHolder.removePluginMapping(api) }
+                            providerToPluginId.remove(api.name)
+                        }
+                    }
+
+                    // Many CloudStream plugins initialize Handlers/WebView/context helpers in load(),
+                    // so try Main thread first and fall back to IO if a plugin performs synchronous network I/O.
+                    try {
+                        val mainErr = try {
+                            withContext(Dispatchers.Main.immediate) {
+                                if (basePlugin is Plugin) {
+                                    basePlugin.load(context)
+                                } else {
+                                    basePlugin.load()
+                                }
+                            }
+                            null
+                        } catch (t: Throwable) {
+                            if (t is android.os.NetworkOnMainThreadException ||
+                                t.cause is android.os.NetworkOnMainThreadException
+                            ) {
+                                t
+                            } else {
+                                throw t
+                            }
+                        }
+                        if (mainErr != null) {
+                            rollbackAddedProviders()
+                            if (basePlugin is Plugin) {
+                                basePlugin.load(context)
+                            } else {
+                                basePlugin.load()
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        rollbackAddedProviders()
+                        runCatching { basePlugin.beforeUnload() }
                         throw t
                     }
-                }
-                if (mainErr != null) {
-                    if (basePlugin is Plugin) {
-                        basePlugin.load(context)
-                    } else {
-                        basePlugin.load()
+
+                    val afterProviders = synchronized(APIHolder.allProviders) {
+                        APIHolder.allProviders.toList()
                     }
+                    val newProviders = afterProviders.filter { after ->
+                        beforeProviders.none { before -> before === after }
+                    }
+
+                    newProviders.forEach { api ->
+                        providerToPluginId[api.name] = installed.uniqueId
+                        runCatching { APIHolder.addPluginMapping(api) }
+                    }
+
+                    loadedInstances[installed.uniqueId] = basePlugin
+                    pluginIdToProviders[installed.uniqueId] = newProviders
+
+                    val names = newProviders.map { it.name }
+                    Log.i(tag, "Loaded ${installed.name} -> providers=$names")
+
+                    Result.success(
+                        installed.copy(
+                            pluginClassName = className,
+                            requiresResources = requiresResources,
+                            registeredProviders = names,
+                            lastError = null
+                        )
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 }
-
-                val afterProviders = synchronized(APIHolder.allProviders) {
-                    APIHolder.allProviders.toList()
-                }
-                val newProviders = afterProviders.filter { after ->
-                    beforeProviders.none { before -> before === after }
-                }
-
-                newProviders.forEach { api ->
-                    providerToPluginId[api.name] = installed.uniqueId
-                    runCatching { APIHolder.addPluginMapping(api) }
-                }
-
-                loadedInstances[installed.uniqueId] = basePlugin
-                pluginIdToProviders[installed.uniqueId] = newProviders
-
-                val names = newProviders.map { it.name }
-                Log.i(tag, "Loaded ${installed.name} -> providers=$names")
-
-                installed.copy(
-                    pluginClassName = className,
-                    requiresResources = requiresResources,
-                    registeredProviders = names,
-                    lastError = null
-                )
             }
         }
 
@@ -267,16 +343,20 @@ class PluginEngine(
     fun deletePluginFile(installed: InstalledPlugin) {
         unloadPlugin(installed.uniqueId)
         runCatching { File(installed.localPath).delete() }
-        val safePrefix = safeFileName("${installed.internalName}_v${installed.version}")
+        val repoHash = installed.repoUrl.hashCode()
+        val prefixes = listOf(
+            safeFileName("${repoHash}_${installed.internalName}_v"),
+            safeFileName("${installed.internalName}_v${installed.version}")
+        )
         runCatching {
             dexCacheDir.listFiles()?.forEach { f ->
-                if (f.name == "$safePrefix.dex" || f.name.startsWith("${safePrefix}_")) {
+                if (prefixes.any { p -> f.name == "$p.dex" || f.name.startsWith(p) }) {
                     f.setWritable(true)
                     f.delete()
                 }
             }
             dexOptDir.listFiles()?.forEach { f ->
-                if (f.name == safePrefix || f.name.startsWith("${safePrefix}_")) {
+                if (prefixes.any { p -> f.name == p || f.name.startsWith(p) }) {
                     f.deleteRecursively()
                 }
             }

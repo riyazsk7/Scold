@@ -191,6 +191,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private var detailsJob: Job? = null
     private var detailsEnrichJob: Job? = null
     private var castProfileJob: Job? = null
+    private var castCreditJob: Job? = null
+    private var streamPickerJob: Job? = null
     private var pendingActionJob: Job? = null
 
     init {
@@ -313,9 +315,6 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             putAll(payload.mediaSources)
             putAll(_uiState.value.mediaSources)
         }
-        val mergedPlugins = (payload.installedPlugins + _uiState.value.installedPlugins)
-            .groupBy { it.uniqueId }
-            .map { (_, entries) -> entries.maxBy { it.version } }
 
         if (payload.settingsUpdatedAt > lastSettingsUpdatedAt) {
             lastSettingsUpdatedAt = payload.settingsUpdatedAt
@@ -541,9 +540,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val currentRepos = _uiState.value.repos.filterNot {
                     it.url.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                 } + repo
-                val currentPlugins = _uiState.value.remotePlugins.filterNot {
+                val currentPlugins = (_uiState.value.remotePlugins.filterNot {
                     it.repoUrl.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
-                } + plugins
+                } + plugins).distinctBy { it.uniqueId }
 
                 withContext(Dispatchers.IO) {
                     store.saveRepos(currentRepos)
@@ -705,9 +704,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     repos = repos.filterNot {
                         it.url.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
                     } + repo
-                    remote = remote.filterNot {
+                    remote = (remote.filterNot {
                         it.repoUrl.trimEnd('/').equals(repo.url.trimEnd('/'), ignoreCase = true)
-                    } + plugins
+                    } + plugins).distinctBy { it.uniqueId }
                 }
             }
             withContext(Dispatchers.IO) {
@@ -873,7 +872,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playOfflineDownload(item: DownloadItem) {
-        val uri = "file://${item.localPath}"
+        val uri = android.net.Uri.fromFile(java.io.File(item.localPath)).toString()
         val offlineStream = StreamSource(
             name = "Offline (${item.qualityLabel})",
             source = "Local",
@@ -1248,6 +1247,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 feedFilter = feedFilter
             )
             _uiState.update { st ->
+                if (st.searchProviderFilter != providerFilter || st.selectedCatalogFeed != feedFilter) {
+                    return@update st
+                }
                 val merged = (seed + page1.items).distinctBy { it.id }
                 st.copy(
                     catalogItems = merged,
@@ -1301,7 +1303,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             _uiState.update { it.copy(isSearching = true, searchQuery = q) }
             val results = mediaRepo.search(q, _uiState.value.searchProviderFilter)
-            val recents = (listOf(q) + _uiState.value.recentSearches).distinct().take(20)
+            val recents = (listOf(q) + _uiState.value.recentSearches)
+                .distinctBy { it.lowercase() }
+                .take(20)
             withContext(Dispatchers.IO) { store.saveRecentSearches(recents) }
             _uiState.update {
                 it.copy(
@@ -1613,6 +1617,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissCastProfile() {
         castProfileJob?.cancel()
         castProfileJob = null
+        castCreditJob?.cancel()
+        castCreditJob = null
         _uiState.update { it.copy(castProfile = null) }
     }
 
@@ -1623,8 +1629,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             openDetails(matched)
             return
         }
+        castCreditJob?.cancel()
         showStatus("Searching extensions for \"${credit.title}\"…")
-        viewModelScope.launch {
+        castCreditJob = viewModelScope.launch {
             val hits = runCatching { mediaRepo.search(credit.title) }.getOrDefault(emptyList())
             val normTarget = credit.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
             val best = hits.firstOrNull {
@@ -1632,7 +1639,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 n == normTarget && (credit.year == null || it.year == null || it.year == credit.year)
             } ?: hits.firstOrNull {
                 val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                n == normTarget || n.contains(normTarget) || normTarget.contains(n)
+                n == normTarget || (normTarget.isNotEmpty() && (n.contains(normTarget) || normTarget.contains(n)))
             } ?: hits.firstOrNull()
 
             if (best != null) {
@@ -1667,13 +1674,16 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         detailsEnrichJob = null
         pendingActionJob?.cancel()
         pendingActionJob = null
+        streamPickerJob?.cancel()
+        streamPickerJob = null
         _uiState.update {
             it.copy(
                 selectedPreviewItem = null,
                 selectedDetails = null,
                 isLoadingDetails = false,
                 detailsError = null,
-                streamPickerVisible = false
+                streamPickerVisible = false,
+                isLoadingStreams = false
             )
         }
     }
@@ -1727,7 +1737,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 fastMode = false,
                 preferredSourceKey = base.lockedSourceKey,
                 onStreamFound = { stream ->
-                    appendLiveDirectPlayStream(stream)
+                    appendLiveDirectPlayStream(stream, base.mediaId, base.episodeData)
                 }
             )
             res.onSuccess { (streams, subs) ->
@@ -1751,6 +1761,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 _uiState.update { st ->
                     val ov = st.directPlayOverlay ?: return@update st
+                    if (ov.mediaId != base.mediaId || ov.episodeData != base.episodeData) return@update st
                     st.copy(
                         directPlayOverlay = ov.copy(
                             isFetching = false,
@@ -1887,7 +1898,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     val nx = if (idx in 0 until det.episodes.lastIndex) det.episodes[idx + 1] else null
                     _uiState.update { st ->
                         val active = st.playerRequest ?: return@update st
-                        if (active.mediaId != ov.mediaId) return@update st
+                        if (active.mediaId != ov.mediaId || active.episodeData != ov.episodeData) return@update st
                         st.copy(
                             playerRequest = active.copy(
                                 allEpisodes = det.episodes.ifEmpty { active.allEpisodes },
@@ -2098,7 +2109,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch {
+        streamPickerJob?.cancel()
+        streamPickerJob = viewModelScope.launch {
             val label = if (episode != null) {
                 "S${episode.season} E${episode.episode} • ${episode.name}"
             } else details.title
@@ -2119,8 +2131,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val res = mediaRepo.loadLinks(data, details.providerName, fastMode = false)
             res.onSuccess { (streams, subtitles) ->
                 val sorted = sortByPreferredQuality(streams)
-                _uiState.update {
-                    it.copy(
+                _uiState.update { cur ->
+                    if (cur.pendingEpisodeData != data) return@update cur
+                    cur.copy(
                         isLoadingStreams = false,
                         foundStreams = sorted,
                         foundSubtitles = subtitles,
@@ -2128,8 +2141,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { cur ->
+                    if (cur.pendingEpisodeData != data) return@update cur
+                    cur.copy(
                         isLoadingStreams = false,
                         streamError = err.message ?: "Failed to extract streams"
                     )
@@ -2213,11 +2227,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
             // If user opened "Select Source" while fetching, keep overlay open for manual choice
             val activeOv = _uiState.value.directPlayOverlay
-            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == mediaId) {
+            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == mediaId && activeOv.episodeData == data) {
                 res.onSuccess { (streams, subs) ->
                     val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
                     _uiState.update { st ->
                         val ov = st.directPlayOverlay ?: return@update st
+                        if (ov.mediaId != mediaId || ov.episodeData != data) return@update st
                         st.copy(
                             directPlayOverlay = ov.copy(
                                 streams = merged,
@@ -2231,6 +2246,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 }.onFailure { err ->
                     _uiState.update { st ->
                         val ov = st.directPlayOverlay ?: return@update st
+                        if (ov.mediaId != mediaId || ov.episodeData != data) return@update st
                         st.copy(
                             directPlayOverlay = ov.copy(
                                 isFetching = false,
@@ -2242,7 +2258,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
+            _uiState.update { st ->
+                val ov = st.directPlayOverlay
+                if (ov != null && (ov.mediaId != mediaId || ov.episodeData != data)) st
+                else st.copy(directPlayStatus = null, directPlayOverlay = null)
+            }
 
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
@@ -2438,11 +2458,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
             // If user opened "Select Source" while fetching, keep overlay open for manual choice
             val activeOv = _uiState.value.directPlayOverlay
-            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == cw.id) {
+            if (activeOv?.manualSelectionMode == true && activeOv.mediaId == cw.id && activeOv.episodeData == targetData) {
                 res.onSuccess { (streams, subs) ->
                     val merged = sortByPreferredQuality((activeOv.streams + streams).distinctBy { it.url })
                     _uiState.update { st ->
                         val ov = st.directPlayOverlay ?: return@update st
+                        if (ov.mediaId != cw.id || ov.episodeData != targetData) return@update st
                         st.copy(
                             directPlayOverlay = ov.copy(
                                 streams = merged,
@@ -2456,6 +2477,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 }.onFailure { err ->
                     _uiState.update { st ->
                         val ov = st.directPlayOverlay ?: return@update st
+                        if (ov.mediaId != cw.id || ov.episodeData != targetData) return@update st
                         st.copy(
                             directPlayOverlay = ov.copy(
                                 isFetching = false,
@@ -2467,7 +2489,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            _uiState.update { it.copy(directPlayStatus = null, directPlayOverlay = null) }
+            _uiState.update { st ->
+                val ov = st.directPlayOverlay
+                if (ov != null && (ov.mediaId != cw.id || ov.episodeData != targetData)) st
+                else st.copy(directPlayStatus = null, directPlayOverlay = null)
+            }
 
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
@@ -2624,7 +2650,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissStreamPicker() {
-        _uiState.update { it.copy(streamPickerVisible = false) }
+        streamPickerJob?.cancel()
+        streamPickerJob = null
+        _uiState.update { it.copy(streamPickerVisible = false, isLoadingStreams = false) }
     }
 
     fun dismissSourceUnavailable() {
@@ -2706,9 +2734,35 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 streamError = if (prompt.availableStreams.isEmpty()) prompt.message else null
             )
         }
-        // If triggered from Continue Watching without Details open, fall back to opening Details + picker
+        // If triggered from Continue Watching without Details open, open Details and show picker once loaded
         if (prompt.details == null && prompt.mediaUrl.isNotBlank()) {
             openDetailsByRef(prompt.mediaUrl, prompt.providerName)
+            pendingActionJob?.cancel()
+            pendingActionJob = viewModelScope.launch {
+                detailsJob?.join()
+                val loaded = _uiState.value.selectedDetails
+                    ?: getCachedDetails(prompt.providerName, prompt.mediaUrl)
+                if (loaded != null) {
+                    val data = prompt.episodeData.ifBlank { loaded.movieDataUrl ?: loaded.episodes.firstOrNull()?.data.orEmpty() }
+                    if (prompt.availableStreams.isNotEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                streamPickerVisible = true,
+                                streamPickerDownloadMode = false,
+                                isLoadingStreams = false,
+                                pendingStreamTitle = prompt.subtitleLabel.ifBlank { loaded.title },
+                                pendingEpisodeData = data,
+                                pendingEpisodeItem = prompt.episode,
+                                foundStreams = prompt.availableStreams,
+                                foundSubtitles = prompt.availableSubtitles,
+                                streamError = null
+                            )
+                        }
+                    } else if (data.isNotBlank()) {
+                        loadStreamsAndShowPicker(loaded, data, prompt.episode, downloadMode = false, forcePicker = true)
+                    }
+                }
+            }
         }
     }
 
@@ -2928,8 +2982,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         durationMs = 0L
                     )
                 }
-                _uiState.update {
-                    it.copy(
+                _uiState.update { st ->
+                    val active = st.playerRequest ?: return@update st
+                    if (active.mediaId != currentRequest.mediaId) return@update st
+                    st.copy(
                         playerRequest = nextReqBase.copy(
                             preloadedStreams = reordered,
                             preloadedSubtitles = subs,
@@ -2944,6 +3000,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePlayer() {
+        directPlayJob?.cancel()
+        directPlayJob = null
         _uiState.update { it.copy(playerRequest = null) }
     }
 
@@ -3085,7 +3143,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 coil.Coil.imageLoader(app).diskCache?.clear()
             }
             runCatching {
-                app.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                val tempFileName = com.scold.app.data.store.SelectedSourceTempStore.TEMP_FILE_NAME
+                app.cacheDir.listFiles()?.forEach { f ->
+                    if (f.name == tempFileName || f.name == "coil_images") return@forEach
+                    f.deleteRecursively()
+                }
             }
             refreshStorageStats()
             showStatus("Image & network cache cleared")

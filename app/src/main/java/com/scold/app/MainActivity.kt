@@ -110,6 +110,15 @@ private enum class SubOverlay { None, Repos, Settings, Profile }
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ScoldViewModel by viewModels()
+    private val isInPipModeState = androidx.compose.runtime.mutableStateOf(false)
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState.value = isInPictureInPictureMode
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -170,7 +179,7 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightStatusBars = isLight
                     controller.isAppearanceLightNavigationBars = isLight
                 }
-                ScoldRootApp(viewModel = viewModel)
+                ScoldRootApp(viewModel = viewModel, isInPipMode = isInPipModeState.value)
             }
         }
     }
@@ -228,7 +237,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ScoldRootApp(viewModel: ScoldViewModel) {
+private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     var currentTab by remember { mutableStateOf(ScoldTab.Home) }
@@ -627,6 +636,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
             PlayerOverlay(
                 request = activeRequest,
                 settings = state.settings,
+                isInPipMode = isInPipMode,
                 onSaveProgress = viewModel::savePlaybackProgress,
                 onPlayNextEpisode = viewModel::playNextEpisode,
                 onSelectEpisode = viewModel::playEpisodeFromPlayer,
@@ -740,7 +750,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
         }
 
         // Translucent Liquid Glass Toast Capsule
-        val dockVisible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && subOverlay == SubOverlay.None
+        val dockVisible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
         val dockHeightDp = when (state.settings.dockSize) {
             "Compact" -> if (state.settings.dockShowLabels) 56 else 50
             "Large" -> if (state.settings.dockShowLabels) 72 else 66

@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -196,7 +197,7 @@ fun SearchScreen(
 
     val isQueryMode = state.searchQuery.trim().length >= 2
 
-    LaunchedEffect(state.activeProviders.size) {
+    LaunchedEffect(state.activeProviders.size, isQueryMode) {
         if (state.activeProviders.isNotEmpty() && !isQueryMode) {
             onEnsureCatalogLoaded()
         }
@@ -720,11 +721,11 @@ fun SearchScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(
+                        itemsIndexed(
                             items = displayedItems,
-                            key = { it.id },
-                            contentType = { "search_infinite_poster" }
-                        ) { item ->
+                            key = { idx, it -> "${idx}_${it.id}" },
+                            contentType = { _, _ -> "search_infinite_poster" }
+                        ) { _, item ->
                             MediaPosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },

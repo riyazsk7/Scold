@@ -431,7 +431,7 @@ fun HomeScreen(
                     ) {
                         itemsIndexed(
                             items = sortedItems,
-                            key = { _, it -> it.id },
+                            key = { idx, it -> "${idx}_${it.id}" },
                             contentType = { _, _ -> "ref_poster" }
                         ) { itemIdx, item ->
                             ReferencePosterCard(
@@ -458,6 +458,8 @@ fun HomeScreen(
             ) {
                 val surfaceStyle = ScoldColors.surfaceStyle
                 val gradOn = ScoldColors.gradientsEnabled
+                val isLightSolid = ScoldColors.isLightMode && surfaceStyle == "Solid"
+                val topContentColor = if (isLightSolid) ScoldColors.TextPrimary else Color.White
                 val leftPillFill = when (surfaceStyle) {
                     "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
                     "Frosted Glass" -> {
@@ -488,6 +490,8 @@ fun HomeScreen(
                 if (s.homeShowTopSourcePill) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 10.dp)
                             .height(42.dp)
                             .clip(CircleShape)
                             .background(leftPillFill, CircleShape)
@@ -509,7 +513,7 @@ fun HomeScreen(
                             )
                             Text(
                                 text = sourceMonogram,
-                                color = Color.White,
+                                color = topContentColor,
                                 fontWeight = FontWeight.Black,
                                 fontStyle = FontStyle.Italic,
                                 fontSize = 11.5.sp,
@@ -517,17 +521,18 @@ fun HomeScreen(
                             )
                             Text(
                                 text = sourceLabel,
-                                color = Color.White,
+                                color = topContentColor,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 letterSpacing = 0.3.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "Switch source",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = topContentColor.copy(alpha = 0.85f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -543,7 +548,7 @@ fun HomeScreen(
                         onClick = onNavigateToSearch,
                         size = 42.dp,
                         iconSize = 19.dp,
-                        tint = Color.White,
+                        tint = topContentColor,
                         containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated else Color(0x88141A28)
                     )
                 }
@@ -773,7 +778,7 @@ private fun ReferenceHeroCarousel(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
-            key = { items[it].id },
+            key = { "${it}_${items[it].id}" },
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = items[page]

@@ -333,6 +333,9 @@ fun DirectPlayLoadingScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Optional Clean Source Selection Panel (appears above bottom dock)
+            val screenMaxH = this@BoxWithConstraints.maxHeight
+            val drawerMaxH = if (isWide) (screenMaxH - 170.dp).coerceIn(130.dp, 260.dp)
+                else (screenMaxH * 0.45f).coerceIn(180.dp, 360.dp)
             AnimatedVisibility(
                 visible = overlay.manualSelectionMode,
                 enter = fadeIn(tween(180)) + expandVertically(tween(240)),
@@ -347,7 +350,7 @@ fun DirectPlayLoadingScreen(
                     cornerRadiusForSheen = 24.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = if (isWide) 240.dp else 360.dp)
+                        .heightIn(max = drawerMaxH)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(

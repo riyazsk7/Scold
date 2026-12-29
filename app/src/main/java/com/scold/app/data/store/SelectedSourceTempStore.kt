@@ -99,9 +99,10 @@ class SelectedSourceTempStore(context: Context) {
         readDbLocked().records
     }
 
+    @Suppress("USELESS_ELVIS")
     fun getAllSourceKeys(): Map<String, String> = synchronized(lock) {
         readDbLocked().records
-            .mapValues { it.value.canonicalSourceKey }
+            .mapValues { it.value.canonicalSourceKey ?: "" }
             .filterValues { it.isNotBlank() }
     }
 
@@ -123,7 +124,10 @@ class SelectedSourceTempStore(context: Context) {
             }
         }
         if (changed) {
-            writeDbLocked(db.copy(records = merged, updatedAt = System.currentTimeMillis()))
+            val trimmed = if (merged.size > 150) {
+                merged.entries.sortedByDescending { it.value.updatedAt }.take(150).associate { it.toPair() }
+            } else merged
+            writeDbLocked(db.copy(records = trimmed, updatedAt = System.currentTimeMillis()))
         }
     }
 
@@ -320,7 +324,7 @@ class SelectedSourceTempStore(context: Context) {
                 low.contains("streamtape") -> "Streamtape"
                 low.contains("gofile") -> "GoFile"
                 low.contains("buzzheavier") -> "BuzzHeavier"
-                low.contains("r2") || low.contains("cloudflare") -> "Cloudflare"
+                Regex("""\br2\b""").containsMatchIn(low) || low.contains("cloudflare") -> "Cloudflare"
                 else -> {
                     val bracket = Regex("""\[([^\]]+)]""").find(sourceOrName)?.groupValues?.get(1)
                     (bracket ?: sourceOrName)

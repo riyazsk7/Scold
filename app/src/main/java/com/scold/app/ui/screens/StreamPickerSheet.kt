@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -372,7 +373,8 @@ internal fun StreamPickerBottomSheet(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = textPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (!isLoading && streams.isNotEmpty()) {
                                 Surface(
@@ -640,7 +642,7 @@ internal fun StreamPickerBottomSheet(
                                             tint = accentBright
                                         )
                                     }
-                                    items(directList, key = { "d_${it.url}" }) { stream ->
+                                    itemsIndexed(directList, key = { i, it -> "d_${i}_${it.url}" }) { _, stream ->
                                         CleanStreamSourceRow(
                                             stream = stream,
                                             resolvedSize = resolveDisplaySize(stream, probedLabels, probingSizes),
@@ -660,7 +662,7 @@ internal fun StreamPickerBottomSheet(
                                             modifier = Modifier.padding(top = 6.dp)
                                         )
                                     }
-                                    items(adaptiveList, key = { "a_${it.url}" }) { stream ->
+                                    itemsIndexed(adaptiveList, key = { i, it -> "a_${i}_${it.url}" }) { _, stream ->
                                         CleanStreamSourceRow(
                                             stream = stream,
                                             resolvedSize = resolveDisplaySize(stream, probedLabels, probingSizes),
@@ -690,7 +692,7 @@ internal fun StreamPickerBottomSheet(
                                             modifier = Modifier.padding(top = 4.dp)
                                         )
                                     }
-                                    items(list, key = { "${tier}_${it.url}" }) { stream ->
+                                    itemsIndexed(list, key = { i, it -> "${tier}_${i}_${it.url}" }) { _, stream ->
                                         CleanStreamSourceRow(
                                             stream = stream,
                                             resolvedSize = resolveDisplaySize(stream, probedLabels, probingSizes),
@@ -703,7 +705,7 @@ internal fun StreamPickerBottomSheet(
                             }
 
                             else -> {
-                                items(filteredAndSorted, key = { it.url }) { stream ->
+                                itemsIndexed(filteredAndSorted, key = { i, it -> "all_${i}_${it.url}" }) { _, stream ->
                                     CleanStreamSourceRow(
                                         stream = stream,
                                         resolvedSize = resolveDisplaySize(stream, probedLabels, probingSizes),

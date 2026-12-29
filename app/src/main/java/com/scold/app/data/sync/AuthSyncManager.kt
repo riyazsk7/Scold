@@ -195,7 +195,11 @@ class AuthSyncManager(
 
             var updatedAccount = account
             if (account.isCloudBacked && cloudConfig.isConfigured) {
-                updatedAccount = ensureFreshToken(account, cloudConfig)
+                val refreshed = ensureFreshToken(account, cloudConfig)
+                if (refreshed.idToken != account.idToken || refreshed.refreshToken != account.refreshToken) {
+                    store.saveActiveAccount(refreshed)
+                }
+                updatedAccount = refreshed
                 val remote = fetchCloudPayload(updatedAccount, cloudConfig)
                 if (remote != null) {
                     merged = mergePayloads(merged, remote, preferSecondSettings = preferSavedSettings)
@@ -231,7 +235,8 @@ class AuthSyncManager(
         val a = sanitizePayload(aRaw)
         val b = sanitizePayload(bRaw)
 
-        val mergedList = (b.myList + a.myList)
+        // Put current local (a) before saved/remote (b) so ties favor latest local state
+        val mergedList = (a.myList + b.myList)
             .distinctBy { it.id }
 
         val mergedCw = (a.continueWatching + b.continueWatching)
@@ -242,7 +247,7 @@ class AuthSyncManager(
 
         val mergedSearches = (a.recentSearches + b.recentSearches).distinct().take(20)
 
-        val mergedRepos = (b.repos + a.repos)
+        val mergedRepos = (a.repos + b.repos)
             .groupBy { it.url.trimEnd('/').lowercase() }
             .map { (_, entries) -> entries.maxBy { it.lastSyncedAt } }
 
@@ -251,11 +256,11 @@ class AuthSyncManager(
             putAll(a.mediaSources)
         }
 
-        val mergedSourceRecords = (b.sourceRecords.entries + a.sourceRecords.entries)
+        val mergedSourceRecords = (a.sourceRecords.entries + b.sourceRecords.entries)
             .groupBy({ it.key }, { it.value })
             .mapValues { (_, list) -> list.maxBy { it.updatedAt } }
 
-        val mergedPlugins = (b.installedPlugins + a.installedPlugins)
+        val mergedPlugins = (a.installedPlugins + b.installedPlugins)
             .groupBy { it.uniqueId }
             .map { (_, entries) -> entries.maxBy { it.version } }
 
@@ -360,21 +365,47 @@ class AuthSyncManager(
             PBKDF2_ITERATIONS,
             PBKDF2_KEY_BITS
         )
-        val derived = javax.crypto.SecretKeyFactory
-            .getInstance("PBKDF2WithHmacSHA256")
-            .generateSecret(spec)
-            .encoded
-        return "$PBKDF2_PREFIX${derived.toHex()}"
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val derived = javax.crypto.SecretKeyFactory
+                .getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec)
+                .encoded
+            "$PBKDF2_PREFIX${derived.toHex()}"
+        } else {
+            val derived = javax.crypto.SecretKeyFactory
+                .getInstance("PBKDF2WithHmacSHA1")
+                .generateSecret(spec)
+                .encoded
+            "$PBKDF2_SHA1_PREFIX${derived.toHex()}"
+        }
     }
 
     private fun verifyPassword(saltHex: String, password: String, storedHash: String): Boolean {
-        val expectedHex = if (storedHash.startsWith(PBKDF2_PREFIX)) {
-            hashPassword(saltHex, password)
-        } else {
-            val md = MessageDigest.getInstance("SHA-256")
-            md.update(saltHex.toByteArray())
-            md.update(password.toByteArray())
-            md.digest().toHex()
+        val expectedHex = when {
+            storedHash.startsWith(PBKDF2_PREFIX) -> {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    val spec = javax.crypto.spec.PBEKeySpec(
+                        password.toCharArray(), saltHex.hexToBytes(), PBKDF2_ITERATIONS, PBKDF2_KEY_BITS
+                    )
+                    val derived = javax.crypto.SecretKeyFactory
+                        .getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                    "$PBKDF2_PREFIX${derived.toHex()}"
+                } else return false
+            }
+            storedHash.startsWith(PBKDF2_SHA1_PREFIX) -> {
+                val spec = javax.crypto.spec.PBEKeySpec(
+                    password.toCharArray(), saltHex.hexToBytes(), PBKDF2_ITERATIONS, PBKDF2_KEY_BITS
+                )
+                val derived = javax.crypto.SecretKeyFactory
+                    .getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+                "$PBKDF2_SHA1_PREFIX${derived.toHex()}"
+            }
+            else -> {
+                val md = MessageDigest.getInstance("SHA-256")
+                md.update(saltHex.toByteArray())
+                md.update(password.toByteArray())
+                md.digest().toHex()
+            }
         }
         return MessageDigest.isEqual(
             expectedHex.toByteArray(Charsets.UTF_8),
@@ -398,5 +429,6 @@ class AuthSyncManager(
         private const val PBKDF2_ITERATIONS = 100_000
         private const val PBKDF2_KEY_BITS = 256
         private const val PBKDF2_PREFIX = "pbkdf2_100k$"
+        private const val PBKDF2_SHA1_PREFIX = "pbkdf2_sha1_100k$"
     }
 }

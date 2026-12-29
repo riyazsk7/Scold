@@ -31,6 +31,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +100,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,6 +134,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -177,7 +181,8 @@ private class RoutingDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         val uriStr = dataSpec.uri.toString()
-        active = if (uriStr in subtitleUrls) subtitleSource else videoSource
+        val normUri = runCatching { Uri.parse(uriStr).toString() }.getOrDefault(uriStr)
+        active = if (uriStr in subtitleUrls || normUri in subtitleUrls) subtitleSource else videoSource
         return active.open(dataSpec)
     }
 
@@ -222,6 +227,7 @@ private val LiveGreen = Color(0xFF22C55E)
 fun PlayerOverlay(
     request: PlayerLaunchRequest,
     settings: ScoldSettings,
+    isInPipMode: Boolean = false,
     onSaveProgress: (PlayerLaunchRequest, Long, Long) -> Unit,
     onPlayNextEpisode: (PlayerLaunchRequest) -> Unit,
     onSelectEpisode: (PlayerLaunchRequest, EpisodeItem) -> Unit,
@@ -262,10 +268,11 @@ fun PlayerOverlay(
     var recoveryNote by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
 
     var isPlaying by remember { mutableStateOf(true) }
+    var isPlayWhenReady by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
-    var positionMs by remember(request.episodeData, activeStreamIndex) { mutableLongStateOf(0L) }
+    var positionMs by remember(request.episodeData) { mutableLongStateOf(0L) }
     var bufferedMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember(request.mediaId) {
@@ -298,7 +305,7 @@ fun PlayerOverlay(
     var playerError by remember { mutableStateOf<String?>(null) }
     var activeMenuTab by remember { mutableStateOf<PlayerMenuTab?>(null) }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
-    var pendingResumeSeekMs by remember(request.episodeData, activeStreamIndex) {
+    var pendingResumeSeekMs by remember(request.episodeData) {
         mutableStateOf(
             if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
                 request.startPositionMs
@@ -406,6 +413,18 @@ fun PlayerOverlay(
             }
     }
 
+    val latestRequest by rememberUpdatedState(request)
+    val latestPlayer by rememberUpdatedState(exoPlayer)
+
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val dur = exoPlayer.duration.coerceAtLeast(0L)
+            onSaveProgress(latestRequest, pos, dur)
+            exoPlayer.release()
+        }
+    }
+
     DisposableEffect(Unit) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val originalBrightness = activity?.window?.attributes?.screenBrightness
@@ -423,10 +442,6 @@ fun PlayerOverlay(
         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
 
         onDispose {
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration.coerceAtLeast(0L)
-            onSaveProgress(request, pos, dur)
-            exoPlayer.release()
             activity?.requestedOrientation = originalOrientation
             activity?.window?.let { win ->
                 val lp = win.attributes
@@ -439,10 +454,22 @@ fun PlayerOverlay(
     }
 
     // Build and prepare media source whenever stream/subtitle/retry/header mode changes
-    LaunchedEffect(activeStream?.url, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
-        val stream = activeStream ?: return@LaunchedEffect
+    LaunchedEffect(exoPlayer, activeStream?.url, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
+        val stream = activeStream
+        if (stream == null) {
+            isBuffering = false
+            bufferingStalled = false
+            playerError = "No playable streams available for this title."
+            return@LaunchedEffect
+        }
+        // Preserve current playback position before swapping stream/subtitles/fallback headers
+        val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        if (livePos > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+            pendingResumeSeekMs = livePos
+        }
+
         playerError = null
-        isBuffering = true
+        isBuffering = exoPlayer.playWhenReady
         bufferingStalled = false
 
         val dataSourceFactory = if (request.isOfflineLocal || stream.url.startsWith("file://")) {
@@ -451,17 +478,33 @@ fun PlayerOverlay(
             val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
             val videoHeaders = buildVideoHeaders(stream, ua, headerFallbackMode)
             val subObj = request.preloadedSubtitles.firstOrNull { it.url == selectedSubtitleUrl }
-            val subHeaders = buildMap {
-                put("User-Agent", ua)
-                subObj?.headers?.forEach { (k, v) ->
-                    val clean = v.replace("\r", "").replace("\n", "").trim()
-                    if (k.isNotBlank() && clean.isNotBlank()) put(k.trim(), clean)
+            val subHeaders = linkedMapOf<String, String>()
+            subObj?.headers?.forEach { (k, v) ->
+                val clean = v.replace("\r", "").replace("\n", "").trim()
+                if (k.isNotBlank() && clean.isNotBlank()) subHeaders[k.trim()] = clean
+            }
+            if (subHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                subHeaders["User-Agent"] = ua
+            }
+            val subUrls = buildSet {
+                selectedSubtitleUrl?.let { raw ->
+                    add(raw)
+                    runCatching { add(Uri.parse(raw).toString()) }
                 }
             }
-            val subUrls = setOfNotNull(selectedSubtitleUrl)
-            val videoFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
-                .setDefaultRequestProperties(videoHeaders)
-            val subFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
+            val videoFactory: DataSource.Factory = when (headerFallbackMode) {
+                3 -> DefaultHttpDataSource.Factory()
+                    .setUserAgent(ua)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(15_000)
+                    .setReadTimeoutMs(30_000)
+                    .setDefaultRequestProperties(videoHeaders.filterKeys { !it.equals("User-Agent", ignoreCase = true) })
+                1, 2 -> OkHttpDataSource.Factory(ScoldApp.instance.playerFallbackHttpClient)
+                    .setDefaultRequestProperties(videoHeaders)
+                else -> OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
+                    .setDefaultRequestProperties(videoHeaders)
+            }
+            val subFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerFallbackHttpClient)
                 .setDefaultRequestProperties(subHeaders)
 
             DataSource.Factory {
@@ -481,13 +524,14 @@ fun PlayerOverlay(
         )
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        isPlayWhenReady = true
     }
 
-    // Buffering stall watchdog
-    LaunchedEffect(isBuffering, durationMs, playerError, activeStreamIndex, retryCounter) {
-        if (isBuffering && playerError == null) {
+    // Buffering stall watchdog (only active when playback is NOT paused)
+    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter) {
+        if (isBuffering && isPlayWhenReady && playerError == null) {
             delay(14_000L)
-            if (isBuffering && playerError == null) {
+            if (isBuffering && isPlayWhenReady && playerError == null) {
                 bufferingStalled = true
             }
         } else {
@@ -499,6 +543,13 @@ fun PlayerOverlay(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                isPlayWhenReady = playWhenReady
+                if (!playWhenReady) {
+                    bufferingStalled = false
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -543,7 +594,7 @@ fun PlayerOverlay(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
+                isBuffering = playbackState == Player.STATE_BUFFERING && exoPlayer.playWhenReady
                 if (playbackState == Player.STATE_READY) {
                     val dur = exoPlayer.duration
                     durationMs = if (dur > 0L && dur != C.TIME_UNSET) dur else 0L
@@ -560,6 +611,7 @@ fun PlayerOverlay(
                         }
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
+                    bufferingStalled = false
                     if (settings.autoPlayNext && request.nextEpisode != null) {
                         onPlayNextEpisode(request)
                     }
@@ -568,20 +620,31 @@ fun PlayerOverlay(
 
             override fun onPlayerError(error: PlaybackException) {
                 val msgBlob = "${error.message.orEmpty()} ${error.cause?.message.orEmpty()}"
-                if (selectedSubtitleUrl != null) {
+                val httpCause = error.cause as? HttpDataSource.HttpDataSourceException
+                val failedUri = httpCause?.dataSpec?.uri?.toString().orEmpty()
+                val isSubtitleFailure = selectedSubtitleUrl != null && (
+                    failedUri == selectedSubtitleUrl ||
+                        failedUri == runCatching { Uri.parse(selectedSubtitleUrl).toString() }.getOrNull() ||
+                        (failedUri.isNotBlank() && (failedUri.endsWith(".srt", true) || failedUri.endsWith(".vtt", true) || failedUri.endsWith(".ass", true)))
+                    )
+                if (isSubtitleFailure) {
                     recoveryNote = "Subtitle host failed — retrying without subtitles…"
                     selectedSubtitleUrl = null
                     return
                 }
-                // Auto-recover from HTTP 403 hotlink/Origin rejections by stripping foreign headers, then using self-origin
-                val isHttp403 = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
-                    msgBlob.contains("403")
-                if (isHttp403 && !request.isOfflineLocal && headerFallbackMode < 2) {
+                // Auto-recover from HTTP 403 hotlink/Origin/TLS rejections:
+                // 1) stripped headers + cookie-free HTTP/1.1
+                // 2) self-origin headers + cookie-free HTTP/1.1
+                // 3) native Android DefaultHttpDataSource (HttpURLConnection TLS)
+                val statusCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val isHttp403 = statusCode == 403 ||
+                    (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 403"))
+                if (isHttp403 && !request.isOfflineLocal && headerFallbackMode < 3) {
                     val nextMode = headerFallbackMode + 1
-                    recoveryNote = if (nextMode == 1) {
-                        "Server blocked headers (403) — retrying cleanly…"
-                    } else {
-                        "Retrying with direct host headers…"
+                    recoveryNote = when (nextMode) {
+                        1 -> "Server blocked headers (403) — retrying cleanly…"
+                        2 -> "Retrying with direct host headers…"
+                        else -> "Retrying with alternate network stack…"
                     }
                     headerFallbackMode = nextMode
                     return
@@ -613,7 +676,12 @@ fun PlayerOverlay(
                         return
                     }
                 }
-                if (!forceAutoMime && (activeStream?.isM3u8 == true || activeStream?.isDash == true)) {
+                val isAdaptiveUrl = activeStream?.let {
+                    it.isM3u8 || it.isDash ||
+                        it.url.contains(".m3u8", ignoreCase = true) ||
+                        it.url.contains(".mpd", ignoreCase = true)
+                } == true
+                if (!forceAutoMime && isAdaptiveUrl) {
                     recoveryNote = "Retrying with auto-detected stream format…"
                     forceAutoMime = true
                     return
@@ -626,12 +694,15 @@ fun PlayerOverlay(
                     triedServersCount < request.preloadedStreams.size
                 ) {
                     triedServersCount++
+                    headerFallbackMode = 0
+                    audioTrackFallbackAttempted = false
                     activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
                     recoveryNote = "Switching to server ${activeStreamIndex + 1}/${request.preloadedStreams.size}…"
                     return
                 }
 
                 isBuffering = false
+                bufferingStalled = false
                 recoveryNote = null
                 playerError = if (!request.selectedSourceKey.isNullOrBlank() && settings.sourceUnavailableBehavior == "Popup") {
                     "Source \"${request.selectedSourceKey}\" is not available right now. (${formatPlaybackError(error, activeStream)})"
@@ -749,7 +820,8 @@ fun PlayerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(isLocked, settings.doubleTapToSeek, seekMs, durationMs, activeMenuTab) {
+            .pointerInput(exoPlayer, isLocked, isInPipMode, settings.doubleTapToSeek, seekMs, durationMs, activeMenuTab) {
+                if (isInPipMode) return@pointerInput
                 detectTapGestures(
                     onTap = {
                         if (activeMenuTab != null) {
@@ -761,13 +833,13 @@ fun PlayerOverlay(
                     onDoubleTap = { offset ->
                         if (isLocked || !settings.doubleTapToSeek || activeMenuTab != null) return@detectTapGestures
                         val forward = offset.x > size.width / 2f
-                        val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val cur = latestPlayer.currentPosition.coerceAtLeast(0L)
                         val target = if (forward) {
                             if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
                         } else {
                             (cur - seekMs).coerceAtLeast(0L)
                         }
-                        exoPlayer.seekTo(target)
+                        latestPlayer.seekTo(target)
                         positionMs = target
                         seekBadgeIsForward = forward
                         seekBadgeText = if (forward) "+${settings.seekStepSeconds}s" else "-${settings.seekStepSeconds}s"
@@ -936,7 +1008,7 @@ fun PlayerOverlay(
         }
 
         // Error overlay with recovery actions (scrollable so Close Player never clips in landscape)
-        if (playerError != null) {
+        if (!isInPipMode && playerError != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1037,7 +1109,7 @@ fun PlayerOverlay(
 
         // Fully Customizable Watching UI Controls Overlay (5 layouts, 3-section icon placement, live side sliders)
         AnimatedVisibility(
-            visible = controlsVisible && playerError == null && activeMenuTab == null,
+            visible = !isInPipMode && controlsVisible && playerError == null && activeMenuTab == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1076,10 +1148,6 @@ fun PlayerOverlay(
                     "next" -> {
                         if (request.nextEpisode != null) onPlayNextEpisode(request)
                         else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
-                        else {
-                            exoPlayer.seekTo(0L)
-                            positionMs = 0L
-                        }
                     }
                     "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
                     "subtitles" -> activeMenuTab = PlayerMenuTab.Subtitles
@@ -1242,23 +1310,6 @@ fun PlayerOverlay(
                                     }
                                 }
                             }
-
-                            if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank() && !isCompactLayout) {
-                                Surface(
-                                    shape = btnShape,
-                                    color = surfaceBg,
-                                    border = borderStroke,
-                                    modifier = Modifier.padding(start = 42.dp)
-                                ) {
-                                    Text(
-                                        text = request.contentRating,
-                                        color = Color.White.copy(alpha = 0.92f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
                         }
 
                         Spacer(Modifier.width(12.dp))
@@ -1365,7 +1416,15 @@ fun PlayerOverlay(
                                     .size((76 * cScale).dp)
                                     .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
                                     .liquidClickable(pressedScale = 0.92f, haptic = true) {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
+                                            exoPlayer.pause()
+                                        } else {
+                                            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                                                exoPlayer.seekTo(0L)
+                                                positionMs = 0L
+                                            }
+                                            exoPlayer.play()
+                                        }
                                     }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -1398,42 +1457,6 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // Buffering stall quick-recovery chip
-                    AnimatedVisibility(
-                        visible = bufferingStalled && playerError == null,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 80.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = surfaceBg,
-                            border = BorderStroke(0.85.dp, ScoldColors.Warning.copy(alpha = 0.55f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text("Buffering slowly…", color = Color.White, fontSize = 11.5.sp)
-                                if (request.preloadedStreams.size > 1) {
-                                    Text(
-                                        "Switch Server",
-                                        color = ScoldColors.CrimsonBright,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
-                                        modifier = Modifier.clickable {
-                                            triedServersCount = 1
-                                            activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     // --- BOTTOM SEEK BAR + TIME PILL + CUSTOMIZABLE BOTTOM ICONS (Section 3: BOTTOM) ---
                     Column(
                         modifier = Modifier
@@ -1450,6 +1473,7 @@ fun PlayerOverlay(
                                 positionMs = targetMs
                                 exoPlayer.seekTo(targetMs)
                             },
+                            onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -1479,7 +1503,9 @@ fun PlayerOverlay(
                                         text = "${formatTime(positionMs)} / $rightTimeLabel",
                                         color = Color.White,
                                         fontSize = if (isCompactLayout) 11.sp else 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -1493,11 +1519,14 @@ fun PlayerOverlay(
                                     color = surfaceBg,
                                     border = borderStroke,
                                     modifier = Modifier
+                                        .weight(1f, fill = false)
                                         .height(barHeight)
                                         .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        modifier = Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
@@ -1561,9 +1590,49 @@ fun PlayerOverlay(
             }
         }
 
+        // Buffering stall quick-recovery chip (visible even when controls auto-hide)
+        AnimatedVisibility(
+            visible = !isInPipMode && bufferingStalled && playerError == null && isPlayWhenReady,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .padding(top = 80.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = PanelSurface,
+                border = BorderStroke(0.85.dp, ScoldColors.Warning.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Buffering slowly…", color = Color.White, fontSize = 11.5.sp)
+                    if (request.preloadedStreams.size > 1) {
+                        Text(
+                            "Switch Server",
+                            color = ScoldColors.CrimsonBright,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.clickable {
+                                triedServersCount = 1
+                                headerFallbackMode = 0
+                                audioTrackFallbackAttempted = false
+                                bufferingStalled = false
+                                activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         // Up Next Floating Card near end of episode
         AnimatedVisibility(
-            visible = showUpNextBanner && !controlsVisible,
+            visible = !isInPipMode && showUpNextBanner && !controlsVisible,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -1574,6 +1643,7 @@ fun PlayerOverlay(
             request.nextEpisode?.let { next ->
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 360.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(PanelSurface, RoundedCornerShape(22.dp))
                         .border(0.9.dp, PlayerGlassBorder, RoundedCornerShape(22.dp))
@@ -1583,7 +1653,7 @@ fun PlayerOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text("UP NEXT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = ScoldColors.CrimsonBright, letterSpacing = 0.8.sp)
                             Text(
                                 "S${next.season} E${next.episode} • ${next.name}",
@@ -1608,7 +1678,7 @@ fun PlayerOverlay(
 
         // --- REDESIGNED THEME-ADAPTIVE MODERN PLAYER SIDEBAR ---
         PlayerSidebarOverlay(
-            activeTab = activeMenuTab,
+            activeTab = if (isInPipMode) null else activeMenuTab,
             request = request,
             activeStream = activeStream,
             activeStreamIndex = activeStreamIndex,
@@ -1745,6 +1815,7 @@ private fun ReferenceSeekBar(
     durationMs: Long,
     seekBarStyle: String = "Capsule White",
     onSeek: (Long) -> Unit,
+    onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember { mutableStateOf(false) }
@@ -1774,6 +1845,7 @@ private fun ReferenceSeekBar(
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
+                        onDragActiveChange(true)
                         dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     },
                     onHorizontalDrag = { change, _ ->
@@ -1783,9 +1855,11 @@ private fun ReferenceSeekBar(
                     onDragEnd = {
                         onSeek((dragFraction * durationMs).toLong())
                         isDragging = false
+                        onDragActiveChange(false)
                     },
                     onDragCancel = {
                         isDragging = false
+                        onDragActiveChange(false)
                     }
                 )
             },
@@ -1855,7 +1929,8 @@ private fun buildVideoHeaders(
     val streamUri = runCatching { URI(stream.url) }.getOrNull()
     val streamHost = streamUri?.host?.lowercase().orEmpty()
     val streamOrigin = if (streamUri?.scheme != null && streamUri.host != null) {
-        "${streamUri.scheme}://${streamUri.host}"
+        val portSuffix = if (streamUri.port != -1 && streamUri.port != 80 && streamUri.port != 443) ":${streamUri.port}" else ""
+        "${streamUri.scheme}://${streamUri.host}$portSuffix"
     } else ""
 
     val isCdnDirectHost = streamHost.contains("pixeldrain.") ||
@@ -1866,16 +1941,18 @@ private fun buildVideoHeaders(
 
     val out = linkedMapOf<String, String>()
     when (fallbackMode) {
-        1 -> {
-            // Mode 1: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
+        1, 3 -> {
+            // Mode 1/3: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
             out["User-Agent"] = defaultUa
             out["Accept"] = "*/*"
+            out["Accept-Language"] = "en-US,en;q=0.9"
             return out
         }
         2 -> {
             // Mode 2: send self-origin Referer + Origin matching the stream host
             out["User-Agent"] = defaultUa
             out["Accept"] = "*/*"
+            out["Accept-Language"] = "en-US,en;q=0.9"
             if (streamOrigin.isNotBlank()) {
                 out["Referer"] = "$streamOrigin/"
                 out["Origin"] = streamOrigin

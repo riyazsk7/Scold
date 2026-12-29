@@ -36,8 +36,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -422,7 +424,10 @@ fun SettingsScreen(
             shape = RoundedCornerShape(24.dp),
             title = { Text("Diagnostics & Errors", color = ScoldColors.TextPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (pluginErrors.isEmpty() && repoErrors.isEmpty()) {
                         Text("No repository or plugin errors recorded.", color = ScoldColors.Success)
                     } else {
@@ -537,11 +542,11 @@ fun SettingsScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.7f else 0.9f)) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.7f else 0.9f))
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextSecondary)
                                 }
                             }
                         },
@@ -696,7 +701,7 @@ fun SettingsScreen(
                                             Icon(
                                                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                                 contentDescription = null,
-                                                tint = Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.55f else 0.65f),
+                                                tint = ScoldColors.TextSecondary,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -2907,7 +2912,7 @@ private fun AppAndExtensionsSectionContent(
                             border = BorderStroke(0.9.dp, ScoldColors.Border),
                             modifier = Modifier.weight(1f).height(44.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("GitHub", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
@@ -2919,7 +2924,7 @@ private fun AppAndExtensionsSectionContent(
                         border = BorderStroke(0.8.dp, ScoldColors.Border),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
                     ) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Diagnostics & Error Logs", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
@@ -3007,7 +3012,7 @@ private fun AboutIconRow(
         Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.6f),
+            tint = ScoldColors.TextSecondary,
             modifier = Modifier.size(18.dp)
         )
     }
@@ -3489,7 +3494,10 @@ private fun EmailAuthDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.12f)

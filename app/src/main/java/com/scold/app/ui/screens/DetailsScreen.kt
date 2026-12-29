@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -925,7 +926,7 @@ fun DetailsOverlay(
                                             contentPadding = PaddingValues(horizontal = 16.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            items(castMembers.take(18), key = { it.name }) { member ->
+                                            itemsIndexed(castMembers.take(18), key = { idx, it -> "${idx}_${it.name}" }) { _, member ->
                                                 CastPortraitCard(
                                                     member = member,
                                                     onClick = { onCastClick(member) },
@@ -1060,14 +1061,15 @@ fun DetailsOverlay(
                                 }
                             }
 
-                            items(
+                            itemsIndexed(
                                 visibleEpisodes,
-                                key = { "${it.season}_${it.episode}_${it.data}" }
-                            ) { ep ->
+                                key = { idx, it -> "${idx}_${it.season}_${it.episode}_${it.data}" }
+                            ) { _, ep ->
                                 val epProgress = if (cwItem?.episodeData == ep.data) cwItem.progress else 0f
                                 EpisodeCard(
                                     episode = ep,
                                     fallbackPoster = details.backgroundUrl ?: details.posterUrl,
+                                    headers = details.posterHeaders,
                                     progress = epProgress,
                                     onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
                                     onDownload = { onPlayClicked(details, ep.data, ep, true, false) }
@@ -1266,6 +1268,7 @@ private fun CastPortraitCard(
 private fun EpisodeCard(
     episode: EpisodeItem,
     fallbackPoster: String?,
+    headers: Map<String, String> = emptyMap(),
     progress: Float,
     onPlay: () -> Unit,
     onDownload: () -> Unit
@@ -1292,6 +1295,7 @@ private fun EpisodeCard(
             ) {
                 ScoldImage(
                     url = episode.posterUrl ?: fallbackPoster,
+                    headers = headers,
                     contentDescription = episode.name,
                     modifier = Modifier.fillMaxSize()
                 )

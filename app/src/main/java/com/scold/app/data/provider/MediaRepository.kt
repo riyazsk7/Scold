@@ -211,12 +211,10 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                         hl.list.filter { it.name.isNotBlank() && it.url.isNotBlank() }
                             .map { it.toMediaItem(api.name, hl.isHorizontalImages) }
                     }.distinctBy { it.id }
-                    if (items.isNotEmpty()) {
-                        return@withContext CatalogPageResult(
-                            items = items,
-                            hasNext = resp.hasNext || items.size >= 8
-                        )
-                    }
+                    return@withContext CatalogPageResult(
+                        items = items,
+                        hasNext = items.isNotEmpty() && (resp.hasNext || items.size >= 8)
+                    )
                 }
             }
         }
@@ -443,7 +441,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
 
                 kotlinx.coroutines.coroutineScope {
                     val job = this.launch(Dispatchers.IO) {
-                        runCatching {
+                        try {
                             api.loadLinks(
                                 data = data,
                                 isCasting = false,
@@ -488,6 +486,10 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                                     }
                                 }
                             )
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            // Individual provider link error should not crash entire fetch
                         }
                     }
                     job.invokeOnCompletion {
@@ -668,12 +670,13 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             val reqBuilder = Request.Builder()
                 .url(stream.url)
                 .head()
-            stream.headers.forEach { (k, v) ->
-                if (k.isNotBlank() && v.isNotBlank()) reqBuilder.header(k, v)
-            }
-            if (stream.referer.isNotBlank() && stream.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
-                reqBuilder.header("Referer", stream.referer)
-            }
+            val cleanHeaders = sanitizeHeaders(buildMap {
+                putAll(stream.headers)
+                if (stream.referer.isNotBlank() && keys.none { it.equals("Referer", ignoreCase = true) }) {
+                    put("Referer", stream.referer.trim())
+                }
+            })
+            cleanHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
@@ -720,16 +723,18 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         val num = match.groupValues[1].toDoubleOrNull() ?: return null
         if (num <= 0.0) return null
         val normalized = if (num > 10.0) num / 10.0 else num
-        return String.format("%.1f", normalized).removeSuffix(".0")
+        return String.format(Locale.US, "%.1f", normalized).removeSuffix(".0")
     }
 
     private fun sanitizeHeaders(input: Map<String, String>): Map<String, String> {
         val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
+        val seen = mutableSetOf<String>()
         val out = linkedMapOf<String, String>()
         input.forEach { (k, v) ->
             val key = k.trim()
+            val low = key.lowercase(Locale.US)
             val value = v.replace("\r", "").replace("\n", "").trim()
-            if (key.isNotEmpty() && value.isNotEmpty() && key.lowercase() !in blocked) {
+            if (key.isNotEmpty() && value.isNotEmpty() && low !in blocked && seen.add(low)) {
                 out[key] = value
             }
         }

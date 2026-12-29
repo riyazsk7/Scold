@@ -112,7 +112,8 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
 
         if (!needsMeta) return@withContext details
 
-        val cacheKey = "${if (isSeriesType(details.type)) "series" else "movie"}::${normalizeKey(cleanTitle)}::${details.year ?: 0}::${details.imdbId.orEmpty()}"
+        val keyTitle = normalizeKey(cleanTitle).ifBlank { cleanTitle.trim().lowercase(Locale.US) }
+        val cacheKey = "${if (isSeriesType(details.type)) "series" else "movie"}::$keyTitle::${details.year ?: 0}::${details.imdbId.orEmpty()}"
         val cached = metaCache[cacheKey]
         val enriched = cached ?: run {
             val fetched = fetchEnrichedMeta(details, cleanTitle)
@@ -196,7 +197,8 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     }
 
     private fun resolveImdbId(cleanTitle: String, kind: String, targetYear: Int?): String? {
-        val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=${encode(cleanTitle)}.json"
+        val encodedQuery = encode(cleanTitle).replace("+", "%20")
+        val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=$encodedQuery.json"
         val json = getJson(url, timeoutSec = 5L)?.asJsonObjectOrNull() ?: return null
         val metas = json.getAsJsonArray("metas") ?: return null
         if (metas.size() == 0) return null
@@ -215,10 +217,14 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
                 ?: obj.str("year")?.toIntOrNull()
 
             var score = 0
-            when {
-                norm == targetNorm -> score += 100
-                norm.startsWith(targetNorm) || targetNorm.startsWith(norm) -> score += 55
-                norm.contains(targetNorm) || targetNorm.contains(norm) -> score += 30
+            if (targetNorm.isNotEmpty() && norm.isNotEmpty()) {
+                when {
+                    norm == targetNorm -> score += 100
+                    norm.startsWith(targetNorm) || targetNorm.startsWith(norm) -> score += 55
+                    norm.contains(targetNorm) || targetNorm.contains(norm) -> score += 30
+                }
+            } else if (name.trim().equals(cleanTitle.trim(), ignoreCase = true)) {
+                score += 100
             }
             if (targetYear != null && year != null) {
                 val diff = kotlin.math.abs(targetYear - year)
@@ -234,7 +240,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
                 bestId = id
             }
         }
-        return if (bestScore >= 30) bestId else metas.firstOrNull()?.asJsonObjectOrNull()?.str("id")?.takeIf { it.startsWith("tt") }
+        return if (bestScore >= 30) bestId else null
     }
 
     private fun fetchCinemetaMeta(imdbId: String, kind: String): EnrichedMeta? {
@@ -247,7 +253,15 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         val rating = meta.str("imdbRating")?.takeIf { it != "0" && it != "0.0" }
         val year = meta.str("year")?.let { Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull() }
             ?: meta.str("releaseInfo")?.let { Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull() }
-        val runtimeMins = meta.str("runtime")?.let { Regex("""(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val runtimeMins = meta.str("runtime")?.let { raw ->
+            val hMatch = Regex("""(\d+)\s*h""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull()
+            val mMatch = Regex("""(\d+)\s*m""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull()
+            if (hMatch != null || mMatch != null) {
+                (hMatch ?: 0) * 60 + (mMatch ?: 0)
+            } else {
+                Regex("""(\d+)""").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+            }
+        }
         val tags = meta.getAsJsonArray("genres")?.mapNotNull { it.asStringOrNull()?.trim()?.takeIf(String::isNotBlank) }.orEmpty()
 
         val castList = mutableListOf<CastMember>()
@@ -581,7 +595,11 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     }
 
     private fun fetchWikidataFilmography(name: String): List<CastCredit> {
-        val safeName = name.replace("\\", "").replace("\"", "").trim()
+        val safeName = name
+            .replace("\\", "")
+            .replace("\"", "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
         if (safeName.isBlank()) return emptyList()
         val sparql = """
             SELECT DISTINCT ?item ?itemLabel ?imdb ?finalYear ?isSeries WHERE {

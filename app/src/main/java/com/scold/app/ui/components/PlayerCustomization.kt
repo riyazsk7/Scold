@@ -213,6 +213,9 @@ fun PlayerVerticalSlider(
         label = "slider_tint"
     )
 
+    val latestOnValueChange = androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    val latestOnDragActiveChange = androidx.compose.runtime.rememberUpdatedState(onDragActiveChange)
+
     Surface(
         shape = containerShape,
         color = bgColor,
@@ -222,25 +225,25 @@ fun PlayerVerticalSlider(
                 if (!isMinimal) mod.adaptiveGlassSheen(cornerRadius = if (buttonShape == "Circle") 26.dp else 16.dp, topAlpha = 0.22f, isLight = false)
                 else mod
             }
-            .pointerInput(Unit) {
+            .pointerInput(isVolume) {
                 detectTapGestures { offset ->
                     val frac = (1f - (offset.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
-                    onValueChange(frac)
+                    latestOnValueChange.value(frac)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(isVolume) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
-                        onDragActiveChange(true)
+                        latestOnDragActiveChange.value(true)
                         val frac = (1f - (offset.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
-                        onValueChange(frac)
+                        latestOnValueChange.value(frac)
                     },
-                    onDragEnd = { onDragActiveChange(false) },
-                    onDragCancel = { onDragActiveChange(false) },
+                    onDragEnd = { latestOnDragActiveChange.value(false) },
+                    onDragCancel = { latestOnDragActiveChange.value(false) },
                     onVerticalDrag = { change, _ ->
                         change.consume()
                         val frac = (1f - (change.position.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
-                        onValueChange(frac)
+                        latestOnValueChange.value(frac)
                     }
                 )
             }
