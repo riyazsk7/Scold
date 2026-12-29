@@ -101,6 +101,7 @@ import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
+import com.scold.app.ui.components.liquidStretchable
 
 private val SourceAvatarColors = listOf(
     Color(0xFF4DA3FF),
@@ -216,10 +217,13 @@ fun HomeScreen(
     val primaryTextColor = ScoldColors.TextPrimary
     val secondaryTextColor = ScoldColors.TextSecondary
 
+    val rootBg = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled) {
+        Color.Transparent
+    } else bgColor
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor)
+            .background(rootBg)
     ) {
         LazyColumn(
             state = listState,
@@ -311,7 +315,7 @@ fun HomeScreen(
                                 Icons.Rounded.CloudOff,
                                 contentDescription = null,
                                 tint = ScoldColors.Warning,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp).liquidStretchable()
                             )
                             Text(
                                 text = "${state.homeErrors.size} source${if (state.homeErrors.size == 1) "" else "s"} failed: ${state.homeErrors.joinToString { it.providerName }}",
@@ -443,7 +447,7 @@ fun HomeScreen(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Switch source",
                         tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp).liquidStretchable()
                     )
                 }
             }
@@ -575,7 +579,7 @@ fun HomeScreen(
                                 Icons.Rounded.Extension,
                                 contentDescription = null,
                                 tint = ScoldColors.CrimsonBright,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp).liquidStretchable()
                             )
                             Text(
                                 text = "Manage Sources & Repositories",
@@ -588,7 +592,7 @@ fun HomeScreen(
                                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = ScoldColors.CrimsonBright,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp).liquidStretchable()
                             )
                         }
                     }
@@ -801,7 +805,7 @@ private fun ReferenceSectionHeader(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "View more",
                 tint = secondaryColor,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(16.dp).liquidStretchable()
             )
         }
     }
@@ -1014,7 +1018,7 @@ private fun GlassSourceOptionRow(
                         Icons.Rounded.GridView,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(19.dp).liquidStretchable()
                     )
                 } else {
                     Text(
@@ -1054,7 +1058,7 @@ private fun GlassSourceOptionRow(
                         Icons.Rounded.Check,
                         contentDescription = "Selected",
                         tint = Color(0xFF07080B),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(15.dp).liquidStretchable()
                     )
                 }
             }
@@ -1109,9 +1113,9 @@ private fun HomeOnboardingHero(
                     },
                     contentDescription = null,
                     tint = if (homeErrors.isNotEmpty()) ScoldColors.Warning else Color.White,
-                    modifier = Modifier
+                    modifier = (Modifier
                         .padding(18.dp)
-                        .size(38.dp)
+                        .size(38.dp)).liquidStretchable()
                 )
             }
 
@@ -1184,7 +1188,7 @@ private fun HomeOnboardingHero(
                             .weight(1f)
                             .height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).liquidStretchable())
                         Spacer(Modifier.width(6.dp))
                         Text("Load Feed", fontWeight = FontWeight.Bold)
                     }
@@ -1197,7 +1201,7 @@ private fun HomeOnboardingHero(
                             .weight(1f)
                             .height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp).liquidStretchable())
                         Spacer(Modifier.width(6.dp))
                         Text("Repos", fontWeight = FontWeight.SemiBold)
                     }
@@ -1211,7 +1215,7 @@ private fun HomeOnboardingHero(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp).liquidStretchable())
                     Spacer(Modifier.width(8.dp))
                     Text("Browse All Repositories", fontWeight = FontWeight.Bold)
                 }

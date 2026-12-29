@@ -71,6 +71,7 @@ import com.scold.app.ui.components.SectionRow
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import com.scold.app.ui.components.liquidStretchable
 
 /**
  * Dedicated iOS 26 Liquid Glass browse screen for Movies, TV Series, Anime, or Live TV,
@@ -291,7 +292,7 @@ fun CategoryBrowseScreen(
                                         Icons.AutoMirrored.Rounded.Sort,
                                         contentDescription = "Sort",
                                         tint = if (localSort != "Default") ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(14.dp).liquidStretchable()
                                     )
                                     Text(
                                         text = if (localSort == "Default") "Sort" else localSort,
@@ -513,7 +514,7 @@ fun CategoryBrowseScreen(
                                             Icons.Rounded.Check,
                                             contentDescription = null,
                                             tint = ScoldColors.CrimsonBright,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(18.dp).liquidStretchable()
                                         )
                                     }
                                 }
@@ -558,7 +559,7 @@ private fun CategoryEmptyState(
                     imageVector = if (category == "TV Series") Icons.Rounded.Tv else Icons.Rounded.Movie,
                     contentDescription = null,
                     tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(28.dp).liquidStretchable()
                 )
             }
             Text(
@@ -585,7 +586,7 @@ private fun CategoryEmptyState(
                             contentColor = ScoldColors.Background
                         )
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
                         Spacer(Modifier.width(6.dp))
                         Text("Refresh", fontWeight = FontWeight.Bold)
                     }
@@ -599,7 +600,7 @@ private fun CategoryEmptyState(
                     ),
                     border = BorderStroke(0.8.dp, ScoldColors.Crimson.copy(alpha = 0.55f))
                 ) {
-                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
                     Spacer(Modifier.width(6.dp))
                     Text("Repositories", fontWeight = FontWeight.Bold)
                 }

@@ -130,6 +130,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.scold.app.ui.components.liquidStretchable
 
 private enum class SettingsSection(
     val title: String,
@@ -467,11 +468,11 @@ fun SettingsScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Search settings…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.liquidStretchable()) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted)
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextMuted, modifier = Modifier.liquidStretchable())
                                 }
                             }
                         },
@@ -557,7 +558,7 @@ fun SettingsScreen(
                                             item.icon,
                                             contentDescription = null,
                                             tint = item.tint,
-                                            modifier = Modifier.size(21.dp)
+                                            modifier = Modifier.size(21.dp).liquidStretchable()
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
@@ -581,7 +582,7 @@ fun SettingsScreen(
                                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                         contentDescription = null,
                                         tint = ScoldColors.TextMuted,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(20.dp).liquidStretchable()
                                     )
                                 }
                                 if (idx < filteredSections.lastIndex) {
@@ -885,7 +886,7 @@ private fun AppearanceSectionContent(
                                         Icons.Rounded.Check,
                                         contentDescription = "Selected",
                                         tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
+                                        modifier = Modifier.size(12.dp).liquidStretchable()
                                     )
                                 }
                             }
@@ -959,7 +960,7 @@ private fun AppearanceSectionContent(
                         contentAlignment = Alignment.Center
                     ) {
                         if (selected) {
-                            Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp).liquidStretchable())
                         }
                     }
                 }
@@ -1176,7 +1177,7 @@ private fun DockSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Border),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp).liquidStretchable())
             Spacer(Modifier.width(6.dp))
             Text("Reset Dock Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
@@ -1531,7 +1532,7 @@ private fun VideoPlayerSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Border),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp).liquidStretchable())
             Spacer(Modifier.width(6.dp))
             Text("Reset Player Layout Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
@@ -1735,7 +1736,7 @@ private fun PlayerIconZoneEditor(
                                     spec.icon,
                                     contentDescription = spec.label,
                                     tint = if (isSelected) Color.White else ScoldColors.TextPrimary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(14.dp).liquidStretchable()
                                 )
                                 Text(
                                     spec.label,
@@ -1779,7 +1780,7 @@ private fun PlayerIconZoneEditor(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Move left",
                                     tint = if (idx > 0) ScoldColors.TextPrimary else ScoldColors.TextMuted,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(15.dp).liquidStretchable()
                                 )
                                 Text(
                                     "Left",
@@ -1808,7 +1809,7 @@ private fun PlayerIconZoneEditor(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = "Move right",
                                     tint = if (idx < iconIds.lastIndex) ScoldColors.TextPrimary else ScoldColors.TextMuted,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(15.dp).liquidStretchable()
                                 )
                             }
                         }
@@ -1951,7 +1952,7 @@ private fun DownloadsSectionContent(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp).liquidStretchable())
                 Spacer(Modifier.width(6.dp))
                 Text("Clear All Downloaded Files", color = ScoldColors.Danger, fontWeight = FontWeight.SemiBold)
             }
@@ -2230,7 +2231,7 @@ private fun StoragePerformanceSectionContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = ScoldColors.Success, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = ScoldColors.Success, modifier = Modifier.size(22.dp).liquidStretchable())
                 Text(
                     "Exempting Scold from aggressive battery optimization prevents interrupted offline downloads.",
                     style = MaterialTheme.typography.bodySmall,
@@ -2314,7 +2315,7 @@ private fun AppAndExtensionsSectionContent(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, ScoldColors.Border)
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
                 }
             }
         }
@@ -2355,7 +2356,7 @@ private fun AppAndExtensionsSectionContent(
             border = BorderStroke(1.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(18.dp).liquidStretchable())
             Spacer(Modifier.width(6.dp))
             Text("Reset Settings to Default", color = ScoldColors.Danger, fontWeight = FontWeight.Bold)
         }
@@ -2385,7 +2386,7 @@ private fun AccountSyncCard(
                     Icons.Rounded.AccountCircle,
                     contentDescription = null,
                     tint = ScoldColors.TextMuted,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(44.dp).liquidStretchable()
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Sign in with Email", style = MaterialTheme.typography.titleMedium)
@@ -2411,7 +2412,7 @@ private fun AccountSyncCard(
                     Icons.Rounded.AccountCircle,
                     contentDescription = null,
                     tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(42.dp).liquidStretchable()
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(account.displayName.ifBlank { account.email }, style = MaterialTheme.typography.titleMedium)
@@ -2437,7 +2438,7 @@ private fun AccountSyncCard(
                     if (state.isSyncing) {
                         CircularProgressIndicator(color = ScoldColors.Background, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp).liquidStretchable())
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
@@ -2447,7 +2448,7 @@ private fun AccountSyncCard(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, ScoldColors.Border)
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp).liquidStretchable())
                     Spacer(Modifier.width(4.dp))
                     Text("Sign Out", color = ScoldColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
                 }
@@ -2463,7 +2464,7 @@ private fun AccountSyncCard(
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
                 Spacer(Modifier.width(6.dp))
                 Text("Export File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
@@ -2473,7 +2474,7 @@ private fun AccountSyncCard(
                 border = BorderStroke(1.dp, ScoldColors.Border),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp).liquidStretchable())
                 Spacer(Modifier.width(6.dp))
                 Text("Import File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary, maxLines = 1)
             }
@@ -2520,7 +2521,7 @@ private fun ActionButtonRow(title: String, subtitle: String, onClick: () -> Unit
             Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.size(18.dp).liquidStretchable())
     }
 }
 
@@ -2554,7 +2555,7 @@ private fun DropdownSettingRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(selected, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(16.dp).liquidStretchable())
                 }
             }
             DropdownMenu(

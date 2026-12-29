@@ -43,6 +43,7 @@ import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import com.scold.app.ui.components.liquidStretchable
 
 /**
  * iOS 26 Liquid Glass Profile Hub combining:
@@ -157,7 +158,7 @@ fun ProfileHubScreen(
                             Icons.Rounded.Person,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(24.dp).liquidStretchable()
                         )
                     }
                 }
@@ -183,7 +184,8 @@ fun ProfileHubScreen(
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = ScoldColors.TextMuted
+                    tint = ScoldColors.TextMuted,
+                    modifier = Modifier.liquidStretchable()
                 )
             }
         }
@@ -222,7 +224,7 @@ fun ProfileHubScreen(
                             Icons.Rounded.Extension,
                             contentDescription = null,
                             tint = ScoldColors.CrimsonBright,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).liquidStretchable()
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -265,7 +267,7 @@ fun ProfileHubScreen(
                             Icons.Rounded.Settings,
                             contentDescription = null,
                             tint = ScoldColors.AccentEnd,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).liquidStretchable()
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {

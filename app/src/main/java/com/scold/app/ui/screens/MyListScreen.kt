@@ -74,6 +74,7 @@ import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import com.scold.app.ui.components.liquidStretchable
 
 @Composable
 fun MyListScreen(
@@ -331,7 +332,7 @@ private fun EmptyLibraryMessage(
                         icon,
                         contentDescription = null,
                         tint = ScoldColors.CrimsonBright,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(26.dp).liquidStretchable()
                     )
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -444,12 +445,12 @@ private fun DownloadRowCard(
                                 .clip(CircleShape)
                                 .background(ScoldColors.CrimsonSoft)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play offline", tint = ScoldColors.CrimsonBright)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play offline", tint = ScoldColors.CrimsonBright, modifier = Modifier.liquidStretchable())
                         }
                     }
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                         IconButton(onClick = onPause) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = ScoldColors.TextPrimary)
+                            Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = ScoldColors.TextPrimary, modifier = Modifier.liquidStretchable())
                         }
                     }
                     DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
@@ -457,16 +458,17 @@ private fun DownloadRowCard(
                             Icon(
                                 if (item.status == DownloadStatus.FAILED) Icons.Rounded.Refresh else Icons.Rounded.PlayArrow,
                                 contentDescription = "Resume",
-                                tint = ScoldColors.CrimsonBright
+                                tint = ScoldColors.CrimsonBright,
+                                modifier = Modifier.liquidStretchable()
                             )
                         }
                     }
                     else -> {
-                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = ScoldColors.TextMuted)
+                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = ScoldColors.TextMuted, modifier = Modifier.liquidStretchable())
                     }
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = ScoldColors.TextMuted, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = ScoldColors.TextMuted, modifier = Modifier.size(20.dp).liquidStretchable())
                 }
             }
         }

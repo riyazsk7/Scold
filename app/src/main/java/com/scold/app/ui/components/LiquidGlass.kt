@@ -3,6 +3,7 @@ package com.scold.app.ui.components
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -17,6 +18,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -29,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -44,11 +48,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.scold.app.ui.theme.ScoldColors
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Shared physics and motion constants inspired by iOS 26/27 Liquid Glass.
@@ -145,64 +152,177 @@ fun Modifier.liquidClickable(
 }
 
 /**
- * Ultra-realistic multi-layer Liquid Glass optical overlay:
- * 1. Curved top Fresnel crown sheen
- * 2. Crisp specular meniscus top edge highlight
- * 3. Subtle chromatic micro-dispersion glint across opposing corners
- * 4. Soft bottom internal bounce caustic
+ * Scroll-safe elastic liquid stretch modifier for icons & small glass controls across all pages.
+ * Observes pointer downs and drags without consuming events, so clickable(), combinedClickable(),
+ * LazyColumn, LazyRow, and LazyVerticalGrid all keep working smoothly.
+ * Stretching follows finger pull direction with volume-preserving squash-and-stretch and snaps
+ * back with juicy liquid-mercury spring physics.
+ */
+fun Modifier.liquidStretchable(
+    enabled: Boolean = true,
+    maxShiftPx: Float = 16f,
+    maxStretch: Float = 1.34f
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val reducedMotion = rememberReducedMotion()
+    if (reducedMotion) return@composed this
+
+    val scope = rememberCoroutineScope()
+    val scaleXAnim = remember { Animatable(1f) }
+    val scaleYAnim = remember { Animatable(1f) }
+    val txAnim = remember { Animatable(0f) }
+    val tyAnim = remember { Animatable(0f) }
+
+    val bounceSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 360f)
+
+    this
+        .graphicsLayer {
+            scaleX = scaleXAnim.value
+            scaleY = scaleYAnim.value
+            translationX = txAnim.value
+            translationY = tyAnim.value
+        }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val startPos = down.position
+
+                // Instant juicy press squash pulse
+                scope.launch { scaleXAnim.animateTo(1.13f, spring(dampingRatio = 0.55f, stiffness = 620f)) }
+                scope.launch { scaleYAnim.animateTo(0.89f, spring(dampingRatio = 0.55f, stiffness = 620f)) }
+
+                val pointerId = down.id
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) break
+
+                    val dx = change.position.x - startPos.x
+                    val dy = change.position.y - startPos.y
+                    val adx = abs(dx)
+                    val ady = abs(dy)
+
+                    val shiftX = (dx * 0.22f).coerceIn(-maxShiftPx, maxShiftPx)
+                    val shiftY = (dy * 0.22f).coerceIn(-maxShiftPx, maxShiftPx)
+
+                    val fx = (adx / 110f).coerceIn(0f, 1f)
+                    val fy = (ady / 110f).coerceIn(0f, 1f)
+
+                    val targetSX = if (fx + fy < 0.05f) 1.13f else (1f + fx * (maxStretch - 1f) - fy * 0.14f).coerceIn(0.82f, maxStretch)
+                    val targetSY = if (fx + fy < 0.05f) 0.89f else (1f + fy * (maxStretch - 1f) - fx * 0.14f).coerceIn(0.82f, maxStretch)
+
+                    scope.launch {
+                        txAnim.snapTo(shiftX)
+                        tyAnim.snapTo(shiftY)
+                        scaleXAnim.snapTo(targetSX)
+                        scaleYAnim.snapTo(targetSY)
+                    }
+                }
+
+                // Liquid mercury elastic snap-back
+                scope.launch { txAnim.animateTo(0f, bounceSpec) }
+                scope.launch { tyAnim.animateTo(0f, bounceSpec) }
+                scope.launch { scaleXAnim.animateTo(1f, bounceSpec) }
+                scope.launch { scaleYAnim.animateTo(1f, bounceSpec) }
+            }
+        }
+}
+
+/**
+ * Ultra-realistic 5-layer Liquid Glass optical overlay:
+ * 1. Curved upper Fresnel crown reflection
+ * 2. Crisp concentrated top specular meniscus arc
+ * 3. Subtle lower internal glass depth shading
+ * 4. Soft internal bottom bounce caustic
+ * 5. Sharp bevel border with opposing-corner cyan/violet micro chromatic dispersion rim
  * Scales dynamically with ScoldColors.glassRefractionStrength.
  */
 fun Modifier.liquidInnerSheen(
     cornerRadius: Dp = 22.dp,
-    topAlpha: Float = 0.14f,
+    topAlpha: Float = 0.15f,
     isLight: Boolean = false
 ): Modifier = this.drawWithContent {
     drawContent()
     val strength = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
     val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    val strokePx = (1.1.dp.toPx() * (0.75f + 0.25f * strength))
+    val strokePx = (1.15.dp.toPx() * (0.78f + 0.28f * strength))
 
     // 1. Curved upper Fresnel crown reflection
-    val crownAlpha = ((if (isLight) topAlpha * 2.5f else topAlpha) * strength).coerceAtMost(0.62f)
+    val crownAlpha = ((if (isLight) topAlpha * 2.6f else topAlpha * 1.15f) * strength).coerceAtMost(0.68f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = crownAlpha),
-                Color.White.copy(alpha = crownAlpha * 0.28f),
+                Color.White.copy(alpha = crownAlpha * 0.30f),
                 Color.Transparent
             ),
             startY = 0f,
-            endY = (size.height * 0.44f).coerceAtLeast(18f)
+            endY = (size.height * 0.42f).coerceAtLeast(16f)
         ),
         cornerRadius = CornerRadius(r, r),
-        size = Size(size.width, (size.height * 0.50f).coerceAtLeast(1f))
+        size = Size(size.width, (size.height * 0.48f).coerceAtLeast(1f))
     )
 
-    // 2. Soft internal bottom bounce caustic
-    val bounceAlpha = ((if (isLight) 0.20f else 0.085f) * strength).coerceAtMost(0.36f)
+    // 2. Concentrated top specular meniscus highlight line
+    val arcInset = (r * 0.45f).coerceAtLeast(6f)
+    if (size.width > arcInset * 2.4f && size.height > 14f) {
+        val meniscusAlpha = ((if (isLight) 0.72f else 0.42f) * strength).coerceAtMost(0.85f)
+        drawLine(
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = meniscusAlpha),
+                    Color.Transparent
+                ),
+                startX = arcInset,
+                endX = size.width - arcInset
+            ),
+            start = Offset(arcInset, strokePx * 0.9f),
+            end = Offset(size.width - arcInset, strokePx * 0.9f),
+            strokeWidth = 1.05.dp.toPx()
+        )
+    }
+
+    // 3. Subtle internal lens depth shadow near midsection for thick-glass volume
+    if (!isLight) {
+        val depthAlpha = (0.14f * strength).coerceAtMost(0.24f)
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = depthAlpha), Color.Transparent),
+                startY = size.height * 0.35f,
+                endY = size.height * 0.78f
+            ),
+            cornerRadius = CornerRadius(r, r),
+            topLeft = Offset(0f, size.height * 0.35f),
+            size = Size(size.width, (size.height * 0.44f).coerceAtLeast(1f))
+        )
+    }
+
+    // 4. Soft internal bottom bounce caustic
+    val bounceAlpha = ((if (isLight) 0.24f else 0.11f) * strength).coerceAtMost(0.42f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(Color.Transparent, Color.White.copy(alpha = bounceAlpha)),
-            startY = (size.height * 0.62f),
+            startY = (size.height * 0.58f),
             endY = size.height
         ),
         cornerRadius = CornerRadius(r, r),
-        topLeft = Offset(0f, (size.height * 0.56f).coerceAtLeast(0f)),
-        size = Size(size.width, (size.height * 0.44f).coerceAtLeast(1f))
+        topLeft = Offset(0f, (size.height * 0.54f).coerceAtLeast(0f)),
+        size = Size(size.width, (size.height * 0.46f).coerceAtLeast(1f))
     )
 
-    // 3. Sharp curved glass specular meniscus + micro chromatic dispersion rim
-    val rimWhite = ((if (isLight) 0.72f else 0.38f) * strength).coerceAtMost(0.88f)
-    val rimCyan = (0.20f * strength).coerceAtMost(0.40f)
-    val rimAccent = (0.18f * strength).coerceAtMost(0.36f)
+    // 5. Sharp curved glass bevel + opposing-corner cyan/violet micro chromatic dispersion rim
+    val rimWhite = ((if (isLight) 0.80f else 0.44f) * strength).coerceAtMost(0.92f)
+    val rimCyan = (0.24f * strength).coerceAtMost(0.46f)
+    val rimAccent = (0.22f * strength).coerceAtMost(0.42f)
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = rimWhite),
-                Color(0xFFCDE9FF).copy(alpha = rimCyan),
+                Color(0xFFC7E9FF).copy(alpha = rimCyan),
                 Color.Transparent,
-                Color(0xFFE7D4FF).copy(alpha = rimAccent * 0.65f),
-                Color.White.copy(alpha = rimWhite * 0.48f)
+                Color(0xFFE7D0FF).copy(alpha = rimAccent * 0.75f),
+                Color.White.copy(alpha = rimWhite * 0.54f)
             ),
             start = Offset(0f, 0f),
             end = Offset(size.width, size.height)
@@ -376,7 +496,7 @@ fun LiquidGlassPanel(
     val finalMod = if (showSheen) {
         base.liquidInnerSheen(
             cornerRadius = cornerRadiusForSheen,
-            topAlpha = if (elevated) 0.14f else 0.09f,
+            topAlpha = if (elevated) 0.19f else 0.13f,
             isLight = ScoldColors.isLightMode
         )
     } else base
@@ -450,18 +570,20 @@ fun LiquidGlassPill(
             else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor.copy(alpha = 0.6f)))
         } else Brush.verticalGradient(listOf(borderCol, borderCol))
         else -> if (selected) {
-            if (gradOn) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.48f), accentColor.copy(alpha = 0.72f)))
+            if (gradOn) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.56f), accentColor.copy(alpha = 0.78f)))
             else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.7f), accentColor.copy(alpha = 0.7f)))
         } else if (gradOn) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.9f else 0.24f), borderCol))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.92f else 0.30f), borderCol))
         } else {
             Brush.verticalGradient(listOf(borderCol, borderCol))
         }
     }
+    val showSheen = style == "Liquid Glass" && gradOn
     val base = modifier
         .clip(CircleShape)
         .background(fill, CircleShape)
         .border(0.85.dp, border, CircleShape)
+        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 24.dp, topAlpha = if (selected) 0.22f else 0.14f, isLight = isLight) else it }
     val finalMod = if (onClick != null) {
         base.liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onClick)
     } else base
@@ -506,8 +628,9 @@ fun LiquidAtmosphereBackdrop(
     } else 0.35f
 
     val orbScale = if (style == "Frosted Glass") 0.50f else 1.0f
-    val orbA = ScoldColors.Crimson.copy(alpha = (if (isLight) 0.14f else 0.18f) * orbScale)
-    val orbB = ScoldColors.AccentEnd.copy(alpha = (if (isLight) 0.11f else 0.15f) * orbScale)
+    val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
+    val orbA = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.34f))
+    val orbB = ScoldColors.AccentEnd.copy(alpha = ((if (isLight) 0.11f else 0.15f) * orbScale * refraction).coerceAtMost(0.30f))
 
     Canvas(
         modifier = modifier
@@ -549,6 +672,22 @@ fun LiquidAtmosphereBackdrop(
             radius = w * 0.60f,
             center = Offset(x3, y3)
         )
+        // Subtle diagonal refractive caustic sheen across Liquid Glass canvas
+        if (style == "Liquid Glass") {
+            val causticAlpha = ((if (isLight) 0.12f else 0.055f) * refraction).coerceAtMost(0.18f)
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFC7E9FF).copy(alpha = causticAlpha),
+                        Color.White.copy(alpha = causticAlpha * 0.75f),
+                        Color.Transparent
+                    ),
+                    start = Offset(w * (-0.1f + 0.25f * drift), 0f),
+                    end = Offset(w * (0.85f + 0.20f * drift), h * 0.72f)
+                )
+            )
+        }
     }
 }
 
@@ -572,4 +711,18 @@ fun LiquidModalBackdrop(
         contentAlignment = Alignment.Center,
         content = content
     )
+}
+
+/**
+ * Convenience modifier that applies the ultra-realistic 5-layer Liquid Glass sheen ONLY when
+ * Surface Style is "Liquid Glass" and Gradients & Glow is enabled.
+ */
+fun Modifier.adaptiveGlassSheen(
+    cornerRadius: Dp = 22.dp,
+    topAlpha: Float = 0.16f,
+    isLight: Boolean = ScoldColors.isLightMode
+): Modifier = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled) {
+    this.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = topAlpha, isLight = isLight)
+} else {
+    this
 }

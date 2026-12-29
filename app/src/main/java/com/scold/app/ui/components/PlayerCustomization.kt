@@ -224,6 +224,10 @@ fun PlayerVerticalSlider(
         color = bgColor,
         border = borderStroke,
         modifier = modifier
+            .let { mod ->
+                if (!isMinimal) mod.adaptiveGlassSheen(cornerRadius = if (buttonShape == "Circle") 26.dp else 16.dp, topAlpha = 0.22f, isLight = false)
+                else mod
+            }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (1f - (offset.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
@@ -256,7 +260,7 @@ fun PlayerVerticalSlider(
                 imageVector = icon,
                 contentDescription = if (isVolume) "Volume" else "Brightness",
                 tint = activeTint,
-                modifier = Modifier.size(iconSize)
+                modifier = Modifier.size(iconSize).liquidStretchable()
             )
             Box(
                 modifier = Modifier
@@ -380,7 +384,7 @@ fun PlayerPreviewCard(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(12.dp).liquidStretchable()
                         )
                         Column {
                             Text(
@@ -420,7 +424,7 @@ fun PlayerPreviewCard(
                     Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(14.dp).liquidStretchable()
                 )
             }
 
@@ -441,7 +445,7 @@ fun PlayerPreviewCard(
                                     spec.icon,
                                     contentDescription = spec.label,
                                     tint = Color.White,
-                                    modifier = Modifier.size(iconSize)
+                                    modifier = Modifier.size(iconSize).liquidStretchable()
                                 )
                             }
                         }
@@ -494,7 +498,7 @@ fun PlayerPreviewCard(
                 PlayerActionRegistry.get(id)?.let { spec ->
                     Surface(shape = btnShape, color = glassBg, border = glassBorder) {
                         Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp))
+                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp).liquidStretchable())
                         }
                     }
                 }
@@ -505,7 +509,7 @@ fun PlayerPreviewCard(
                 border = glassBorder
             ) {
                 Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Replay10, contentDescription = null, tint = Color.White, modifier = Modifier.size((13 * centerScale).dp))
+                    Icon(Icons.Rounded.Replay10, contentDescription = null, tint = Color.White, modifier = Modifier.size((13 * centerScale).dp).liquidStretchable())
                 }
             }
             Box(contentAlignment = Alignment.Center) {
@@ -527,7 +531,7 @@ fun PlayerPreviewCard(
                             if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size((19 * centerScale).dp)
+                            modifier = Modifier.size((19 * centerScale).dp).liquidStretchable()
                         )
                     }
                 }
@@ -538,14 +542,14 @@ fun PlayerPreviewCard(
                 border = glassBorder
             ) {
                 Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Forward10, contentDescription = null, tint = Color.White, modifier = Modifier.size((13 * centerScale).dp))
+                    Icon(Icons.Rounded.Forward10, contentDescription = null, tint = Color.White, modifier = Modifier.size((13 * centerScale).dp).liquidStretchable())
                 }
             }
             rightCenter.take(3).forEach { id ->
                 PlayerActionRegistry.get(id)?.let { spec ->
                     Surface(shape = btnShape, color = glassBg, border = glassBorder) {
                         Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp))
+                            Icon(spec.icon, contentDescription = spec.label, tint = Color.White, modifier = Modifier.size(11.dp).liquidStretchable())
                         }
                     }
                 }
@@ -636,7 +640,7 @@ fun PlayerPreviewCard(
                                         spec.icon,
                                         contentDescription = spec.label,
                                         tint = Color.White,
-                                        modifier = Modifier.size(iconSize - 1.dp)
+                                        modifier = Modifier.size(iconSize - 1.dp).liquidStretchable()
                                     )
                                 }
                             }

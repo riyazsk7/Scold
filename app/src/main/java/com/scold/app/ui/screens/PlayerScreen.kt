@@ -146,11 +146,13 @@ import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.PlayerActionRegistry
 import com.scold.app.ui.components.PlayerVerticalSlider
 import com.scold.app.ui.components.ScoldImage
+import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
 import java.net.URI
 import kotlin.math.roundToInt
+import com.scold.app.ui.components.liquidStretchable
 
 private enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
     Quality("Quality", Icons.Rounded.Hd),
@@ -862,7 +864,7 @@ fun PlayerOverlay(
                         if (seekBadgeIsForward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp).liquidStretchable()
                     )
                     Text(seekBadgeText.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
@@ -917,7 +919,7 @@ fun PlayerOverlay(
                         Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = ScoldColors.Danger,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(34.dp).liquidStretchable()
                     )
                     Text(
                         "Unable to play this source",
@@ -949,7 +951,7 @@ fun PlayerOverlay(
                             shape = CircleShape,
                             border = BorderStroke(0.9.dp, PlayerGlassBorder)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp).liquidStretchable())
                             Spacer(Modifier.width(5.dp))
                             Text("Retry", color = Color.White, fontSize = 12.5.sp)
                         }
@@ -959,7 +961,7 @@ fun PlayerOverlay(
                                 shape = CircleShape,
                                 border = BorderStroke(0.9.dp, PlayerGlassBorder)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp).liquidStretchable())
                                 Spacer(Modifier.width(5.dp))
                                 Text("External", color = Color.White, fontSize = 12.5.sp)
                             }
@@ -1068,7 +1070,7 @@ fun PlayerOverlay(
                             .liquidClickable(pressedScale = 0.92f, haptic = true) { isLocked = false }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(22.dp).liquidStretchable())
                         }
                     }
                 } else {
@@ -1088,7 +1090,9 @@ fun PlayerOverlay(
                                 shape = if (isMinimalLayout) CircleShape else RoundedCornerShape(if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp),
                                 color = if (isMinimalLayout) Color.Transparent else surfaceBg,
                                 border = if (isMinimalLayout) null else borderStroke,
-                                modifier = Modifier.widthIn(max = 390.dp)
+                                modifier = Modifier
+                                    .widthIn(max = 390.dp)
+                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = if (settings.playerButtonShape == "Rounded") 18.dp else 26.dp, topAlpha = 0.19f, isLight = false) else m }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(
@@ -1114,7 +1118,7 @@ fun PlayerOverlay(
                                             Icons.AutoMirrored.Rounded.ArrowBack,
                                             contentDescription = "Back",
                                             tint = Color.White,
-                                            modifier = Modifier.size(21.dp)
+                                            modifier = Modifier.size(21.dp).liquidStretchable()
                                         )
                                     }
 
@@ -1216,6 +1220,7 @@ fun PlayerOverlay(
                                 modifier = Modifier
                                     .padding(top = 4.dp)
                                     .height(barHeight)
+                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -1287,7 +1292,7 @@ fun PlayerOverlay(
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
+                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp).liquidStretchable())
                                     }
                                 }
                             }
@@ -1306,7 +1311,7 @@ fun PlayerOverlay(
                                 }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                                Icon(Icons.Rounded.Replay10, contentDescription = "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp).liquidStretchable())
                             }
                         }
 
@@ -1324,6 +1329,8 @@ fun PlayerOverlay(
                                 border = if (isMinimalBtn) null else BorderStroke(1.0.dp, Color.White.copy(alpha = 0.36f)),
                                 modifier = Modifier
                                     .size((76 * cScale).dp)
+                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
+                                    .liquidStretchable(maxShiftPx = 14f, maxStretch = 1.24f)
                                     .liquidClickable(pressedScale = 0.92f, haptic = true) {
                                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                     }
@@ -1333,7 +1340,7 @@ fun PlayerOverlay(
                                         if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play/Pause",
                                         tint = Color.White,
-                                        modifier = Modifier.size((40 * cScale).dp)
+                                        modifier = Modifier.size((40 * cScale).dp).liquidStretchable()
                                     )
                                 }
                             }
@@ -1353,7 +1360,7 @@ fun PlayerOverlay(
                                 }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
+                                Icon(Icons.Rounded.Forward10, contentDescription = "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp).liquidStretchable())
                             }
                         }
 
@@ -1368,7 +1375,7 @@ fun PlayerOverlay(
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp))
+                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTintFor(id), modifier = Modifier.size((20 * cScale).dp).liquidStretchable())
                                     }
                                 }
                             }
@@ -1444,7 +1451,9 @@ fun PlayerOverlay(
                                 shape = btnShape,
                                 color = surfaceBg,
                                 border = borderStroke,
-                                modifier = Modifier.height(if (isCompactLayout) 36.dp else 42.dp)
+                                modifier = Modifier
+                                    .height(if (isCompactLayout) 36.dp else 42.dp)
+                                    .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
                             ) {
                                 Box(
                                     modifier = Modifier.padding(horizontal = 15.dp),
@@ -1467,7 +1476,9 @@ fun PlayerOverlay(
                                     shape = btnShape,
                                     color = surfaceBg,
                                     border = borderStroke,
-                                    modifier = Modifier.height(barHeight)
+                                    modifier = Modifier
+                                        .height(barHeight)
+                                        .let { m -> if (!isMinimalLayout) m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.20f, isLight = false) else m }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -1620,7 +1631,8 @@ fun PlayerOverlay(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
                             .background(PanelSurface, RoundedCornerShape(22.dp))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                            .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.16f, isLight = false)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -1633,6 +1645,7 @@ fun PlayerOverlay(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(if (selected) PanelActiveCream else Color.Transparent)
+                                    .liquidStretchable(maxShiftPx = 10f, maxStretch = 1.20f)
                                     .clickable { activeMenuTab = item }
                                     .padding(vertical = 8.dp, horizontal = 2.dp)
                             ) {
@@ -1640,7 +1653,7 @@ fun PlayerOverlay(
                                     imageVector = item.icon,
                                     contentDescription = item.label,
                                     tint = if (selected) PanelActiveInk else Color(0xFFB7BBC2),
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(19.dp).liquidStretchable()
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
@@ -1662,7 +1675,8 @@ fun PlayerOverlay(
                             .weight(1f, fill = false)
                             .clip(RoundedCornerShape(22.dp))
                             .background(PanelSurface, RoundedCornerShape(22.dp))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                            .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.12f, isLight = false)
                     ) {
                         when (tab) {
                             PlayerMenuTab.Quality -> {
@@ -1949,10 +1963,11 @@ private fun TopBarIconButton(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
+            .liquidStretchable(maxShiftPx = 12f, maxStretch = 1.26f)
             .liquidClickable(pressedScale = 0.88f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp).liquidStretchable())
     }
 }
 
@@ -1967,10 +1982,11 @@ private fun BottomBarIconButton(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
+            .liquidStretchable(maxShiftPx = 12f, maxStretch = 1.26f)
             .liquidClickable(pressedScale = 0.88f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp).liquidStretchable())
     }
 }
 

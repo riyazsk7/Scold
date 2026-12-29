@@ -91,6 +91,7 @@ import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.SmallPill
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
+import com.scold.app.ui.components.liquidStretchable
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -144,7 +145,7 @@ fun DetailsOverlay(
                                 Icons.Rounded.CloudOff,
                                 contentDescription = null,
                                 tint = ScoldColors.Warning,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(36.dp).liquidStretchable()
                             )
                             Text("Unable to load title", style = MaterialTheme.typography.titleLarge)
                             Text(
@@ -383,7 +384,7 @@ fun DetailsOverlay(
                                                     Icons.Rounded.Star,
                                                     contentDescription = null,
                                                     tint = ScoldColors.Gold,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(14.dp).liquidStretchable()
                                                 )
                                                 Text(
                                                     r,
@@ -485,7 +486,7 @@ fun DetailsOverlay(
                                                     icon,
                                                     contentDescription = null,
                                                     tint = if (label == "Rating") ScoldColors.Gold else ScoldColors.CrimsonBright,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(14.dp).liquidStretchable()
                                                 )
                                                 Text(
                                                     value,
@@ -549,7 +550,7 @@ fun DetailsOverlay(
                                         Icon(
                                             Icons.Rounded.PlayArrow,
                                             contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(22.dp).liquidStretchable()
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
@@ -785,7 +786,7 @@ fun DetailsOverlay(
                                                 Icons.Rounded.Layers,
                                                 contentDescription = null,
                                                 tint = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(16.dp).liquidStretchable()
                                             )
                                             Text("Source Information", style = MaterialTheme.typography.titleMedium)
                                         }
@@ -873,7 +874,7 @@ fun DetailsOverlay(
                                                     Icons.Rounded.SwapVert,
                                                     contentDescription = "Sort",
                                                     tint = ScoldColors.TextSecondary,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(14.dp).liquidStretchable()
                                                 )
                                                 Text(
                                                     if (reverseEpisodes) "Newest" else "Oldest",
@@ -998,7 +999,7 @@ fun DetailsOverlay(
                                                 Icons.Rounded.Subtitles,
                                                 contentDescription = null,
                                                 tint = ScoldColors.CrimsonBright,
-                                                modifier = Modifier.size(13.dp)
+                                                modifier = Modifier.size(13.dp).liquidStretchable()
                                             )
                                             Text(
                                                 "${state.foundSubtitles.size} CC",
@@ -1264,7 +1265,7 @@ private fun EpisodeCard(
                             Icons.Rounded.PlayArrow,
                             contentDescription = "Play",
                             tint = Color(0xFF07080B),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).liquidStretchable()
                         )
                     }
                 }
@@ -1337,7 +1338,7 @@ private fun EpisodeCard(
                     Icons.Rounded.Download,
                     contentDescription = "Download episode",
                     tint = ScoldColors.TextSecondary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(19.dp).liquidStretchable()
                 )
             }
         }
@@ -1427,7 +1428,7 @@ private fun StreamSourceCard(
                     Icons.Rounded.Download,
                     contentDescription = "Download",
                     tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(22.dp).liquidStretchable()
                 )
             }
         }

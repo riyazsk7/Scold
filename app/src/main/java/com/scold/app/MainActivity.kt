@@ -270,8 +270,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Pure cinema black canvas on Home (exact reference match), subtle Liquid Glass orbs elsewhere
-        LiquidAtmosphereBackdrop(subtleOrbs = currentTab != ScoldTab.Home)
+        // Ultra-realistic adaptive Liquid Glass ambient backdrop across every page
+        LiquidAtmosphereBackdrop(subtleOrbs = true)
 
         AnimatedContent(
             targetState = currentTab,
