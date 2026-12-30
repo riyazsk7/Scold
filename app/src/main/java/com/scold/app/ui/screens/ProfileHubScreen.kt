@@ -297,7 +297,8 @@ fun ProfileHubScreen(
             onDeleteDownload = onDeleteDownload,
             onPlayOffline = onPlayOffline,
             onClearAllDownloads = onClearAllDownloads,
-            embeddedInProfile = true
+            embeddedInProfile = true,
+            onRefresh = onSyncNow
         )
     }
 }

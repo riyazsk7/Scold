@@ -283,6 +283,13 @@ fun ExtensionsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         )
 
+        com.scold.app.ui.components.ScoldPullToRefresh(
+            isRefreshing = if (selectedTab == 0) state.isRefreshingRepos else state.isLoadingDirectory,
+            onRefresh = { if (selectedTab == 0) onRefreshRepos() else onLoadDirectory(true) },
+            iconStyle = state.settings.reloadIconStyle,
+            topOffset = 10.dp,
+            modifier = Modifier.weight(1f)
+        ) {
         if (selectedTab == 0) {
             InstalledAndAvailableTab(
                 state = state,
@@ -312,6 +319,7 @@ fun ExtensionsScreen(
                 onAddAllVerified = onAddAllVerified,
                 onRetry = { onLoadDirectory(true) }
             )
+        }
         }
     }
 }

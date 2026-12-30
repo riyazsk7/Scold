@@ -200,9 +200,9 @@ class ScoldStore(context: Context) {
             playerControlBarStyle = raw.playerControlBarStyle?.takeIf {
                 it in setOf("Auto", "Floating Pills", "Docked Bar", "Borderless")
             } ?: def.playerControlBarStyle,
-            playerLoadingDesign = raw.playerLoadingDesign?.takeIf {
-                it in setOf("Horizontal Dock", "Centered Cinema", "Minimal Pulse", "Orbital Ring", "Spotlight Split", "Wave Equalizer", "Neon Glass")
-            } ?: def.playerLoadingDesign,
+            reloadIconStyle = raw.reloadIconStyle?.takeIf {
+                it in setOf("Circular", "Orbit", "Pulse", "Bounce Dots", "Bars", "Arrow Spin", "Scold Glow", "Film Reel")
+            } ?: def.reloadIconStyle,
             playerControlsOpacity = if (raw.playerControlsOpacity <= 0f) def.playerControlsOpacity
                 else raw.playerControlsOpacity.coerceIn(0.35f, 1.0f),
             playerCenterButtonScale = if (raw.playerCenterButtonScale <= 0f) def.playerCenterButtonScale

@@ -82,6 +82,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,12 +106,16 @@ import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.ProviderError
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.data.model.matchesHomeCategory
+import com.scold.app.data.model.sortMediaItems
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.HomeShimmerPlaceholder
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.LiquidMotion
+import com.scold.app.ui.components.ReloadIconGraphic
 import com.scold.app.ui.components.ScoldImage
+import com.scold.app.ui.components.ScoldPullToRefresh
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.liquidBlur
@@ -120,6 +125,8 @@ import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 private val SourceAvatarColors = listOf(
     Color(0xFF4DA3FF),
@@ -155,7 +162,9 @@ fun HomeScreen(
     onRemoveContinueWatching: (String) -> Unit,
     onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
     onChooseStream: (MediaItem) -> Unit = onItemClick,
-    onResolveHeroLogos: (List<MediaItem>) -> Unit = {}
+    onResolveHeroLogos: (List<MediaItem>) -> Unit = {},
+    onLoadMoreCategory: () -> Unit = {},
+    scrollToTopToken: Int = 0
 ) {
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var pendingRemoveCw by remember { mutableStateOf<ContinueWatchingItem?>(null) }
@@ -170,6 +179,30 @@ fun HomeScreen(
     }
 
     val listState = rememberLazyListState()
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    val isCategoryMode = !state.selectedHomeCategory.equals("All", ignoreCase = true) && state.selectedHomeCategory.isNotBlank()
+    LaunchedEffect(listState, isCategoryMode, state.hasMoreCategory, state.isLoadingMoreCategory, state.isLoadingCategory) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to info.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .filter { (last, total) ->
+                isCategoryMode && total > 0 && last >= (total - 5).coerceAtLeast(0)
+            }
+            .collect {
+                if (state.hasMoreCategory && !state.isLoadingMoreCategory && !state.isLoadingCategory) {
+                    onLoadMoreCategory()
+                }
+            }
+    }
+
     val scrollParallax by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f
@@ -234,6 +267,13 @@ fun HomeScreen(
         val showTopChrome = s.homeShowTopSourcePill || s.homeShowSearchShortcut
         val showCatBarTop = s.homeShowCategoryBar && s.homeCategoryBarPosition == "Top"
         val isShowcaseHero = s.homeShowHero && s.homeHeroStyle == "Showcase Card"
+        ScoldPullToRefresh(
+            isRefreshing = state.isLoadingHome || (isCategoryMode && state.isLoadingCategory),
+            onRefresh = onRefresh,
+            iconStyle = s.reloadIconStyle,
+            topOffset = 72.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -260,6 +300,7 @@ fun HomeScreen(
                         )
                     if (s.homeCategoryBarStyle == "Sliding Capsule") {
                         HomeCategorySlidingPill(
+                            categories = s.visibleCategories,
                             selectedCategory = state.selectedHomeCategory,
                             onSelectCategory = { cat ->
                                 onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
@@ -452,6 +493,7 @@ fun HomeScreen(
                 item(key = "home_category_pills", contentType = "cat_pills") {
                     if (s.homeCategoryBarStyle == "Sliding Capsule") {
                         HomeCategorySlidingPill(
+                            categories = s.visibleCategories,
                             selectedCategory = state.selectedHomeCategory,
                             onSelectCategory = { cat ->
                                 onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
@@ -476,93 +518,203 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Curated & Provider Rails with Full Card/Header/Rank/Badge Customization
+            // 3. Either Unlimited Paginated Category Grid (loads like Search unlimited) OR Curated & Provider Rails
             val activeCat = state.selectedHomeCategory
-            val filteredSections = if (activeCat.equals("All", ignoreCase = true) || activeCat.isBlank()) {
-                state.homeSections
-            } else {
-                state.homeSections.mapNotNull { sec ->
-                    val lc = activeCat.lowercase()
-                    val titleMatches = when (lc) {
-                        "originals" -> sec.title.contains("original", true) || sec.title.contains("exclusive", true) ||
-                            sec.title.contains("featured", true) || sec.title.contains("trending", true) || sec.title.contains("popular", true)
-                        "movies" -> sec.title.contains("movie", true) || sec.title.contains("film", true) || sec.title.contains("cinema", true)
-                        "tv shows", "series" -> sec.title.contains("series", true) || sec.title.contains("tv", true) ||
-                            sec.title.contains("show", true) || sec.title.contains("drama", true)
-                        "sports" -> sec.title.contains("sport", true) || sec.title.contains("cricket", true) ||
-                            sec.title.contains("football", true) || sec.title.contains("match", true) || sec.title.contains("live", true)
-                        "anime" -> sec.title.contains("anime", true) || sec.title.contains("manga", true) || sec.title.contains("ova", true)
-                        "live" -> sec.title.contains("live", true) || sec.title.contains("channel", true) || sec.title.contains("stream", true)
-                        else -> true
-                    }
-                    val matchingItems = sec.items.filter { item ->
-                        val t = item.type.lowercase()
-                        val tagText = item.tags.joinToString(" ").lowercase()
-                        when (lc) {
-                            "originals" -> titleMatches || tagText.contains("original") || tagText.contains("exclusive")
-                            "movies" -> t.contains("movie")
-                            "tv shows", "series" -> t.contains("tv") || t.contains("series") || t.contains("drama")
-                            "sports" -> t.contains("sport") || t.contains("live") || tagText.contains("sport") || tagText.contains("game show")
-                            "anime" -> t.contains("anime") || t.contains("ova")
-                            "live" -> t.contains("live")
-                            else -> true
+            if (isCategoryMode) {
+                val rawCatPool = state.categoryItems.ifEmpty {
+                    state.homeSections
+                        .flatMap { it.items }
+                        .distinctBy { it.id }
+                        .filter { matchesHomeCategory(it, activeCat) }
+                }
+                val sortedCatItems = sortMediaItems(rawCatPool.distinctBy { it.id }, s.homeContentSort)
+                val gridCols = s.posterGridColumns.coerceIn(2, 4)
+
+                item(key = "cat_grid_header", contentType = "cat_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = activeCat,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = primaryTextColor
+                            )
+                            Text(
+                                text = "${sortedCatItems.size} title${if (sortedCatItems.size == 1) "" else "s"}" +
+                                    if (s.homeContentSort != "Default") " · Sorted by ${s.homeContentSort}" else "",
+                                fontSize = 11.5.sp,
+                                color = secondaryTextColor
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.SurfaceElevated,
+                            border = BorderStroke(0.8.dp, ScoldColors.Border),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory("All") }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear filter",
+                                    tint = primaryTextColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "All",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryTextColor
+                                )
+                            }
                         }
                     }
-                    when {
-                        matchingItems.isNotEmpty() -> sec.copy(items = matchingItems)
-                        titleMatches -> sec
-                        else -> null
-                    }
-                }.ifEmpty { state.homeSections }
-            }
-            itemsIndexed(
-                items = filteredSections,
-                key = { idx, sec -> "ref_sec_${idx}_${sec.providerName}_${sec.title}" },
-                contentType = { _, _ -> "ref_poster_row" }
-            ) { _, section ->
-                val displayTitle = section.title.ifBlank { "Home" }
-                val isRankedSection = s.homeShowRankNumbers && (
-                    displayTitle.contains("Trending", ignoreCase = true) ||
-                        displayTitle.contains("Top Rated", ignoreCase = true) ||
-                        displayTitle.contains("Popular", ignoreCase = true)
-                    )
-                val sortedItems = when (s.homeContentSort) {
-                    "Rating" -> section.items.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }
-                    "Title" -> section.items.sortedBy { it.title.lowercase() }
-                    "Year" -> section.items.sortedByDescending { it.year ?: 0 }
-                    else -> section.items
                 }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    ReferenceSectionHeader(
-                        title = displayTitle,
-                        itemCount = sortedItems.size,
-                        headerStyle = s.homeHeaderStyle,
-                        showViewMore = s.homeShowViewMore,
-                        textColor = primaryTextColor,
-                        secondaryColor = secondaryTextColor,
-                        onViewMore = { onSectionViewMore(section) }
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (isRankedSection) 14.dp else 11.dp)
-                    ) {
-                        itemsIndexed(
-                            items = sortedItems,
-                            key = { idx, it -> "${idx}_${it.id}" },
-                            contentType = { _, _ -> "ref_poster" }
-                        ) { itemIdx, item ->
-                            ReferencePosterCard(
-                                item = item,
-                                settings = s,
-                                rankNumber = if (isRankedSection && itemIdx < 10) itemIdx + 1 else null,
-                                onClick = { onItemClick(item) },
-                                onLongClick = { quickActionItem = item }
+
+                if (state.isLoadingCategory && sortedCatItems.isEmpty()) {
+                    item(key = "cat_grid_loading", contentType = "shimmer") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ReloadIconGraphic(
+                                style = s.reloadIconStyle,
+                                size = 34.dp,
+                                color = ScoldColors.CrimsonBright,
+                                secondaryColor = Color.White,
+                                isSpinning = true
                             )
                         }
                     }
+                } else if (sortedCatItems.isEmpty()) {
+                    item(key = "cat_grid_empty", contentType = "empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "No $activeCat titles found yet",
+                                color = primaryTextColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            OutlinedButton(
+                                onClick = { onSelectCategory("All") },
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, ScoldColors.Border)
+                            ) {
+                                Text("Back to Home", color = primaryTextColor)
+                            }
+                        }
+                    }
+                } else {
+                    val rows = sortedCatItems.chunked(gridCols)
+                    itemsIndexed(
+                        items = rows,
+                        key = { rIdx, row -> "cat_row_${activeCat}_${rIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                        contentType = { _, _ -> "cat_grid_row" }
+                    ) { _, rowItems ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            rowItems.forEach { item ->
+                                ReferencePosterCard(
+                                    item = item,
+                                    settings = s,
+                                    rankNumber = null,
+                                    onClick = { onItemClick(item) },
+                                    onLongClick = { quickActionItem = item },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(gridCols - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (state.isLoadingMoreCategory) {
+                        item(key = "cat_grid_more", contentType = "footer") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ReloadIconGraphic(
+                                    style = s.reloadIconStyle,
+                                    size = 26.dp,
+                                    color = ScoldColors.CrimsonBright,
+                                    secondaryColor = Color.White,
+                                    isSpinning = true
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = state.homeSections,
+                    key = { idx, sec -> "ref_sec_${idx}_${sec.providerName}_${sec.title}" },
+                    contentType = { _, _ -> "ref_poster_row" }
+                ) { _, section ->
+                    val displayTitle = section.title.ifBlank { "Home" }
+                    val isRankedSection = s.homeShowRankNumbers && (
+                        displayTitle.contains("Trending", ignoreCase = true) ||
+                            displayTitle.contains("Top Rated", ignoreCase = true) ||
+                            displayTitle.contains("Popular", ignoreCase = true)
+                        )
+                    val sortedItems = sortMediaItems(section.items.distinctBy { it.id }, s.homeContentSort)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        ReferenceSectionHeader(
+                            title = displayTitle,
+                            itemCount = sortedItems.size,
+                            headerStyle = s.homeHeaderStyle,
+                            showViewMore = s.homeShowViewMore,
+                            textColor = primaryTextColor,
+                            secondaryColor = secondaryTextColor,
+                            onViewMore = { onSectionViewMore(section) }
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isRankedSection) 14.dp else 11.dp)
+                        ) {
+                            itemsIndexed(
+                                items = sortedItems,
+                                key = { _, it -> "${section.title}_${it.id}" },
+                                contentType = { _, _ -> "ref_poster" }
+                            ) { itemIdx, item ->
+                                ReferencePosterCard(
+                                    item = item,
+                                    settings = s,
+                                    rankNumber = if (isRankedSection && itemIdx < 10) itemIdx + 1 else null,
+                                    onClick = { onItemClick(item) },
+                                    onLongClick = { quickActionItem = item }
+                                )
+                            }
+                        }
+                    }
                 }
             }
+        }
         }
 
         // Floating Translucent Blurred Top Header with unique bold SCOLD wordmark
@@ -1749,7 +1901,8 @@ private fun ReferencePosterCard(
     settings: ScoldSettings,
     rankNumber: Int? = null,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val badge = if (settings.homeCardShowQuality) remember(item.quality) { normalizeQualityBadge(item.quality) } else null
     val aspect = when (settings.homeCardStyle) {
@@ -1781,9 +1934,9 @@ private fun ReferencePosterCard(
     } else {
         item.posterUrl ?: item.backgroundUrl
     }
+    val sizeMod = if (modifier === Modifier) Modifier.width(cardWidth) else modifier
     Column(
-        modifier = Modifier
-            .width(cardWidth)
+        modifier = sizeMod
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
@@ -2255,25 +2408,32 @@ private fun HomeOnboardingHero(
  */
 @Composable
 private fun HomeCategorySlidingPill(
+    categories: List<String> = emptyList(),
     selectedCategory: String,
     onSelectCategory: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val options = remember { listOf("Movies", "Series", "Anime") }
+    val options = remember(categories) {
+        categories.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("Movies", "Series", "Anime") }
+    }
     val selectedIndex = options.indexOfFirst { it.equals(selectedCategory, ignoreCase = true) }
     val hasSelection = selectedIndex >= 0
     val safeTarget = if (hasSelection) selectedIndex.toFloat() else 0f
 
     var isDragging by remember { mutableStateOf(false) }
+    var slideAnimated by remember { mutableStateOf(false) }
     var dragPos by remember { mutableFloatStateOf(safeTarget) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     val animatedPos by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isDragging) dragPos else safeTarget,
-        animationSpec = if (isDragging) {
-            androidx.compose.animation.core.spring(dampingRatio = 0.95f, stiffness = 1200f)
-        } else {
-            LiquidMotion.SpringDockStretch
+        animationSpec = when {
+            isDragging -> androidx.compose.animation.core.spring(dampingRatio = 0.95f, stiffness = 1200f)
+            slideAnimated -> LiquidMotion.SpringDockStretch
+            else -> androidx.compose.animation.core.snap()
+        },
+        finishedListener = {
+            if (!isDragging) slideAnimated = false
         },
         label = "home_cat_pos"
     )
@@ -2326,14 +2486,22 @@ private fun HomeCategorySlidingPill(
                     detectHorizontalDragGestures(
                         onDragStart = { off ->
                             isDragging = true
+                            slideAnimated = true
                             dragPos = ((off.x / slotW) - 0.5f).coerceIn(0f, (options.size - 1).toFloat())
                         },
                         onDragEnd = {
                             val idx = kotlin.math.round(dragPos).toInt().coerceIn(0, options.lastIndex)
                             isDragging = false
-                            onSelectCategory(options[idx])
+                            slideAnimated = true
+                            val picked = options[idx]
+                            if (!selectedCategory.equals(picked, ignoreCase = true)) {
+                                onSelectCategory(picked)
+                            }
                         },
-                        onDragCancel = { isDragging = false },
+                        onDragCancel = {
+                            isDragging = false
+                            slideAnimated = false
+                        },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             val nextPos = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (options.size - 1).toFloat())
@@ -2345,7 +2513,7 @@ private fun HomeCategorySlidingPill(
                     )
                 }
         ) {
-            val slotW = maxWidth / options.size
+            val slotW = maxWidth / options.size.coerceAtLeast(1)
             if (hasSelection || isDragging) {
                 Box(
                     modifier = Modifier
@@ -2360,11 +2528,7 @@ private fun HomeCategorySlidingPill(
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 options.forEachIndexed { idx, label ->
                     val isSelected = if (isDragging) kotlin.math.round(dragPos).toInt() == idx else idx == selectedIndex
-                    val ink by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFD0D5DD),
-                        animationSpec = tween(150),
-                        label = "cat_pill_ink_$idx"
-                    )
+                    val ink = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFD0D5DD)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -2374,6 +2538,7 @@ private fun HomeCategorySlidingPill(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
+                                slideAnimated = false
                                 runCatching { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
                                 onSelectCategory(label)
                             },
@@ -2382,9 +2547,10 @@ private fun HomeCategorySlidingPill(
                         Text(
                             text = label,
                             color = ink,
-                            fontSize = 13.5.sp,
+                            fontSize = if (options.size >= 5) 11.sp else 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2395,7 +2561,7 @@ private fun HomeCategorySlidingPill(
 
 /**
  * Exact OTT Categories row matching the attached reference screenshot:
- * Separate rounded pills (Originals | TV Shows | Sports | Movies) + circular chevron dropdown button
+ * Separate rounded pills + optional circular chevron dropdown button
  * that reveals all additional categories. Fully customizable in Settings -> Home Screen.
  */
 @Composable
@@ -2410,7 +2576,9 @@ private fun OttCategoryPillsBar(
     val allExtraCategories = remember {
         listOf("All", "Originals", "TV Shows", "Sports", "Movies", "Series", "Anime", "Live")
     }
-    val visibleList = categories.ifEmpty { listOf("Originals", "TV Shows", "Sports", "Movies") }.take(4)
+    val visibleList = remember(categories) {
+        categories.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("Originals", "TV Shows", "Sports", "Movies") }
+    }
 
     val pillShape = RoundedCornerShape(settings.homeCategoryPillRadius.coerceIn(6, 28).dp)
     val pillHeight = settings.homeCategoryPillHeight.coerceIn(30, 46).dp
@@ -2453,37 +2621,74 @@ private fun OttCategoryPillsBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            visibleList.forEach { label ->
-                val isSelected = selectedCategory.equals(label, ignoreCase = true)
-                Surface(
-                    shape = pillShape,
-                    color = if (isSelected) selectedFillColor else baseFillColor,
-                    border = if (isSelected) selectedBorder else unselectedBorder,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(pillHeight)
-                        .clip(pillShape)
-                        .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
-                ) {
-                    Box(
+        if (visibleList.size > 4) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(visibleList, key = { it }) { label ->
+                    val isSelected = selectedCategory.equals(label, ignoreCase = true)
+                    Surface(
+                        shape = pillShape,
+                        color = if (isSelected) selectedFillColor else baseFillColor,
+                        border = if (isSelected) selectedBorder else unselectedBorder,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center
+                            .height(pillHeight)
+                            .clip(pillShape)
+                            .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
                     ) {
-                        Text(
-                            text = label,
-                            color = if (isSelected) selectedTextColor else unselectedTextColor,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) selectedTextColor else unselectedTextColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                visibleList.forEach { label ->
+                    val isSelected = selectedCategory.equals(label, ignoreCase = true)
+                    Surface(
+                        shape = pillShape,
+                        color = if (isSelected) selectedFillColor else baseFillColor,
+                        border = if (isSelected) selectedBorder else unselectedBorder,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(pillHeight)
+                            .clip(pillShape)
+                            .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) selectedTextColor else unselectedTextColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

@@ -182,7 +182,8 @@ fun DetailsOverlay(
     onCastClick: (CastMember) -> Unit,
     onScanEpisodeStreams: suspend (MediaDetails, EpisodeItem) -> Result<List<StreamSource>> = { _, _ -> Result.success(emptyList()) },
     onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> },
-    onGenreClick: (String) -> Unit = {}
+    onGenreClick: (String) -> Unit = {},
+    onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
@@ -434,6 +435,13 @@ fun DetailsOverlay(
                     )
                 }
 
+                com.scold.app.ui.components.ScoldPullToRefresh(
+                    isRefreshing = state.isLoadingDetails,
+                    onRefresh = onRefresh,
+                    iconStyle = state.settings.reloadIconStyle,
+                    topOffset = 82.dp,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -561,9 +569,11 @@ fun DetailsOverlay(
                                         LiquidGlassPill(
                                             selected = true,
                                             accentColor = ScoldColors.Crimson,
-                                            modifier = Modifier.clickable(enabled = !primaryData.isNullOrBlank()) {
+                                            onClick = {
                                                 if (!primaryData.isNullOrBlank()) {
                                                     onPlayClicked(details, primaryData, primaryEp, false, true)
+                                                } else {
+                                                    onTriggerPrimaryAction(mediaItem, false, true)
                                                 }
                                             }
                                         ) {
@@ -601,32 +611,17 @@ fun DetailsOverlay(
                                         }
                                     }
 
-                                    // Transparent crisp Title PNG Logo (with zero dark rectangle + styled text fallback!)
-                                    ScoldLogoImage(
-                                        url = details.logoUrl,
-                                        title = details.title,
-                                        headers = details.posterHeaders,
-                                        alignment = Alignment.CenterStart,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(68.dp)
-                                    ) {
-                                        Text(
-                                            text = details.title,
-                                            style = MaterialTheme.typography.headlineMedium.copy(
-                                                fontSize = 25.sp,
-                                                fontWeight = FontWeight.Black,
-                                                lineHeight = 29.sp,
-                                                letterSpacing = (-0.4).sp,
-                                                color = Color.White,
-                                                shadow = Shadow(
-                                                    color = Color(0xCC000000),
-                                                    offset = Offset(0f, 3f),
-                                                    blurRadius = 10f
-                                                )
-                                            ),
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
+                                    // Transparent crisp Title PNG Logo ONLY (never show fallback text title)
+                                    if (!details.logoUrl.isNullOrBlank()) {
+                                        ScoldLogoImage(
+                                            url = details.logoUrl,
+                                            title = details.title,
+                                            headers = details.posterHeaders,
+                                            alignment = Alignment.CenterStart,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(68.dp),
+                                            fallback = {}
                                         )
                                     }
                                 }
@@ -1476,6 +1471,7 @@ fun DetailsOverlay(
                             }
                         }
                     }
+                }
                 }
 
                 // Clean Theme-Adaptive Stream Selector & Download Bottom Sheet

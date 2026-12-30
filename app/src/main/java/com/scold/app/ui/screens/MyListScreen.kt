@@ -107,7 +107,8 @@ fun MyListScreen(
     initialTab: Int = 0,
     tabRequestToken: Int = 0,
     onRemoveSavedItems: (Set<String>) -> Unit = {},
-    onUpdateSortOrder: (String) -> Unit = {}
+    onUpdateSortOrder: (String) -> Unit = {},
+    onRefresh: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
@@ -309,11 +310,18 @@ fun MyListScreen(
 
         Spacer(Modifier.height(if (isSelectingSaved) 6.dp else 14.dp))
 
+        com.scold.app.ui.components.ScoldPullToRefresh(
+            isRefreshing = state.isSyncing,
+            onRefresh = onRefresh,
+            iconStyle = state.settings.reloadIconStyle,
+            topOffset = 10.dp,
+            modifier = Modifier.weight(1f)
+        ) {
         AnimatedContent(
             targetState = selectedTab,
             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
             label = "library_tab_fade",
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> {
@@ -662,6 +670,7 @@ fun MyListScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -375,6 +375,7 @@ data class ScoldSettings(
     val startupAnimationSoundEnabled: Boolean = true,
     val startupAnimationStyle: String = "Cinema Glow",
     val homeBrandStyle: String = "Cinema Slash",
+    val reloadIconStyle: String = "Circular", // Circular, Orbit, Pulse, Bounce Dots, Bars, Arrow Spin, Scold Glow, Film Reel
     // 2. Video Player
     val defaultPlayer: String = "Built-in", // Built-in, External
     val preferredQuality: String = "Auto",
@@ -401,7 +402,6 @@ data class ScoldSettings(
     val playerSeekBarStyle: String = "Auto", // Auto, Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet
     val playerButtonShape: String = "Circle", // Circle, Rounded, Square, Minimal
     val playerControlBarStyle: String = "Auto", // Auto, Floating Pills, Docked Bar, Borderless
-    val playerLoadingDesign: String = "Horizontal Dock", // Horizontal Dock, Centered Cinema, Minimal Pulse, Orbital Ring, Spotlight Split, Wave Equalizer, Neon Glass
     val playerControlsOpacity: Float = 0.78f, // 0.35..1.0
     val playerCenterButtonScale: Float = 1.0f, // 0.80..1.25
     val playerIconSizeScale: Float = 1.0f, // 0.80..1.30
@@ -569,8 +569,57 @@ data class PlayerLaunchRequest(
     val contentRating: String? = null,
     val savedSubtitleLang: String? = null,
     val savedPlaybackSpeed: Float? = null,
-    val savedResizeMode: Int? = null
+    val savedResizeMode: Int? = null,
+    val isLoadingStreams: Boolean = false,
+    val streamLoadError: String? = null,
+    val loadingStatusText: String = ""
 )
+
+private val RATING_NUM_REGEX = Regex("(\\d+(?:\\.\\d+)?)")
+private val YEAR_FOUR_DIGIT_REGEX = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
+fun parseRatingValue(raw: String?): Double {
+    if (raw.isNullOrBlank()) return 0.0
+    val m = RATING_NUM_REGEX.find(raw) ?: return 0.0
+    val num = m.groupValues[1].toDoubleOrNull() ?: return 0.0
+    return if (num > 10.0 && raw.contains("%")) num / 10.0 else num
+}
+
+fun extractYearValue(item: MediaItem): Int? {
+    item.year?.takeIf { it in 1900..2100 }?.let { return it }
+    return YEAR_FOUR_DIGIT_REGEX.find(item.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+}
+
+fun sortMediaItems(items: List<MediaItem>, sortMode: String): List<MediaItem> = when (sortMode) {
+    "Rating" -> items.sortedWith(
+        compareByDescending<MediaItem> { parseRatingValue(it.rating) }
+            .thenBy { it.title.lowercase() }
+    )
+    "Title" -> items.sortedBy { it.title.trim().lowercase() }
+    "Year" -> items.sortedWith(
+        compareByDescending<MediaItem> { extractYearValue(it) ?: 0 }
+            .thenBy { it.title.lowercase() }
+    )
+    else -> items
+}
+
+fun matchesHomeCategory(item: MediaItem, category: String): Boolean {
+    val lc = category.trim().lowercase()
+    if (lc.isBlank() || lc == "all") return true
+    val t = item.type.lowercase()
+    val tagText = item.tags.joinToString(" ").lowercase()
+    val titleLower = item.title.lowercase()
+    return when (lc) {
+        "originals" -> tagText.contains("original") || tagText.contains("exclusive") ||
+            titleLower.contains("original") || parseRatingValue(item.rating) >= 7.0
+        "movies", "movie" -> t.contains("movie") || t.contains("film")
+        "tv shows", "series", "tv" -> t.contains("tv") || t.contains("series") || t.contains("drama") || t.contains("show")
+        "sports", "sport" -> t.contains("sport") || t.contains("live") || tagText.contains("sport") || tagText.contains("game")
+        "anime" -> t.contains("anime") || t.contains("ova") || t.contains("cartoon") || tagText.contains("anime")
+        "live", "live tv" -> t.contains("live") || t.contains("channel") || tagText.contains("live")
+        else -> t.contains(lc) || tagText.contains(lc) || titleLower.contains(lc)
+    }
+}
 
 enum class AppUpdateStatus {
     IDLE,

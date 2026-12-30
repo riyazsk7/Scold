@@ -90,7 +90,9 @@ fun CastProfileOverlay(
     showRatingBadges: Boolean,
     onDismiss: () -> Unit,
     onPlayableItemClick: (MediaItem) -> Unit,
-    onCreditClick: (CastCredit) -> Unit
+    onCreditClick: (CastCredit) -> Unit,
+    reloadIconStyle: String = "Circular",
+    onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
     BackHandler { onDismiss() }
@@ -184,6 +186,13 @@ fun CastProfileOverlay(
             }
         }
 
+        com.scold.app.ui.components.ScoldPullToRefresh(
+            isRefreshing = profile.isLoading,
+            onRefresh = onRefresh,
+            iconStyle = reloadIconStyle,
+            topOffset = 82.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -627,6 +636,7 @@ fun CastProfileOverlay(
                     }
                 }
             }
+        }
         }
 
         // Scroll-aware floating Liquid Glass top bar

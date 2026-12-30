@@ -88,7 +88,6 @@ import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.screens.DetailsOverlay
-import com.scold.app.ui.screens.DirectPlayLoadingScreen
 import com.scold.app.ui.screens.ExtensionsScreen
 import com.scold.app.ui.screens.HomeScreen
 import com.scold.app.ui.screens.HomeSectionPageScreen
@@ -283,6 +282,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     var libraryTabToken by remember { mutableStateOf(0) }
     var pendingSearchGenre by remember { mutableStateOf<String?>(null) }
     var searchGenreToken by remember { mutableStateOf(0) }
+    var homeScrollToTopToken by remember { mutableStateOf(0) }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -314,12 +314,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
 
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
-    val showDirectPlay = state.directPlayOverlay != null
     val showSectionPage = state.activeHomeSectionPage != null
 
     val hostActivity = context as? android.app.Activity
-    LaunchedEffect(showDirectPlay, showPlayer, state.settings.fullscreenOrientation) {
-        if (showDirectPlay || showPlayer) {
+    LaunchedEffect(showPlayer, state.settings.fullscreenOrientation) {
+        if (showPlayer) {
             hostActivity?.requestedOrientation = when (state.settings.fullscreenOrientation) {
                 "Landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 "Reverse" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
@@ -339,10 +338,10 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         }
     }
 
-    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showDirectPlay && !showSectionPage) {
+    BackHandler(enabled = subOverlay != SubOverlay.None && !showDetails && !showPlayer && !showSectionPage) {
         subOverlay = SubOverlay.None
     }
-    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer && !showDirectPlay && !showSectionPage) {
+    BackHandler(enabled = subOverlay == SubOverlay.None && currentTab != ScoldTab.Home && !showDetails && !showPlayer && !showSectionPage) {
         currentTab = ScoldTab.Home
     }
 
@@ -453,7 +452,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                             forcePicker = true
                         )
                     },
-                    onResolveHeroLogos = viewModel::resolveHeroLogos
+                    onResolveHeroLogos = viewModel::resolveHeroLogos,
+                    onLoadMoreCategory = viewModel::loadNextCategoryPage,
+                    scrollToTopToken = homeScrollToTopToken
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -488,14 +489,15 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onRemoveSavedItems = viewModel::removeSavedItems,
                     onUpdateSortOrder = { order ->
                         viewModel.updateSettings { it.copy(savedSortOrder = order) }
-                    }
+                    },
+                    onRefresh = { viewModel.syncNow(silent = false) }
                 )
             }
         }
 
         // Slide-in In-Home "View more" Unlimited Section Page
         AnimatedVisibility(
-            visible = showSectionPage && !showDetails && !showPlayer && !showDirectPlay && subOverlay == SubOverlay.None,
+            visible = showSectionPage && !showDetails && !showPlayer && subOverlay == SubOverlay.None,
             enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 340f)) { it } + fadeIn(tween(180)),
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150))
         ) {
@@ -508,7 +510,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onBack = viewModel::closeHomeSectionPage,
                     onRefresh = viewModel::refreshHomeSectionPage,
                     onLoadMore = viewModel::loadNextHomeSectionPage,
-                    onItemClick = viewModel::openDetails
+                    onItemClick = viewModel::openDetails,
+                    reloadIconStyle = state.settings.reloadIconStyle
                 )
             }
         }
@@ -668,7 +671,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         }
 
         // Optional Bottom Black Vignette behind the floating dock
-        val showDockChrome = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
+        val showDockChrome = !showDetails && !showPlayer && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
         AnimatedVisibility(
             visible = showDockChrome && state.settings.homeShowBottomVignette,
             enter = fadeIn(tween(200)),
@@ -706,7 +709,19 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 items = dockItems,
                 selectedIndex = ScoldTab.entries.indexOf(currentTab).coerceAtLeast(0),
                 settings = state.settings,
-                onSelectIndex = { idx -> currentTab = ScoldTab.entries[idx] },
+                onSelectIndex = { idx ->
+                    val targetTab = ScoldTab.entries[idx]
+                    if (targetTab == ScoldTab.Home && currentTab == ScoldTab.Home) {
+                        if (!state.selectedHomeCategory.equals("All", ignoreCase = true)) {
+                            viewModel.selectHomeCategory("All")
+                        }
+                        if (state.activeHomeSectionPage != null) {
+                            viewModel.closeHomeSectionPage()
+                        }
+                        homeScrollToTopToken++
+                    }
+                    currentTab = targetTab
+                },
                 onSettingsClick = { subOverlay = SubOverlay.Settings }
             )
         }
@@ -757,7 +772,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     pendingSearchGenre = genre
                     searchGenreToken++
                     currentTab = ScoldTab.Search
-                }
+                },
+                onRefresh = viewModel::refreshCurrentDetails
             )
         }
 
@@ -776,7 +792,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                         viewModel.dismissCastProfile()
                         viewModel.openDetails(item)
                     },
-                    onCreditClick = viewModel::openCastCredit
+                    onCreditClick = viewModel::openCastCredit,
+                    reloadIconStyle = state.settings.reloadIconStyle,
+                    onRefresh = viewModel::refreshCurrentCastProfile
                 )
             }
         }
@@ -796,24 +814,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onRememberSubtitleLanguage = viewModel::rememberSubtitleLanguage,
                 onRememberAudioLanguage = viewModel::rememberAudioLanguage
             )
-        }
-
-        // Full-Screen Cinematic Direct Play Loading & Live Source Selection
-        AnimatedVisibility(
-            visible = state.directPlayOverlay != null,
-            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(240)),
-            exit = fadeOut(tween(160))
-        ) {
-            state.directPlayOverlay?.let { overlay ->
-                DirectPlayLoadingScreen(
-                    overlay = overlay,
-                    loadingDesign = state.settings.playerLoadingDesign,
-                    onCancel = viewModel::cancelDirectPlay,
-                    onOpenSourceSelection = viewModel::enableDirectPlaySourceSelection,
-                    onRefreshSources = viewModel::refreshDirectPlaySources,
-                    onSelectStream = viewModel::selectDirectPlayStream
-                )
-            }
         }
 
         // Source Unavailable AlertDialog
@@ -904,7 +904,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         }
 
         // Translucent Liquid Glass Toast Capsule
-        val dockVisible = !showDetails && !showPlayer && !showDirectPlay && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
+        val dockVisible = !showDetails && !showPlayer && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
         val dockHeightDp = when (state.settings.dockSize) {
             "Compact" -> if (state.settings.dockShowLabels) 56 else 50
             "Large" -> if (state.settings.dockShowLabels) 72 else 66

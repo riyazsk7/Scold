@@ -258,7 +258,7 @@ fun SearchScreen(
             }
             if (!qualityOk) return@filter false
 
-            val ratingNum = item.rating?.toDoubleOrNull() ?: 0.0
+            val ratingNum = com.scold.app.data.model.parseRatingValue(item.rating)
             val ratingOk = when (ratingFilter) {
                 "Any" -> true
                 "5.0+" -> ratingNum >= 5.0
@@ -293,8 +293,8 @@ fun SearchScreen(
         when (sortBy) {
             "Latest Year" -> filtered.sortedByDescending { extractItemYear(it) ?: 0 }
             "Oldest Year" -> filtered.sortedWith(compareBy<MediaItem> { extractItemYear(it) ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
-            "Highest Rated" -> filtered.sortedByDescending { it.rating?.toDoubleOrNull() ?: -1.0 }
-            "Lowest Rated" -> filtered.sortedBy { it.rating?.toDoubleOrNull() ?: Double.MAX_VALUE }
+            "Highest Rated" -> filtered.sortedByDescending { com.scold.app.data.model.parseRatingValue(it.rating) }
+            "Lowest Rated" -> filtered.sortedBy { com.scold.app.data.model.parseRatingValue(it.rating).let { r -> if (r <= 0.0) Double.MAX_VALUE else r } }
             "Title (A–Z)" -> filtered.sortedBy { it.title.lowercase() }
             "Title (Z–A)" -> filtered.sortedByDescending { it.title.lowercase() }
             "Quality (4K→SD)" -> filtered.sortedByDescending { qualityRank(it.quality, it.title) }

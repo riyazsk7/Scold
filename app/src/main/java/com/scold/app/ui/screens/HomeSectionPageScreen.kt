@@ -66,7 +66,8 @@ fun HomeSectionPageScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
-    onItemClick: (MediaItem) -> Unit
+    onItemClick: (MediaItem) -> Unit,
+    reloadIconStyle: String = "Circular"
 ) {
     BackHandler(onBack = onBack)
 
@@ -179,13 +180,20 @@ fun HomeSectionPageScreen(
                     }
                 }
             } else {
+                com.scold.app.ui.components.ScoldPullToRefresh(
+                    isRefreshing = pageState.isLoadingMore && pageState.items.isEmpty(),
+                    onRefresh = onRefresh,
+                    iconStyle = reloadIconStyle,
+                    topOffset = 12.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(cols),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 64.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     items(
                         items = pageState.items,
@@ -214,10 +222,12 @@ fun HomeSectionPageScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        CircularProgressIndicator(
+                                        com.scold.app.ui.components.ReloadIconGraphic(
+                                            style = reloadIconStyle,
+                                            size = 20.dp,
                                             color = ScoldColors.CrimsonBright,
-                                            strokeWidth = 2.2.dp,
-                                            modifier = Modifier.size(18.dp)
+                                            secondaryColor = Color.White,
+                                            isSpinning = true
                                         )
                                         Text(
                                             "Loading more titles…",
@@ -253,6 +263,7 @@ fun HomeSectionPageScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

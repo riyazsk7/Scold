@@ -1,5 +1,6 @@
-- Direct in-app APK updates with live download progress and SHA-256 verification
-- Automatic update detection & dedicated App Update card in Settings → About
-- Update notification alert with details and simple What's New notes
-- In-app Update Alert dialog with Update Now, Install, and Later actions
-- Persistent release signing so future updates install smoothly in place
+- Swipe-down pull-to-refresh added across all pages with 8 customizable animated reload icons in Settings → Appearance
+- Tapping the source badge on Details now opens the Choose Source popup directly
+- Details page now shows only the PNG title logo when available (no fallback text title)
+- Fixed Home categories bar: Home dock tap resets filter & scrolls to top, sliding pill only animates when holding & dragging (instant on click), all enabled visible category pills now appear, improved content sorting (Rating, Year, Title), and unlimited paginated category browsing
+- Completely removed the separate loading page and its Settings option — clicking any poster, Keep Watching card, or Play option now opens and loads directly inside the video player
+- Signed with the same persistent release keystore for seamless in-place updates

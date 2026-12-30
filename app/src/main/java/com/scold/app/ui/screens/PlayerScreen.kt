@@ -463,12 +463,18 @@ fun PlayerOverlay(
     }
 
     // Build and prepare media source whenever stream/subtitle/retry/header mode/mirror changes
-    LaunchedEffect(exoPlayer, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter) {
+    LaunchedEffect(exoPlayer, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter, request.isLoadingStreams, request.streamLoadError) {
         val rawStream = activeStream
         if (rawStream == null) {
+            if (request.isLoadingStreams) {
+                isBuffering = true
+                bufferingStalled = false
+                playerError = null
+                return@LaunchedEffect
+            }
             isBuffering = false
             bufferingStalled = false
-            playerError = "No playable streams available for this title."
+            playerError = request.streamLoadError ?: "No playable streams available for this title."
             return@LaunchedEffect
         }
         val effectiveUrl = streamUrlOverride ?: StreamUrlHelper.normalizeStreamUrl(rawStream.url)
@@ -547,11 +553,11 @@ fun PlayerOverlay(
         isPlayWhenReady = true
     }
 
-    // Buffering stall watchdog (only active when playback is NOT paused)
-    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter) {
-        if (isBuffering && isPlayWhenReady && playerError == null) {
+    // Buffering stall watchdog (only active when playback is NOT paused and a stream is active)
+    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter, activeStream?.url) {
+        if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
             delay(14_000L)
-            if (isBuffering && isPlayWhenReady && playerError == null) {
+            if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
                 bufferingStalled = true
             }
         } else {
@@ -1046,19 +1052,26 @@ fun PlayerOverlay(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Buffering spinner when controls are hidden
-        if (isBuffering && playerError == null && !controlsVisible && activeMenuTab == null) {
+        // Buffering / direct-stream-loading spinner (uses customizable reload icon from Settings)
+        if ((request.isLoadingStreams && activeStream == null) ||
+            (isBuffering && playerError == null && !controlsVisible && activeMenuTab == null)
+        ) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.8.dp,
-                    modifier = Modifier.size(46.dp)
+                com.scold.app.ui.components.ReloadIconGraphic(
+                    style = settings.reloadIconStyle,
+                    size = 44.dp,
+                    color = ScoldColors.CrimsonBright,
+                    secondaryColor = Color.White,
+                    isSpinning = true
                 )
-                recoveryNote?.let { note ->
+                val statusHint = if (request.isLoadingStreams && activeStream == null) {
+                    request.loadingStatusText.ifBlank { "Loading stream…" }
+                } else recoveryNote
+                statusHint?.takeIf { it.isNotBlank() }?.let { note ->
                     Surface(
                         shape = CircleShape,
                         color = PlayerGlassBg,

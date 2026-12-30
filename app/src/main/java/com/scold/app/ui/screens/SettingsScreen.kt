@@ -547,6 +547,16 @@ fun SettingsScreen(
                 }
             }
 
+            com.scold.app.ui.components.ScoldPullToRefresh(
+                isRefreshing = state.appUpdate.status == com.scold.app.data.model.AppUpdateStatus.CHECKING,
+                onRefresh = {
+                    onRefreshStorageStats()
+                    onCheckAppUpdates()
+                },
+                iconStyle = state.settings.reloadIconStyle,
+                topOffset = 56.dp,
+                modifier = Modifier.fillMaxSize()
+            ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -892,6 +902,7 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         } else {
             // --- Dedicated Settings Sub-Screen ---
             Column(
@@ -920,6 +931,16 @@ fun SettingsScreen(
                     }
                 }
 
+                com.scold.app.ui.components.ScoldPullToRefresh(
+                    isRefreshing = false,
+                    onRefresh = {
+                        onRefreshStorageStats()
+                        onCheckAppUpdates()
+                    },
+                    iconStyle = state.settings.reloadIconStyle,
+                    topOffset = 12.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
@@ -1100,6 +1121,7 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -1553,6 +1575,67 @@ private fun AppearanceSectionContent(
             }
         }
 
+        SettingsCard("Pull-to-Refresh Icon") {
+            Text(
+                "Choose the animated reload icon shown when you swipe down to refresh any page.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+            val iconAccent = ScoldColors.CrimsonBright
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.scold.app.ui.components.RELOAD_ICON_STYLES.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { styleName ->
+                            val selected = s.reloadIconStyle == styleName
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) ScoldColors.SurfaceElevated else ScoldColors.Background.copy(alpha = 0.55f),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 0.8.dp,
+                                        color = if (selected) iconAccent else Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onUpdate { it.copy(reloadIconStyle = styleName) } }
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.height(28.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    com.scold.app.ui.components.ReloadIconGraphic(
+                                        style = styleName,
+                                        size = 24.dp,
+                                        color = if (selected) iconAccent else Color.White.copy(alpha = 0.85f),
+                                        secondaryColor = Color.White,
+                                        isSpinning = true
+                                    )
+                                }
+                                Text(
+                                    text = styleName,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) ScoldColors.TextPrimary else ScoldColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         SettingsCard("Opening Animation") {
             // Subtle preview header with unique SCOLD display wordmark
             Box(
@@ -1981,17 +2064,6 @@ private fun VideoPlayerSectionContent(
             ) { v -> onUpdate { it.copy(playerScrimStrength = v) } }
         }
 
-        // 2B. Loading Design (7 Animated Styles + Live Preview!)
-        SettingsCard("Loading Design") {
-            com.scold.app.ui.components.LoadingDesignPreviewCard(designName = s.playerLoadingDesign)
-            Spacer(Modifier.height(10.dp))
-            ChipSelector(
-                "Choose Loading Animation",
-                PlayerActionRegistry.loadingDesigns,
-                s.playerLoadingDesign
-            ) { v -> onUpdate { it.copy(playerLoadingDesign = v) } }
-        }
-
         // 3. Brightness & Volume Sliders (Fixed + On/Off Toggles)
         SettingsCard("Brightness & Volume Sliders") {
             ToggleRow(
@@ -2166,7 +2238,6 @@ private fun VideoPlayerSectionContent(
                         playerSeekBarStyle = "Auto",
                         playerButtonShape = "Circle",
                         playerControlBarStyle = "Auto",
-                        playerLoadingDesign = "Horizontal Dock",
                         playerControlsOpacity = 0.78f,
                         playerCenterButtonScale = 1.0f,
                         playerIconSizeScale = 1.0f,
