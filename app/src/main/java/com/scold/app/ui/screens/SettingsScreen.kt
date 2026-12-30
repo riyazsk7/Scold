@@ -2526,6 +2526,7 @@ private fun HomeScreenSectionContent(
             ChipSelector(
                 "Hero Style",
                 listOf(
+                    "Showcase Card",
                     "Cinematic",
                     "Editorial Card",
                     "Minimal",
@@ -2550,22 +2551,85 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeHeroIndicator = v) }
             }
             Spacer(Modifier.height(10.dp))
+            ChipSelector("Title Mode", listOf("Logo + Text", "Text Only", "Logo Only"), s.homeHeroTitleMode) { v ->
+                onUpdate { it.copy(homeHeroTitleMode = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Watch Now Button", listOf("White Rounded", "Theme Accent", "Glass Outline", "Pill White"), s.homeHeroWatchButtonStyle) { v ->
+                onUpdate { it.copy(homeHeroWatchButtonStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            DropdownSettingRow(
+                "Highlight Badge Text",
+                listOf("Auto", "Latest Release", "Latest Episode", "Featured", "Trending", "Now Streaming"),
+                s.homeHeroBadgeText
+            ) { v -> onUpdate { it.copy(homeHeroBadgeText = v) } }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector("Badge Color", listOf("Gold", "Theme Accent", "White", "Cyan", "Crimson"), s.homeHeroBadgeColor) { v ->
+                onUpdate { it.copy(homeHeroBadgeColor = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow("Show Peek Side Cards", "Show previous & next hero cards peeking on edges", s.homeHeroPeekEnabled) { v ->
+                onUpdate { it.copy(homeHeroPeekEnabled = v) }
+            }
+            ToggleRow("Show Card Outline Border", "Subtle luminous border around hero card", s.homeHeroShowCardBorder) { v ->
+                onUpdate { it.copy(homeHeroShowCardBorder = v) }
+            }
+            ToggleRow("Show Highlight Badge", "Display eyebrow label like LATEST RELEASE", s.homeHeroShowBadge) { v ->
+                onUpdate { it.copy(homeHeroShowBadge = v) }
+            }
+            ToggleRow("Show Badge Divider Line", "Thin accent line below the highlight badge", s.homeHeroShowBadgeDivider) { v ->
+                onUpdate { it.copy(homeHeroShowBadgeDivider = v) }
+            }
+            ToggleRow("Solid Lower Card Panel", "Deep dark lower background for crisp text", s.homeHeroBottomAreaSolid) { v ->
+                onUpdate { it.copy(homeHeroBottomAreaSolid = v) }
+            }
             ToggleRow("Auto-Slide Carousel", "Automatically rotate featured slides", s.homeHeroAutoSlide) { v ->
                 onUpdate { it.copy(homeHeroAutoSlide = v) }
             }
             ToggleRow("Parallax Depth Scroll", "Subtle vertical parallax as you scroll", s.homeHeroParallax) { v ->
                 onUpdate { it.copy(homeHeroParallax = v) }
             }
-            ToggleRow("Show Action Buttons", "Display Watch Now, Watchlist & Info buttons", s.homeHeroShowButtons) { v ->
+            ToggleRow("Show Action Buttons", "Display Watch Now & quick buttons on hero", s.homeHeroShowButtons) { v ->
                 onUpdate { it.copy(homeHeroShowButtons = v) }
             }
-            ToggleRow("Show Metadata Chips", "Display Type / Year / Rating chips", s.homeHeroShowMeta) { v ->
+            ToggleRow("Show Watchlist \"+\" Button", "Display square add/saved button beside Watch Now", s.homeHeroShowWatchlistBtn) { v ->
+                onUpdate { it.copy(homeHeroShowWatchlistBtn = v) }
+            }
+            ToggleRow("Show Info Button", "Display optional details button on Showcase hero", s.homeHeroShowInfoBtn) { v ->
+                onUpdate { it.copy(homeHeroShowInfoBtn = v) }
+            }
+            ToggleRow("Show Metadata Line", "Display Type / Year / Rating metadata", s.homeHeroShowMeta) { v ->
                 onUpdate { it.copy(homeHeroShowMeta = v) }
             }
-            ToggleRow("Show Plot Synopsis", "Display 2-line description on hero", s.homeHeroShowSynopsis) { v ->
+            ToggleRow("Show Plot Synopsis", "Display description line on hero", s.homeHeroShowSynopsis) { v ->
                 onUpdate { it.copy(homeHeroShowSynopsis = v) }
             }
             Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Card Corner Radius",
+                valueLabel = "${s.homeHeroCardCornerRadius}dp",
+                value = s.homeHeroCardCornerRadius.toFloat(),
+                valueRange = 0f..32f,
+                subtitle = "Roundness of Showcase hero card corners"
+            ) { v -> onUpdate { it.copy(homeHeroCardCornerRadius = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            SliderSettingRow(
+                title = "Peek Edge Width",
+                valueLabel = "${s.homeHeroPeekPaddingDp}dp",
+                value = s.homeHeroPeekPaddingDp.toFloat(),
+                valueRange = 0f..40f,
+                subtitle = "Visible edge width of next/previous hero cards"
+            ) { v -> onUpdate { it.copy(homeHeroPeekPaddingDp = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            SliderSettingRow(
+                title = "Card Spacing",
+                valueLabel = "${s.homeHeroCardSpacingDp}dp",
+                value = s.homeHeroCardSpacingDp.toFloat(),
+                valueRange = 4f..24f,
+                subtitle = "Gap between adjacent hero carousel cards"
+            ) { v -> onUpdate { it.copy(homeHeroCardSpacingDp = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
             SliderSettingRow(
                 title = "Auto-Slide Interval",
                 valueLabel = "${s.homeHeroSlideSeconds}s",
@@ -2678,11 +2742,56 @@ private fun HomeScreenSectionContent(
         }
 
         // 6. Categories & Sorting
-        SettingsCard("Categories & Sorting") {
-            Text("Visible Category Pills", style = MaterialTheme.typography.titleMedium)
+        SettingsCard("Categories Bar & Sorting") {
+            ToggleRow("Show Categories Bar", "Display category pills row on Home screen", s.homeShowCategoryBar) { v ->
+                onUpdate { it.copy(homeShowCategoryBar = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ChipSelector(
+                "Category Bar Style",
+                listOf("OTT Pills", "Sliding Capsule", "Outline Only", "Solid Pills"),
+                s.homeCategoryBarStyle
+            ) { v -> onUpdate { it.copy(homeCategoryBarStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Bar Position", listOf("Top", "Below Hero"), s.homeCategoryBarPosition) { v ->
+                onUpdate { it.copy(homeCategoryBarPosition = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow("Show Expand Chevron (∨)", "Circular button on the right to see all categories", s.homeCategoryShowChevron) { v ->
+                onUpdate { it.copy(homeCategoryShowChevron = v) }
+            }
+            ToggleRow("Show Pill Outline Border", "Draw subtle outline around category pills", s.homeCategoryShowBorder) { v ->
+                onUpdate { it.copy(homeCategoryShowBorder = v) }
+            }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Pill Corner Radius",
+                valueLabel = "${s.homeCategoryPillRadius}dp",
+                value = s.homeCategoryPillRadius.toFloat(),
+                valueRange = 6f..28f,
+                subtitle = "Roundness of category pills"
+            ) { v -> onUpdate { it.copy(homeCategoryPillRadius = v.roundToInt()) } }
             Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Movies", "Series", "Anime", "Live").forEach { cat ->
+            SliderSettingRow(
+                title = "Pill Height",
+                valueLabel = "${s.homeCategoryPillHeight}dp",
+                value = s.homeCategoryPillHeight.toFloat(),
+                valueRange = 30f..46f,
+                subtitle = "Vertical size of category pills & chevron button"
+            ) { v -> onUpdate { it.copy(homeCategoryPillHeight = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            SliderSettingRow(
+                title = "Pill Fill Opacity",
+                valueLabel = "${(s.homeCategoryPillAlpha * 100f).roundToInt()}%",
+                value = s.homeCategoryPillAlpha,
+                valueRange = 0f..0.85f,
+                subtitle = "Background opacity of unselected category pills"
+            ) { v -> onUpdate { it.copy(homeCategoryPillAlpha = (v * 20f).roundToInt() / 20f) } }
+            Spacer(Modifier.height(10.dp))
+            Text("Visible Category Pills (up to 4)", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Originals", "TV Shows", "Sports", "Movies", "Series", "Anime", "Live").forEach { cat ->
                     val enabled = cat in s.visibleCategories
                     FilterChip(
                         selected = enabled,
@@ -2712,7 +2821,11 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeContentSort = sort) }
             }
             Spacer(Modifier.height(8.dp))
-            DropdownSettingRow("Default Home Section", listOf("All", "Movies", "Series", "Anime", "Live"), s.defaultHomeSection) { sec ->
+            DropdownSettingRow(
+                "Default Home Section",
+                listOf("All", "Originals", "TV Shows", "Sports", "Movies", "Series", "Anime", "Live"),
+                s.defaultHomeSection
+            ) { sec ->
                 onUpdate { it.copy(defaultHomeSection = sec) }
             }
         }
@@ -2721,17 +2834,40 @@ private fun HomeScreenSectionContent(
             onClick = {
                 onUpdate {
                     it.copy(
+                        visibleCategories = listOf("Originals", "TV Shows", "Sports", "Movies"),
+                        homeShowCategoryBar = true,
+                        homeCategoryBarStyle = "OTT Pills",
+                        homeCategoryBarPosition = "Top",
+                        homeCategoryShowChevron = true,
+                        homeCategoryShowBorder = true,
+                        homeCategoryPillRadius = 22,
+                        homeCategoryPillHeight = 36,
+                        homeCategoryPillAlpha = 0.22f,
                         homeShowHero = true,
-                        homeHeroStyle = "Cinematic",
+                        homeHeroStyle = "Showcase Card",
                         homeHeroHeight = "Immersive",
-                        homeHeroIndicator = "Pill",
+                        homeHeroIndicator = "Hidden",
                         homeHeroAutoSlide = true,
                         homeHeroParallax = true,
                         homeHeroShowButtons = true,
                         homeHeroShowMeta = true,
                         homeHeroShowSynopsis = true,
                         homeHeroSlideSeconds = 7,
-                        homeHeroVignette = 0.85f,
+                        homeHeroVignette = 0.88f,
+                        homeHeroPeekEnabled = true,
+                        homeHeroPeekPaddingDp = 20,
+                        homeHeroCardSpacingDp = 12,
+                        homeHeroCardCornerRadius = 18,
+                        homeHeroShowCardBorder = true,
+                        homeHeroShowBadge = true,
+                        homeHeroBadgeText = "Auto",
+                        homeHeroBadgeColor = "Gold",
+                        homeHeroShowBadgeDivider = true,
+                        homeHeroTitleMode = "Logo + Text",
+                        homeHeroWatchButtonStyle = "White Rounded",
+                        homeHeroShowWatchlistBtn = true,
+                        homeHeroShowInfoBtn = false,
+                        homeHeroBottomAreaSolid = true,
                         homeShowBottomVignette = true,
                         homeCardStyle = "Poster 2:3",
                         homeCardSize = "Standard",
@@ -2772,12 +2908,13 @@ private fun HomeScreenSectionContent(
 @Composable
 private fun HomePreviewCard(settings: ScoldSettings) {
     val isEditorial = settings.homeHeroStyle == "Editorial Card"
+    val isShowcase = settings.homeHeroStyle == "Showcase Card"
     val isMinimal = settings.homeHeroStyle == "Minimal"
     val heroDp = when (settings.homeHeroHeight) {
-        "Compact" -> 96.dp
-        "Standard" -> 112.dp
-        "Full" -> 142.dp
-        else -> 124.dp
+        "Compact" -> 104.dp
+        "Standard" -> 122.dp
+        "Full" -> 152.dp
+        else -> 136.dp
     }
     val cardAspect = when (settings.homeCardStyle) {
         "Backdrop 16:9" -> 16f / 9f
@@ -2785,6 +2922,60 @@ private fun HomePreviewCard(settings: ScoldSettings) {
         else -> 2f / 3f
     }
     val corner = (settings.homeCardCornerRadius * 0.55f).coerceIn(5f, 14f).dp
+    val previewBadgeColor = when (settings.homeHeroBadgeColor) {
+        "Theme Accent" -> ScoldColors.CrimsonBright
+        "White" -> Color.White
+        "Cyan" -> Color(0xFF38BDF8)
+        "Crimson" -> Color(0xFFFB7185)
+        else -> Color(0xFFF5B942)
+    }
+
+    val miniCatBar: @Composable () -> Unit = {
+        if (settings.homeShowCategoryBar) {
+            val pills = settings.visibleCategories.ifEmpty { listOf("Originals", "TV Shows", "Sports", "Movies") }.take(4)
+            val miniRadius = (settings.homeCategoryPillRadius * 0.55f).dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                pills.forEach { lbl ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(17.dp)
+                            .clip(RoundedCornerShape(miniRadius))
+                            .background(
+                                if (settings.homeCategoryBarStyle == "Outline Only") Color.Transparent
+                                else Color.White.copy(alpha = settings.homeCategoryPillAlpha.coerceIn(0.06f, 0.35f))
+                            )
+                            .then(
+                                if (settings.homeCategoryShowBorder) {
+                                    Modifier.border(0.55.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(miniRadius))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(lbl, color = Color.White.copy(alpha = 0.92f), fontSize = 6.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                if (settings.homeCategoryShowChevron) {
+                    Box(
+                        modifier = Modifier
+                            .size(17.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(0.55.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    }
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -2792,16 +2983,35 @@ private fun HomePreviewCard(settings: ScoldSettings) {
             .clip(RoundedCornerShape(18.dp))
             .background(ScoldColors.Background)
             .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(18.dp))
-            .padding(bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = if (settings.homeShowCategoryBar && settings.homeCategoryBarPosition == "Top") 8.dp else 0.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (settings.homeShowCategoryBar && settings.homeCategoryBarPosition == "Top") {
+            miniCatBar()
+        }
         if (settings.homeShowHero) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isEditorial) Modifier.padding(horizontal = 10.dp, vertical = 8.dp) else Modifier)
+                    .then(
+                        when {
+                            isShowcase -> Modifier.padding(
+                                horizontal = if (settings.homeHeroPeekEnabled) (settings.homeHeroPeekPaddingDp * 0.55f).coerceIn(4f, 20f).dp else 8.dp
+                            )
+                            isEditorial -> Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            else -> Modifier
+                        }
+                    )
                     .height(heroDp)
-                    .clip(RoundedCornerShape(if (isEditorial) 14.dp else 0.dp))
+                    .clip(
+                        RoundedCornerShape(
+                            when {
+                                isShowcase -> (settings.homeHeroCardCornerRadius * 0.6f).dp
+                                isEditorial -> 14.dp
+                                else -> 0.dp
+                            }
+                        )
+                    )
                     .background(
                         Brush.linearGradient(
                             listOf(
@@ -2901,14 +3111,31 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    if (settings.homeHeroShowMeta && !isMinimal) {
+                    if (isShowcase && settings.homeHeroShowBadge) {
+                        Text(
+                            text = if (settings.homeHeroBadgeText == "Auto") "LATEST RELEASE" else settings.homeHeroBadgeText.uppercase(),
+                            color = previewBadgeColor,
+                            fontSize = 6.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                        if (settings.homeHeroShowBadgeDivider) {
+                            Box(
+                                modifier = Modifier
+                                    .width(44.dp)
+                                    .height(0.8.dp)
+                                    .background(previewBadgeColor.copy(alpha = 0.65f))
+                            )
+                        }
+                    }
+                    if (!isShowcase && settings.homeHeroShowMeta && !isMinimal) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(ScoldColors.Crimson.copy(alpha = 0.45f))
+                                    .background(Color(0xAA0C1018))
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) { Text("4K", color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
+                            ) { Text("Movie", color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -2917,7 +3144,10 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                             ) { Text("★ 8.7", color = ScoldColors.Gold, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
-                    Text("DUNE: PART TWO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    Text("DUNE: PART TWO", color = Color.White, fontSize = if (isShowcase) 10.sp else 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                    if (isShowcase && settings.homeHeroShowMeta) {
+                        Text("2024 • Sci-Fi • ★ 8.7", color = Color.White.copy(alpha = 0.78f), fontSize = 5.8.sp)
+                    }
                     if (settings.homeHeroShowSynopsis && !isMinimal) {
                         Text(
                             "Epic sci-fi cinema rendered in ultra-realistic glass.",
@@ -2927,24 +3157,39 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                         )
                     }
                     if (settings.homeHeroShowButtons) {
+                        val previewBtnShape = if (isShowcase && settings.homeHeroWatchButtonStyle != "Pill White") RoundedCornerShape(5.dp) else CircleShape
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                                    .padding(horizontal = 9.dp, vertical = 2.5.dp)
+                                    .clip(previewBtnShape)
+                                    .background(
+                                        if (settings.homeHeroWatchButtonStyle == "Theme Accent") ScoldColors.Crimson
+                                        else Color.White
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(8.dp))
-                                    Text("Watch Now", color = Color.Black, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (settings.homeHeroWatchButtonStyle == "Theme Accent") Color.White else Color.Black,
+                                        modifier = Modifier.size(8.dp)
+                                    )
+                                    Text(
+                                        "Watch Now",
+                                        color = if (settings.homeHeroWatchButtonStyle == "Theme Accent") Color.White else Color.Black,
+                                        fontSize = 6.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
-                            if (!isMinimal) {
+                            if (!isMinimal && settings.homeHeroShowWatchlistBtn) {
                                 Box(
                                     modifier = Modifier
-                                        .size(15.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x66FFFFFF)),
+                                        .size(16.dp)
+                                        .clip(if (isShowcase) RoundedCornerShape(5.dp) else CircleShape)
+                                        .background(if (isShowcase) Color(0x33FFFFFF) else Color(0x66FFFFFF))
+                                        .border(0.6.dp, Color.White.copy(alpha = 0.35f), if (isShowcase) RoundedCornerShape(5.dp) else CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
@@ -2972,6 +3217,9 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                     }
                 }
             }
+        if (settings.homeShowCategoryBar && settings.homeCategoryBarPosition == "Below Hero") {
+            miniCatBar()
+        }
         } else {
             Spacer(Modifier.height(6.dp))
         }

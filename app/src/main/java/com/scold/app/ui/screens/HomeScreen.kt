@@ -65,6 +65,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -222,30 +224,85 @@ fun HomeScreen(
             .fillMaxSize()
             .background(rootBg)
     ) {
+        val showTopChrome = s.homeShowTopSourcePill || s.homeShowSearchShortcut
+        val showCatBarTop = s.homeShowCategoryBar && s.homeCategoryBarPosition == "Top"
+        val isShowcaseHero = s.homeShowHero && s.homeHeroStyle == "Showcase Card"
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = if (!s.homeShowHero || heroSlides.isEmpty()) 68.dp else 0.dp,
+                top = when {
+                    !s.homeShowHero || heroSlides.isEmpty() -> if (showTopChrome) 68.dp else 12.dp
+                    showCatBarTop || isShowcaseHero -> 0.dp
+                    else -> 0.dp
+                },
                 bottom = 132.dp
             ),
             verticalArrangement = Arrangement.spacedBy(sectionGap)
         ) {
-            // 1. Immersive Full-Bleed / Editorial / Minimal Hero Carousel
+            // 0. Top Categories Bar (exact OTT row matching 1st image — toggleable & positioned above hero)
+            if (showCatBarTop) {
+                item(key = "home_category_bar_top", contentType = "cat_pills_top") {
+                    val catModifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(
+                            top = if (showTopChrome) 58.dp else 10.dp,
+                            start = 14.dp,
+                            end = 14.dp
+                        )
+                    if (s.homeCategoryBarStyle == "Sliding Capsule") {
+                        HomeCategorySlidingPill(
+                            selectedCategory = state.selectedHomeCategory,
+                            onSelectCategory = { cat ->
+                                onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
+                            },
+                            modifier = catModifier
+                        )
+                    } else {
+                        OttCategoryPillsBar(
+                            categories = s.visibleCategories,
+                            selectedCategory = state.selectedHomeCategory,
+                            settings = s,
+                            onSelectCategory = { cat ->
+                                onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
+                            },
+                            modifier = catModifier
+                        )
+                    }
+                }
+            }
+
+            // 1. Immersive Full-Bleed / Showcase Card / Editorial / Minimal Hero Carousel
             if (s.homeShowHero) {
                 item(key = "ref_hero", contentType = "hero") {
                     if (heroSlides.isNotEmpty()) {
-                        ReferenceHeroCarousel(
-                            items = heroSlides,
-                            heroLogoUrls = state.heroLogoUrls,
-                            myListIds = myListIds,
-                            settings = s,
-                            scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
-                            canvasBg = bgColor,
-                            onItemClick = onItemClick,
-                            onHeroPlay = onHeroPlay,
-                            onToggleMyList = onToggleMyList
-                        )
+                        if (s.homeHeroStyle == "Showcase Card") {
+                            ShowcaseHeroCarousel(
+                                items = heroSlides,
+                                heroLogoUrls = state.heroLogoUrls,
+                                myListIds = myListIds,
+                                settings = s,
+                                scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
+                                hasTopCategoryBar = showCatBarTop,
+                                hasTopChrome = showTopChrome,
+                                onItemClick = onItemClick,
+                                onHeroPlay = onHeroPlay,
+                                onToggleMyList = onToggleMyList
+                            )
+                        } else {
+                            ReferenceHeroCarousel(
+                                items = heroSlides,
+                                heroLogoUrls = state.heroLogoUrls,
+                                myListIds = myListIds,
+                                settings = s,
+                                scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
+                                canvasBg = bgColor,
+                                onItemClick = onItemClick,
+                                onHeroPlay = onHeroPlay,
+                                onToggleMyList = onToggleMyList
+                            )
+                        }
                     } else {
                         HomeOnboardingHero(
                             hasInstalledPlugins = state.activeProviders.isNotEmpty(),
@@ -383,22 +440,32 @@ fun HomeScreen(
                 }
             }
 
-            // 2c. Categories 3-Section Sliding Pill (Movies | Series | Anime) matching Image 8
-            if (state.homeSections.isNotEmpty()) {
+            // 2c. Optional Below-Hero Categories Bar (when Position == "Below Hero" and enabled)
+            if (state.homeSections.isNotEmpty() && s.homeShowCategoryBar && s.homeCategoryBarPosition == "Below Hero") {
                 item(key = "home_category_pills", contentType = "cat_pills") {
-                    HomeCategorySlidingPill(
-                        selectedCategory = state.selectedHomeCategory,
-                        onSelectCategory = { cat ->
-                            if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) {
-                                onSelectCategory("All")
-                            } else {
-                                onSelectCategory(cat)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
+                    if (s.homeCategoryBarStyle == "Sliding Capsule") {
+                        HomeCategorySlidingPill(
+                            selectedCategory = state.selectedHomeCategory,
+                            onSelectCategory = { cat ->
+                                onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        )
+                    } else {
+                        OttCategoryPillsBar(
+                            categories = s.visibleCategories,
+                            selectedCategory = state.selectedHomeCategory,
+                            settings = s,
+                            onSelectCategory = { cat ->
+                                onSelectCategory(if (state.selectedHomeCategory.equals(cat, ignoreCase = true)) "All" else cat)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        )
+                    }
                 }
             }
 
@@ -408,18 +475,29 @@ fun HomeScreen(
                 state.homeSections
             } else {
                 state.homeSections.mapNotNull { sec ->
-                    val titleMatches = when (activeCat.lowercase()) {
-                        "movies" -> sec.title.contains("movie", true) || sec.title.contains("film", true)
-                        "series" -> sec.title.contains("series", true) || sec.title.contains("tv", true) || sec.title.contains("show", true) || sec.title.contains("drama", true)
+                    val lc = activeCat.lowercase()
+                    val titleMatches = when (lc) {
+                        "originals" -> sec.title.contains("original", true) || sec.title.contains("exclusive", true) ||
+                            sec.title.contains("featured", true) || sec.title.contains("trending", true) || sec.title.contains("popular", true)
+                        "movies" -> sec.title.contains("movie", true) || sec.title.contains("film", true) || sec.title.contains("cinema", true)
+                        "tv shows", "series" -> sec.title.contains("series", true) || sec.title.contains("tv", true) ||
+                            sec.title.contains("show", true) || sec.title.contains("drama", true)
+                        "sports" -> sec.title.contains("sport", true) || sec.title.contains("cricket", true) ||
+                            sec.title.contains("football", true) || sec.title.contains("match", true) || sec.title.contains("live", true)
                         "anime" -> sec.title.contains("anime", true) || sec.title.contains("manga", true) || sec.title.contains("ova", true)
+                        "live" -> sec.title.contains("live", true) || sec.title.contains("channel", true) || sec.title.contains("stream", true)
                         else -> true
                     }
                     val matchingItems = sec.items.filter { item ->
                         val t = item.type.lowercase()
-                        when (activeCat.lowercase()) {
+                        val tagText = item.tags.joinToString(" ").lowercase()
+                        when (lc) {
+                            "originals" -> titleMatches || tagText.contains("original") || tagText.contains("exclusive")
                             "movies" -> t.contains("movie")
-                            "series" -> t.contains("tv") || t.contains("series") || t.contains("drama")
+                            "tv shows", "series" -> t.contains("tv") || t.contains("series") || t.contains("drama")
+                            "sports" -> t.contains("sport") || t.contains("live") || tagText.contains("sport") || tagText.contains("game show")
                             "anime" -> t.contains("anime") || t.contains("ova")
+                            "live" -> t.contains("live")
                             else -> true
                         }
                     }
@@ -2299,6 +2377,584 @@ private fun HomeCategorySlidingPill(
                             maxLines = 1
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Exact OTT Categories row matching the attached reference screenshot:
+ * Separate rounded pills (Originals | TV Shows | Sports | Movies) + circular chevron dropdown button
+ * that reveals all additional categories. Fully customizable in Settings -> Home Screen.
+ */
+@Composable
+private fun OttCategoryPillsBar(
+    categories: List<String>,
+    selectedCategory: String,
+    settings: ScoldSettings,
+    onSelectCategory: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val allExtraCategories = remember {
+        listOf("All", "Originals", "TV Shows", "Sports", "Movies", "Series", "Anime", "Live")
+    }
+    val visibleList = categories.ifEmpty { listOf("Originals", "TV Shows", "Sports", "Movies") }.take(4)
+
+    val pillShape = RoundedCornerShape(settings.homeCategoryPillRadius.coerceIn(6, 28).dp)
+    val pillHeight = settings.homeCategoryPillHeight.coerceIn(30, 46).dp
+    val alpha = settings.homeCategoryPillAlpha.coerceIn(0f, 0.85f)
+    val isLight = ScoldColors.isLightMode
+    val style = settings.homeCategoryBarStyle
+
+    val baseFillColor = when (style) {
+        "Outline Only" -> Color.Transparent
+        "Solid Pills" -> if (isLight) Color(0xFFE6E9F0) else Color(0xFF23252C)
+        else -> if (isLight) Color(0xFF0E1117).copy(alpha = (alpha * 0.45f).coerceIn(0.06f, 0.40f))
+        else Color.White.copy(alpha = alpha.coerceIn(0f, 0.30f))
+    }
+    val selectedFillColor = when (style) {
+        "Outline Only" -> ScoldColors.Crimson.copy(alpha = 0.16f)
+        "Solid Pills" -> if (isLight) Color(0xFF111318) else Color.White
+        else -> Color.White.copy(alpha = if (isLight) 0.85f else 0.92f)
+    }
+    val unselectedBorder = if (settings.homeCategoryShowBorder) {
+        BorderStroke(
+            width = if (style == "Outline Only") 1.1.dp else 0.8.dp,
+            color = if (isLight) Color(0x330E1117) else Color.White.copy(alpha = 0.22f)
+        )
+    } else null
+    val selectedBorder = if (settings.homeCategoryShowBorder) {
+        BorderStroke(
+            width = 1.dp,
+            color = if (style == "Outline Only") ScoldColors.CrimsonBright else Color.White.copy(alpha = 0.85f)
+        )
+    } else null
+
+    val unselectedTextColor = if (isLight) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.94f)
+    val selectedTextColor = when {
+        style == "Outline Only" -> if (isLight) ScoldColors.Crimson else Color.White
+        else -> Color(0xFF0F1116)
+    }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            visibleList.forEach { label ->
+                val isSelected = selectedCategory.equals(label, ignoreCase = true)
+                Surface(
+                    shape = pillShape,
+                    color = if (isSelected) selectedFillColor else baseFillColor,
+                    border = if (isSelected) selectedBorder else unselectedBorder,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(pillHeight)
+                        .clip(pillShape)
+                        .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) selectedTextColor else unselectedTextColor,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        if (settings.homeCategoryShowChevron) {
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = baseFillColor,
+                    border = unselectedBorder,
+                    modifier = Modifier
+                        .size(pillHeight)
+                        .clip(CircleShape)
+                        .liquidClickable(pressedScale = 0.92f, haptic = true) { menuExpanded = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "All categories",
+                            tint = unselectedTextColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = ScoldColors.SurfaceElevated
+                ) {
+                    allExtraCategories.forEach { cat ->
+                        val active = selectedCategory.equals(cat, ignoreCase = true) ||
+                            (cat == "All" && (selectedCategory.isBlank() || selectedCategory.equals("All", true)))
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = cat,
+                                    color = if (active) ScoldColors.CrimsonBright else ScoldColors.TextPrimary,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.5.sp
+                                )
+                            },
+                            trailingIcon = if (active) {
+                                {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = ScoldColors.CrimsonBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                menuExpanded = false
+                                onSelectCategory(cat)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Exact OTT "Showcase Card" Peek Hero Carousel matching the attached reference screenshot:
+ * - Adjacent cards peek on the left & right edges (toggleable & width-configurable)
+ * - Rounded rectangle card with crisp border, smooth dark fade into deep lower area
+ * - Centered accent eyebrow badge (e.g. LATEST RELEASE / LATEST EPISODE) + thin horizontal divider
+ * - Title PNG logo / bold 2-line headline / both (configurable)
+ * - Clean metadata line (no quality tags)
+ * - Centered solid white rounded-rectangle "Watch Now" button + square outlined "+" watchlist button
+ */
+@Composable
+private fun ShowcaseHeroCarousel(
+    items: List<MediaItem>,
+    heroLogoUrls: Map<String, String> = emptyMap(),
+    myListIds: Set<String>,
+    settings: ScoldSettings,
+    scrollParallaxPx: Float,
+    hasTopCategoryBar: Boolean,
+    hasTopChrome: Boolean,
+    onItemClick: (MediaItem) -> Unit,
+    onHeroPlay: (MediaItem) -> Unit,
+    onToggleMyList: (MediaItem) -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { items.size })
+    val reducedMotion = rememberReducedMotion()
+
+    LaunchedEffect(items.size, pagerState.isScrollInProgress, reducedMotion, settings.homeHeroAutoSlide, settings.homeHeroSlideSeconds) {
+        if (items.size > 1 && settings.homeHeroAutoSlide && !pagerState.isScrollInProgress && !reducedMotion) {
+            delay(settings.homeHeroSlideSeconds.coerceIn(4, 12) * 1000L)
+            pagerState.animateScrollToPage((pagerState.currentPage + 1) % items.size)
+        }
+    }
+
+    val cardHeight = when (settings.homeHeroHeight) {
+        "Compact" -> 380.dp
+        "Standard" -> 440.dp
+        "Full" -> 560.dp
+        else -> 500.dp // Immersive
+    }
+    val peekDp = if (settings.homeHeroPeekEnabled && items.size > 1) settings.homeHeroPeekPaddingDp.coerceIn(0, 40).dp else 14.dp
+    val spacingDp = settings.homeHeroCardSpacingDp.coerceIn(4, 24).dp
+    val cornerDp = settings.homeHeroCardCornerRadius.coerceIn(0, 32).dp
+    val cardShape = RoundedCornerShape(cornerDp)
+    val vig = settings.homeHeroVignette.coerceIn(0.40f, 1.0f)
+
+    val badgeAccent = when (settings.homeHeroBadgeColor) {
+        "Theme Accent" -> ScoldColors.CrimsonBright
+        "White" -> Color.White
+        "Cyan" -> Color(0xFF38BDF8)
+        "Crimson" -> Color(0xFFFB7185)
+        else -> Color(0xFFF5B942) // Gold (exact match to screenshot)
+    }
+
+    val bottomPanelBase = if (settings.homeHeroBottomAreaSolid) Color(0xFF0A0B0F) else Color(0xE608090D)
+    val topPaddingModifier = if (hasTopCategoryBar) {
+        Modifier.padding(top = 0.dp)
+    } else {
+        Modifier.statusBarsPadding().padding(top = if (hasTopChrome) 58.dp else 10.dp)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(topPaddingModifier),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = peekDp),
+            pageSpacing = spacingDp,
+            beyondViewportPageCount = 1,
+            key = { "${it}_${items[it].id}" },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cardHeight)
+        ) { page ->
+            val item = items[page]
+            val inMyList = item.id in myListIds
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).let {
+                kotlin.math.abs(it).coerceIn(0f, 1f)
+            }
+            val cardScale = 1f - (pageOffset * 0.035f)
+            val cardAlpha = 1f - (pageOffset * 0.35f)
+
+            val badgeText = when (settings.homeHeroBadgeText) {
+                "Auto" -> when {
+                    item.type.contains("tv", true) || item.type.contains("series", true) -> "LATEST EPISODE"
+                    item.year != null && item.year >= 2025 -> "LATEST RELEASE"
+                    else -> "FEATURED"
+                }
+                else -> settings.homeHeroBadgeText.uppercase()
+            }
+
+            val metaText = remember(item.tags, item.type, item.year, item.rating) {
+                val parts = mutableListOf<String>()
+                if (item.year != null) parts.add(item.year.toString())
+                if (item.tags.isNotEmpty()) {
+                    parts.add(item.tags.first())
+                } else if (item.type.isNotBlank()) {
+                    parts.add(item.type)
+                }
+                item.rating?.takeIf { it.isNotBlank() }?.let { parts.add("★ $it") }
+                parts.joinToString("  •  ")
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        alpha = cardAlpha
+                    }
+                    .adaptiveShadow(elevation = 16.dp, shape = cardShape, ambientAlpha = 0.60f, spotAlpha = 0.72f)
+                    .clip(cardShape)
+                    .background(bottomPanelBase)
+                    .then(
+                        if (settings.homeHeroShowCardBorder) {
+                            Modifier.border(
+                                0.9.dp,
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f))
+                                ),
+                                cardShape
+                            )
+                        } else Modifier
+                    )
+                    .clickable { onItemClick(item) }
+            ) {
+                // Upper artwork image filling top ~74% with smooth fade into deep bottom panel
+                ScoldImage(
+                    url = item.backgroundUrl ?: item.posterUrl,
+                    headers = item.posterHeaders,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    sizePx = 1440,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.76f)
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            translationY = scrollParallaxPx * 0.22f
+                        }
+                )
+
+                // Smooth dark gradient melting artwork into lower card region (zero visible seam!)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.42f to Color.Transparent,
+                                0.58f to bottomPanelBase.copy(alpha = (0.72f * vig).coerceAtMost(0.92f)),
+                                0.70f to bottomPanelBase.copy(alpha = (0.96f * vig).coerceAtMost(1f)),
+                                1.00f to bottomPanelBase
+                            )
+                        )
+                )
+
+                // Subtle rim accent along lower gradient
+                if (ScoldColors.glowEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(cardHeight * 0.50f)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(badgeAccent.copy(alpha = 0.07f), Color.Transparent),
+                                    center = Offset(540f, 0f),
+                                    radius = 580f
+                                )
+                            )
+                    )
+                }
+
+                // Centered Bottom Content Stack (exact match to screenshot)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Eyebrow Highlight Badge + thin horizontal divider line
+                    if (settings.homeHeroShowBadge) {
+                        Text(
+                            text = badgeText,
+                            color = badgeAccent,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.2.sp,
+                            maxLines = 1
+                        )
+                        if (settings.homeHeroShowBadgeDivider) {
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(126.dp)
+                                    .height(1.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                badgeAccent.copy(alpha = 0.65f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    // Title PNG / Bold 2-line Headline / Both
+                    val heroLogoUrl = heroLogoUrls[item.id]
+                    val titleHeadline: @Composable () -> Unit = {
+                        Text(
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                    when (settings.homeHeroTitleMode) {
+                        "Text Only" -> titleHeadline()
+                        "Logo Only" -> {
+                            if (!heroLogoUrl.isNullOrBlank()) {
+                                SubcomposeAsyncImage(
+                                    model = heroLogoUrl,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Fit,
+                                    loading = { titleHeadline() },
+                                    error = { titleHeadline() },
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.68f)
+                                        .heightIn(min = 36.dp, max = 64.dp)
+                                )
+                            } else {
+                                titleHeadline()
+                            }
+                        }
+                        else -> { // "Logo + Text"
+                            if (!heroLogoUrl.isNullOrBlank()) {
+                                SubcomposeAsyncImage(
+                                    model = heroLogoUrl,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Fit,
+                                    loading = {},
+                                    error = {},
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.56f)
+                                        .heightIn(min = 24.dp, max = 46.dp)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            titleHeadline()
+                        }
+                    }
+
+                    // Optional Plot Synopsis
+                    if (settings.homeHeroShowSynopsis && !item.plot.isNullOrBlank()) {
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = item.plot,
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                    }
+
+                    // Clean Metadata Line (NO quality / FourK tag)
+                    if (settings.homeHeroShowMeta && metaText.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = metaText,
+                            color = Color.White.copy(alpha = 0.80f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Action Buttons Row (Watch Now + square "+" Watchlist + optional Info)
+                    if (settings.homeHeroShowButtons) {
+                        Spacer(Modifier.height(16.dp))
+                        val btnStyle = settings.homeHeroWatchButtonStyle
+                        val btnShape = if (btnStyle == "Pill White") CircleShape else RoundedCornerShape(12.dp)
+                        val btnBg = when (btnStyle) {
+                            "Theme Accent" -> ScoldColors.AccentBrush
+                            "Glass Outline" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f)))
+                            else -> Brush.verticalGradient(listOf(Color.White, Color.White))
+                        }
+                        val btnInk = when (btnStyle) {
+                            "Theme Accent", "Glass Outline" -> Color.White
+                            else -> Color(0xFF0A0B0E)
+                        }
+                        val btnBorder = if (btnStyle == "Glass Outline") {
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+                        } else null
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .widthIn(min = 168.dp)
+                                    .clip(btnShape)
+                                    .background(btnBg, btnShape)
+                                    .then(if (btnBorder != null) Modifier.border(btnBorder, btnShape) else Modifier)
+                                    .liquidClickable(pressedScale = 0.95f, haptic = true) { onHeroPlay(item) }
+                                    .padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = btnInk,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        text = "Watch Now",
+                                        color = btnInk,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            if (settings.homeHeroShowWatchlistBtn) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f),
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (inMyList) ScoldColors.CrimsonBright.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.28f),
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { onToggleMyList(item) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
+                                        contentDescription = if (inMyList) "Saved" else "Add to Watchlist",
+                                        tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            if (settings.homeHeroShowInfoBtn) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { onItemClick(item) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = "Details",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional Slide Indicator below Showcase Card
+        if (items.size > 1 && settings.homeHeroIndicator != "Hidden") {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(items.size) { idx ->
+                    val active = pagerState.currentPage == idx
+                    val widthDp = when (settings.homeHeroIndicator) {
+                        "Dash" -> if (active) 20.dp else 12.dp
+                        "Dots" -> if (active) 7.dp else 6.dp
+                        else -> if (active) 22.dp else 6.dp // Pill
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(if (settings.homeHeroIndicator == "Dash") 3.dp else 6.dp)
+                            .width(widthDp)
+                            .clip(CircleShape)
+                            .background(if (active) badgeAccent else Color.White.copy(alpha = 0.28f))
+                    )
                 }
             }
         }

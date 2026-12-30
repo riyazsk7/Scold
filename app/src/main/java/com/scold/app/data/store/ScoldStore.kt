@@ -230,9 +230,20 @@ class ScoldStore(context: Context) {
             visibleCategories = raw.visibleCategories?.ifEmpty { def.visibleCategories } ?: def.visibleCategories,
             homeContentSort = raw.homeContentSort?.ifBlank { def.homeContentSort } ?: def.homeContentSort,
             defaultHomeSection = raw.defaultHomeSection?.ifBlank { def.defaultHomeSection } ?: def.defaultHomeSection,
+            homeCategoryBarStyle = raw.homeCategoryBarStyle?.takeIf {
+                it in setOf("OTT Pills", "Sliding Capsule", "Outline Only", "Solid Pills")
+            } ?: def.homeCategoryBarStyle,
+            homeCategoryBarPosition = raw.homeCategoryBarPosition?.takeIf {
+                it in setOf("Top", "Below Hero")
+            } ?: def.homeCategoryBarPosition,
+            homeCategoryPillRadius = if (raw.homeCategoryPillRadius <= 0) def.homeCategoryPillRadius
+                else raw.homeCategoryPillRadius.coerceIn(6, 28),
+            homeCategoryPillHeight = if (raw.homeCategoryPillHeight <= 0) def.homeCategoryPillHeight
+                else raw.homeCategoryPillHeight.coerceIn(30, 46),
+            homeCategoryPillAlpha = raw.homeCategoryPillAlpha.coerceIn(0f, 0.85f),
             homeHeroStyle = raw.homeHeroStyle?.takeIf {
                 it in setOf(
-                    "Cinematic", "Editorial Card", "Minimal", "Spotlight Fade",
+                    "Showcase Card", "Cinematic", "Editorial Card", "Minimal", "Spotlight Fade",
                     "Poster Split", "Glass Card", "Immersive Full", "Magazine Banner",
                     "Edge Blur", "Neon Frame"
                 )
@@ -247,6 +258,22 @@ class ScoldStore(context: Context) {
                 else raw.homeHeroSlideSeconds.coerceIn(4, 12),
             homeHeroVignette = if (raw.homeHeroVignette <= 0f) def.homeHeroVignette
                 else raw.homeHeroVignette.coerceIn(0.40f, 1.0f),
+            homeHeroPeekPaddingDp = raw.homeHeroPeekPaddingDp.coerceIn(0, 40),
+            homeHeroCardSpacingDp = if (raw.homeHeroCardSpacingDp <= 0) def.homeHeroCardSpacingDp
+                else raw.homeHeroCardSpacingDp.coerceIn(4, 24),
+            homeHeroCardCornerRadius = raw.homeHeroCardCornerRadius.coerceIn(0, 32),
+            homeHeroBadgeText = raw.homeHeroBadgeText?.takeIf {
+                it in setOf("Auto", "Latest Release", "Latest Episode", "Featured", "Trending", "Now Streaming")
+            } ?: def.homeHeroBadgeText,
+            homeHeroBadgeColor = raw.homeHeroBadgeColor?.takeIf {
+                it in setOf("Gold", "Theme Accent", "White", "Cyan", "Crimson")
+            } ?: def.homeHeroBadgeColor,
+            homeHeroTitleMode = raw.homeHeroTitleMode?.takeIf {
+                it in setOf("Logo + Text", "Text Only", "Logo Only")
+            } ?: def.homeHeroTitleMode,
+            homeHeroWatchButtonStyle = raw.homeHeroWatchButtonStyle?.takeIf {
+                it in setOf("White Rounded", "Theme Accent", "Glass Outline", "Pill White")
+            } ?: def.homeHeroWatchButtonStyle,
             homeCardStyle = raw.homeCardStyle?.takeIf {
                 it in setOf("Poster 2:3", "Backdrop 16:9", "Square")
             } ?: def.homeCardStyle,
