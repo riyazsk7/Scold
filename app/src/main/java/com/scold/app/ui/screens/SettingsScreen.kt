@@ -299,7 +299,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval", "Hero Banner"),
     SettingSearchEntry("Hero Title Mode & Watch Now Button", SettingsSection.Home, "title mode logo text watch now button glass outline theme accent", "Hero Banner"),
     SettingSearchEntry("Hero Peek Side Cards & Border", SettingsSection.Home, "peek side cards border spacing corner radius", "Hero Banner"),
-    SettingSearchEntry("Keep Watching Style (Episode Image)", SettingsSection.Home, "keep watching continue episode image wide backdrop portrait", "Headers, Top Bar & Spacing"),
+    SettingSearchEntry("Keep Watching Style", SettingsSection.Home, "keep watching continue wide backdrop portrait", "Headers, Top Bar & Spacing"),
     SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10", "Card Design & Badges"),
     SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort liquid glass", "Categories Bar & Sorting"),
     SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title", "Categories Bar & Sorting"),
@@ -3037,7 +3037,7 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeSectionSpacing = v) }
             }
             Spacer(Modifier.height(10.dp))
-            ChipSelector("Keep Watching Style", listOf("Wide Backdrop", "Portrait", "Episode Image"), s.homeKeepWatchingStyle) { v ->
+            ChipSelector("Keep Watching Style", listOf("Wide Backdrop", "Portrait"), s.homeKeepWatchingStyle) { v ->
                 onUpdate { it.copy(homeKeepWatchingStyle = v) }
             }
             Spacer(Modifier.height(8.dp))
@@ -3452,16 +3452,43 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                     val pGrad = ScoldColors.gradientsEnabled
                     val pGlow = ScoldColors.glowEnabled
                     val pLight = ScoldColors.isLightMode
-                    val pDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
-                    val miniPillBg = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Black.copy(alpha = 0.14f)))
-                    val miniPillBorder = when {
-                        pGlow && pGrad -> ScoldColors.buildGradientBrush(
-                            listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.65f), ScoldColors.Crimson.copy(alpha = 0.55f))
+                    val pAmoled = ScoldColors.isAmoledMode
+                    val pStyle = ScoldColors.surfaceStyle
+                    val pLightTone = ScoldColors.glassColorTone == "Light Translucent"
+                    val miniPillBg = when (pStyle) {
+                        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                        "Soft Glass" -> if (pLight) {
+                            Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color(0xFFE2E8F0).copy(alpha = 0.10f)))
+                        }
+                        "Smoky Glass" -> if (pLight) {
+                            Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
+                        }
+                        "Frosted Glass" -> Brush.verticalGradient(
+                            listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.86f), ScoldColors.Surface.copy(alpha = 0.80f))
                         )
-                        pLight -> Brush.verticalGradient(listOf(ScoldColors.TextPrimary.copy(alpha = 0.45f), ScoldColors.Border))
-                        else -> Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.62f), ScoldColors.Border.copy(alpha = 0.72f)))
+                        else -> when {
+                            pLightTone && !pLight -> Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x20E2E8F0)))
+                            pAmoled -> Brush.verticalGradient(listOf(Color(0xDF060609), Color(0xEB000000)))
+                            pLight -> Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.88f), ScoldColors.Surface.copy(alpha = 0.78f)))
+                            else -> Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.78f), ScoldColors.GlassWarmTint.copy(alpha = 0.56f)))
+                        }
                     }
-                    val miniPillInk = if (pLight && !pDarkTone) ScoldColors.TextPrimary else Color.White
+                    val miniPillBorder = when (pStyle) {
+                        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                        "Soft Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = if (pLight) 0.92f else 0.36f), Color.White.copy(alpha = 0.10f)))
+                        else -> when {
+                            pGlow && pGrad -> ScoldColors.buildGradientBrush(
+                                listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.65f), ScoldColors.Crimson.copy(alpha = 0.55f))
+                            )
+                            pLight -> Brush.verticalGradient(listOf(ScoldColors.TextPrimary.copy(alpha = 0.45f), ScoldColors.Border))
+                            else -> Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.62f), ScoldColors.Border.copy(alpha = 0.72f)))
+                        }
+                    }
+                    val miniPillInk = if (pLight) ScoldColors.TextPrimary else Color.White
                     val miniPill: @Composable () -> Unit = {
                         if (settings.homeShowTopSourcePill) {
                             Row(
@@ -3671,10 +3698,9 @@ private fun HomePreviewCard(settings: ScoldSettings) {
             Spacer(Modifier.height(6.dp))
         }
 
-        // Live Keep Watching Preview (reflects Wide Backdrop / Portrait / Episode Image)
+        // Live Keep Watching Preview (reflects Wide Backdrop / Portrait)
         if (settings.showContinueWatching) {
             val kwIsPortrait = settings.homeKeepWatchingStyle == "Portrait"
-            val kwIsEpisode = settings.homeKeepWatchingStyle == "Episode Image"
             val kwAspect = if (kwIsPortrait) 2f / 3f else 16f / 9f
             Column(modifier = Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -3693,26 +3719,11 @@ private fun HomePreviewCard(settings: ScoldSettings) {
                                     .clip(RoundedCornerShape(corner))
                                     .background(
                                         Brush.linearGradient(
-                                            if (kwIsEpisode) listOf(Color(0xFF1A2A3D), ScoldColors.AccentEnd.copy(alpha = 0.42f))
-                                            else listOf(Color(0xFF28201E), ScoldColors.Crimson.copy(alpha = 0.30f + idx * 0.08f))
+                                            listOf(Color(0xFF28201E), ScoldColors.Crimson.copy(alpha = 0.30f + idx * 0.08f))
                                         )
                                     )
                                     .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(corner))
                             ) {
-                                if (kwIsEpisode) {
-                                    Text(
-                                        "EP ${idx + 1}",
-                                        fontSize = 5.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(4.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(ScoldColors.Crimson.copy(alpha = 0.85f))
-                                            .padding(horizontal = 3.5.dp, vertical = 1.dp)
-                                    )
-                                }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)

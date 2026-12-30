@@ -320,7 +320,7 @@ class ScoldStore(context: Context) {
             homeSourcePillScale = if (raw.homeSourcePillScale <= 0f) def.homeSourcePillScale
                 else raw.homeSourcePillScale.coerceIn(0.75f, 1.35f),
             homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
-                it in setOf("Portrait", "Wide Backdrop", "Episode Image")
+                it in setOf("Portrait", "Wide Backdrop")
             } ?: def.homeKeepWatchingStyle,
             savedSortOrder = raw.savedSortOrder?.takeIf {
                 it in setOf("Newest", "Oldest")

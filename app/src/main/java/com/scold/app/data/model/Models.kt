@@ -517,7 +517,7 @@ data class ScoldSettings(
     val homeTopSourcePillPosition: String = "Left", // Left, Right
     val homeSourcePillScale: Float = 1.0f, // 0.75..1.35
     val homeShowSearchShortcut: Boolean = true,
-    val homeKeepWatchingStyle: String = "Wide Backdrop", // Wide Backdrop, Portrait, Episode Image
+    val homeKeepWatchingStyle: String = "Wide Backdrop", // Wide Backdrop, Portrait
     val savedSortOrder: String = "Newest", // Newest, Oldest
     // 6. Subtitles & Audio
     val autoSubtitles: Boolean = true,

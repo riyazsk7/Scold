@@ -1,6 +1,5 @@
-- Added Soft Glass theme to Settings → Appearance → UI Surface Theme and applied it across panels, dock, pills, and controls
-- Upgraded Home categories bar pill (Sliding Capsule & OTT Pills) with true Liquid Glass sheen and full theme adaptation across every Appearance theme
-- Removed search suggestions from Settings search
-- Clicking any Settings search result now jumps directly to that setting's card inside its section with a brief highlight
-- About → What's New now auto-updates on every release from RELEASE_NOTES.md (and live GitHub Release notes when a newer update is available)
+- Upgraded Home "ALL SOURCES" pill (and search button) with true Liquid Glass styling that adapts across all Settings → Appearance UI Surface Themes (Liquid Glass, Soft Glass, Smoky Glass, Frosted Glass, Solid)
+- Clicking any Home categories bar pill option now hides the Hero Banner and Keep Watching section for a focused browse view (return to Home by tapping the active pill again or All)
+- Removed the "Episode Image" option from Settings → Home Screen → Keep Watching Style (existing configs safely fall back to Wide Backdrop)
+- Added smooth scroll up/down slide, fade, and subtle scale animation to the Home top header (logo, title, and source pill) with a soft mid-scroll scrim
 - Signed with the same persistent release keystore for seamless in-place updates

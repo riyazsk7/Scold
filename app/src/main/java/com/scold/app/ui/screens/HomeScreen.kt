@@ -2,6 +2,8 @@ package com.scold.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -93,8 +98,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -187,6 +197,83 @@ fun HomeScreen(
     }
 
     val isCategoryMode = !state.selectedHomeCategory.equals("All", ignoreCase = true) && state.selectedHomeCategory.isNotBlank()
+    val density = LocalDensity.current
+    val defaultHeaderHeightPx = remember(density) { with(density) { 104.dp.toPx() } }
+    var headerHeightPx by remember { mutableFloatStateOf(defaultHeaderHeightPx) }
+    var headerVisible by remember { mutableStateOf(true) }
+    var accumulatedScrollUp by remember { mutableFloatStateOf(0f) }
+    var accumulatedScrollDown by remember { mutableFloatStateOf(0f) }
+    val reducedMotion = rememberReducedMotion()
+    val isHeaderScrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36
+        }
+    }
+
+    LaunchedEffect(scrollToTopToken, isCategoryMode, state.selectedHomeCategory, state.selectedHomeProvider) {
+        headerVisible = true
+        accumulatedScrollUp = 0f
+        accumulatedScrollDown = 0f
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24 }
+            .distinctUntilChanged()
+            .collect { atTop ->
+                if (atTop) {
+                    headerVisible = true
+                    accumulatedScrollUp = 0f
+                    accumulatedScrollDown = 0f
+                }
+            }
+    }
+
+    val headerNestedScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val dy = consumed.y
+                if (dy < -1f) {
+                    // Scrolling down (content moving up) -> hide header
+                    accumulatedScrollUp = 0f
+                    accumulatedScrollDown += -dy
+                    val pastTop = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 28
+                    if (pastTop && accumulatedScrollDown > 14f) {
+                        headerVisible = false
+                    }
+                } else if (dy > 1f) {
+                    // Scrolling up (content moving down) -> reveal header
+                    accumulatedScrollDown = 0f
+                    accumulatedScrollUp += dy
+                    if (accumulatedScrollUp > 10f ||
+                        (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 36)
+                    ) {
+                        headerVisible = true
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val headerProgress by animateFloatAsState(
+        targetValue = if (headerVisible || reducedMotion) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 0)
+        } else {
+            tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        },
+        label = "home_header_scroll_anim"
+    )
+    val headerScrimAlpha by animateFloatAsState(
+        targetValue = if (headerVisible && isHeaderScrolled) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "home_header_scrim_alpha"
+    )
+
     LaunchedEffect(listState, isCategoryMode, state.hasMoreCategory, state.isLoadingMoreCategory, state.isLoadingCategory) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -260,14 +347,17 @@ fun HomeScreen(
     val rootBg = if (ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.gradientsEnabled) {
         Color.Transparent
     } else bgColor
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(rootBg)
+            .nestedScroll(headerNestedScrollConnection)
     ) {
         val showTopChrome = s.homeShowTopSourcePill || s.homeShowSearchShortcut
         val showCatBarTop = s.homeShowCategoryBar && s.homeCategoryBarPosition == "Top"
-        val isShowcaseHero = s.homeShowHero && s.homeHeroStyle == "Showcase Card"
+        val showHeroNow = s.homeShowHero && !isCategoryMode
+        val isShowcaseHero = showHeroNow && s.homeHeroStyle == "Showcase Card"
         ScoldPullToRefresh(
             isRefreshing = state.isLoadingHome || (isCategoryMode && state.isLoadingCategory),
             onRefresh = onRefresh,
@@ -280,8 +370,9 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = when {
-                    !s.homeShowHero || heroSlides.isEmpty() -> if (showTopChrome) 68.dp else 12.dp
-                    showCatBarTop || isShowcaseHero -> 0.dp
+                    showCatBarTop -> 0.dp
+                    !showHeroNow || heroSlides.isEmpty() -> statusBarTop + if (showTopChrome) 68.dp else 12.dp
+                    isShowcaseHero -> 0.dp
                     else -> 0.dp
                 },
                 bottom = 132.dp
@@ -323,7 +414,7 @@ fun HomeScreen(
             }
 
             // 1. Immersive Full-Bleed / Showcase Card / Editorial / Minimal Hero Carousel
-            if (s.homeShowHero) {
+            if (showHeroNow) {
                 item(key = "ref_hero", contentType = "hero") {
                     if (heroSlides.isNotEmpty()) {
                         if (s.homeHeroStyle == "Showcase Card") {
@@ -367,7 +458,7 @@ fun HomeScreen(
             }
 
             // 2. "Keep watching" — Wide Backdrop (Apple TV style) or Portrait 2:3
-            if (s.showContinueWatching && state.continueWatching.isNotEmpty()) {
+            if (!isCategoryMode && s.showContinueWatching && state.continueWatching.isNotEmpty()) {
                 item(key = "keep_watching", contentType = "kw_row") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         ReferenceSectionHeader(
@@ -724,14 +815,43 @@ fun HomeScreen(
             val pScale = s.homeSourcePillScale.coerceIn(0.75f, 1.35f)
             val heroBackdropForBlur = heroSlides.firstOrNull()?.let { it.backgroundUrl ?: it.posterUrl }
 
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .onSizeChanged { size ->
+                        if (size.height > 0) headerHeightPx = size.height.toFloat()
+                    }
+                    .graphicsLayer {
+                        val hiddenFraction = (1f - headerProgress).coerceIn(0f, 1f)
+                        translationY = -hiddenFraction * headerHeightPx
+                        alpha = headerProgress.coerceIn(0f, 1f)
+                        val sc = 0.96f + 0.04f * headerProgress
+                        scaleX = sc
+                        scaleY = sc
+                    }
             ) {
+                if (headerScrimAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to ScoldColors.Background.copy(alpha = 0.88f * headerScrimAlpha),
+                                    0.72f to ScoldColors.Background.copy(alpha = 0.56f * headerScrimAlpha),
+                                    1f to Color.Transparent
+                                )
+                            )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                 val surfaceStyle = ScoldColors.surfaceStyle
                 val gradOn = ScoldColors.gradientsEnabled
                 val glowOn = ScoldColors.glowEnabled
@@ -739,17 +859,50 @@ fun HomeScreen(
                 val isLight = ScoldColors.isLightMode
                 val isAmoled = ScoldColors.isAmoledMode
                 val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
-                val isDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
                 val pearl = ScoldColors.GlassPearlHighlight
                 val rim = ScoldColors.GlassAmberRim
                 val toneTint = ScoldColors.GlassWarmTint
                 val sheenOn = ScoldColors.opticalSheenEnabled
                 val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
                 val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null
-                val topContentColor = if (isLight && !isDarkTone) ScoldColors.TextPrimary else Color.White
+                val topContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
                 val accentStart = ScoldColors.Crimson
-                val accentMid = ScoldColors.GradientMid
                 val accentEnd = ScoldColors.AccentEnd
+
+                val pillFillBrush = when (surfaceStyle) {
+                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                    "Soft Glass" -> if (isLight) {
+                        Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color(0xFFE2E8F0).copy(alpha = 0.08f)))
+                    }
+                    "Smoky Glass" -> if (isLight) {
+                        Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
+                    }
+                    "Frosted Glass" -> Brush.verticalGradient(
+                        listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.86f), ScoldColors.Surface.copy(alpha = 0.80f))
+                    )
+                    else -> when { // Liquid Glass — adapts cleanly across Light/Dark/AMOLED/Light Translucent
+                        isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x20E2E8F0)))
+                        isAmoled -> Brush.verticalGradient(listOf(Color(0xDF060609), Color(0xEB000000)))
+                        isLight -> Brush.verticalGradient(
+                            listOf(
+                                ScoldColors.GlassFillElevated.copy(alpha = 0.88f),
+                                ScoldColors.Surface.copy(alpha = 0.78f),
+                                rim.copy(alpha = if (gradOn) 0.12f else 0f)
+                            )
+                        )
+                        else -> Brush.verticalGradient(
+                            listOf(
+                                ScoldColors.GlassFillElevated.copy(alpha = 0.78f),
+                                ScoldColors.Background.copy(alpha = if (gradOn) 0.62f else 0.74f),
+                                toneTint.copy(alpha = if (gradOn) 0.56f else 0.68f)
+                            )
+                        )
+                    }
+                }
 
                 val pillBorderBrush = when (surfaceStyle) {
                     "Solid" -> if (glowOn && glowAmt > 0.2f) {
@@ -788,11 +941,11 @@ fun HomeScreen(
                     else -> if (gradOn || sheenOn || glowOn) {
                         ScoldColors.buildGradientBrush(
                             listOf(
-                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.50f) * str).coerceAtMost(0.95f)),
+                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.52f) * str).coerceAtMost(0.95f)),
                                 rim.copy(alpha = (0.30f * str).coerceAtMost(0.55f)),
-                                if (glowOn && glowAmt > 0.05f) accentStart.copy(alpha = (0.42f * glowAmt).coerceAtMost(0.85f))
-                                else pearl.copy(alpha = ((if (isLight) 0.65f else 0.28f) * str).coerceAtMost(0.75f)),
-                                if (gradOn && glowOn) accentEnd.copy(alpha = (0.30f * glowAmt).coerceAtMost(0.72f))
+                                if (glowOn && glowAmt > 0.05f) accentStart.copy(alpha = (0.40f * glowAmt).coerceAtMost(0.82f))
+                                else pearl.copy(alpha = ((if (isLight) 0.65f else 0.30f) * str).coerceAtMost(0.75f)),
+                                if (gradOn && glowOn) accentEnd.copy(alpha = (0.28f * glowAmt).coerceAtMost(0.70f))
                                 else rim.copy(alpha = (0.24f * str).coerceAtMost(0.45f))
                             )
                         )
@@ -801,14 +954,13 @@ fun HomeScreen(
                     }
                 }
 
-                // Image 7: Completely transparent clean blur — NO color fill, outline ONLY from Appearance settings!
-                val pillTintOverlay = Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-
                 val pillElev = when (surfaceStyle) {
                     "Solid" -> 4.dp
+                    "Soft Glass" -> 12.dp
                     "Frosted Glass" -> 8.dp
-                    else -> 12.dp
+                    else -> 14.dp
                 }
+                val pillBorderWidth = if (surfaceStyle == "Solid") 0.85.dp else 0.95.dp
 
                 val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
                     com.scold.app.ui.components.resolveProviderIconUrl(
@@ -853,30 +1005,49 @@ fun HomeScreen(
                     }
                 }
 
-                val flatPillBg = if (isLight && !isDarkTone) {
-                    Color(0xE6FFFFFF)
-                } else {
-                    Color(0xD914161B)
-                }
-                val flatPillBorder = if (isLight && !isDarkTone) {
-                    Color(0x260E1117)
-                } else {
-                    Color.White.copy(alpha = 0.22f)
-                }
-
                 val sourcePillComposable: @Composable () -> Unit = {
                     if (s.homeShowTopSourcePill) {
                         Box(
                             modifier = Modifier
                                 .height(pillHeight)
                                 .widthIn(max = (228f * pScale.coerceAtMost(1.22f)).dp)
+                                .adaptiveShadow(
+                                    elevation = pillElev,
+                                    shape = CircleShape,
+                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f,
+                                    spotAlpha = if (surfaceStyle == "Soft Glass") 0.46f else 0.68f
+                                )
                                 .clip(CircleShape)
-                                .background(flatPillBg, CircleShape)
-                                .border(1.dp, flatPillBorder, CircleShape)
+                                .background(pillFillBrush, CircleShape)
+                                .let { m ->
+                                    if (sheenOn && surfaceStyle != "Solid") {
+                                        m.adaptiveGlassSheen(
+                                            cornerRadius = pillHeight / 2,
+                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.24f else 0.20f,
+                                            isLight = isLight
+                                        )
+                                    } else m
+                                }
+                                .border(pillBorderWidth, pillBorderBrush, CircleShape)
                                 .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Foreground icon + label + chevron (flat surface, zero gradient)
+                            // Subtle blurred hero tint inside translucent glass pill
+                            if (useBlurBackdrop && surfaceStyle == "Liquid Glass") {
+                                ScoldImage(
+                                    url = heroBackdropForBlur,
+                                    contentDescription = null,
+                                    sizePx = 64,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            val vis = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
+                                            alpha = if (isLight) 0.14f * vis else 0.22f * vis
+                                            scaleX = 1.4f
+                                            scaleY = 1.4f
+                                        }
+                                )
+                            }
                             Row(
                                 modifier = Modifier.padding(start = pillPadStart, end = pillPadEnd),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -938,16 +1109,27 @@ fun HomeScreen(
 
                 val searchButtonComposable: @Composable () -> Unit = {
                     if (s.homeShowSearchShortcut) {
+                        val searchSize = (42f * pScale.coerceIn(0.88f, 1.12f)).dp
                         Box(
                             modifier = Modifier
-                                .size((42f * pScale.coerceIn(0.88f, 1.12f)).dp)
+                                .size(searchSize)
                                 .adaptiveShadow(
                                     elevation = pillElev,
                                     shape = CircleShape,
-                                    ambientAlpha = 0.56f,
-                                    spotAlpha = 0.72f
+                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.56f,
+                                    spotAlpha = if (surfaceStyle == "Soft Glass") 0.46f else 0.72f
                                 )
                                 .clip(CircleShape)
+                                .background(pillFillBrush, CircleShape)
+                                .let { m ->
+                                    if (sheenOn && surfaceStyle != "Solid") {
+                                        m.adaptiveGlassSheen(
+                                            cornerRadius = searchSize / 2,
+                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.24f else 0.20f,
+                                            isLight = isLight
+                                        )
+                                    } else m
+                                }
                                 .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onNavigateToSearch),
                             contentAlignment = Alignment.Center
                         ) {
@@ -960,7 +1142,7 @@ fun HomeScreen(
                                         .matchParentSize()
                                         .graphicsLayer {
                                             val vis = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
-                                            alpha = 0.62f * vis
+                                            alpha = if (surfaceStyle == "Liquid Glass") 0.24f * vis else 0.18f * vis
                                             scaleX = 1.4f
                                             scaleY = 1.4f
                                         }
@@ -969,7 +1151,7 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .border(1.25.dp, pillBorderBrush, CircleShape)
+                                    .border(pillBorderWidth, pillBorderBrush, CircleShape)
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -999,6 +1181,7 @@ fun HomeScreen(
                         searchButtonComposable()
                     }
                     brandWordmarkComposable()
+                }
                 }
             }
         }
@@ -1783,8 +1966,7 @@ private fun ReferenceKeepWatchingCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val isEpisodeImage = keepWatchingStyle == "Episode Image"
-    val wideBackdrop = keepWatchingStyle == "Wide Backdrop" || isEpisodeImage
+    val wideBackdrop = keepWatchingStyle != "Portrait"
     val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
         when {
             item.season != null && item.episode != null -> "S${item.season} E${item.episode}"
@@ -1808,7 +1990,6 @@ private fun ReferenceKeepWatchingCard(
     val cardWidth = if (wideBackdrop) 224.dp else 146.dp
     val ratio = if (wideBackdrop) 16f / 9f else 2f / 3f
     val imageUrl = when (keepWatchingStyle) {
-        "Episode Image" -> item.episodePosterUrl ?: item.backgroundUrl ?: item.posterUrl
         "Portrait" -> item.posterUrl ?: item.backgroundUrl
         else -> item.backgroundUrl ?: item.posterUrl
     }
