@@ -139,8 +139,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
     private val sharedCookieJar = InMemoryCookieJar()
     private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
     private val imageDispatcher = okhttp3.Dispatcher().apply {
-        maxRequests = 48
-        maxRequestsPerHost = 12
+        maxRequests = 24
+        maxRequestsPerHost = 6
     }
 
     @Volatile
@@ -197,7 +197,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.30)
+                    .maxSizePercent(0.20)
                     .build()
             }
             .diskCache {

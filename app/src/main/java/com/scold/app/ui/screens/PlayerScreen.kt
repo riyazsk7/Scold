@@ -844,18 +844,31 @@ fun PlayerOverlay(
         onDispose { exoPlayer.removeListener(listener) }
     }
 
-    LaunchedEffect(exoPlayer, request) {
-        var ticks = 0
+    LaunchedEffect(exoPlayer, request, isPlaying, controlsVisible) {
+        var elapsedMs = 0L
         while (true) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration
-            if (dur > 0L && dur != C.TIME_UNSET) durationMs = dur
-            ticks++
-            if (ticks % 10 == 0 && exoPlayer.isPlaying && durationMs > 0L) {
-                onSaveProgress(request, positionMs, durationMs)
+            val playing = exoPlayer.isPlaying
+            if (playing || controlsVisible) {
+                val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (curPos != positionMs) positionMs = curPos
+                val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+                if (curBuf != bufferedMs) bufferedMs = curBuf
+                val dur = exoPlayer.duration
+                if (dur > 0L && dur != C.TIME_UNSET && dur != durationMs) durationMs = dur
             }
-            delay(500L)
+            val stepMs = when {
+                playing && controlsVisible -> 400L
+                playing -> 1000L
+                else -> 1500L
+            }
+            if (playing && durationMs > 0L) {
+                elapsedMs += stepMs
+                if (elapsedMs >= 5000L) {
+                    elapsedMs = 0L
+                    onSaveProgress(request, positionMs, durationMs)
+                }
+            }
+            delay(stepMs)
         }
     }
 

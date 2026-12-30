@@ -331,7 +331,7 @@ fun HomeScreen(
                                 heroLogoUrls = state.heroLogoUrls,
                                 myListIds = myListIds,
                                 settings = s,
-                                scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
+                                scrollParallaxProvider = { if (s.homeHeroParallax) scrollParallax else 0f },
                                 hasTopCategoryBar = showCatBarTop,
                                 hasTopChrome = showTopChrome,
                                 onItemClick = onItemClick,
@@ -344,7 +344,7 @@ fun HomeScreen(
                                 heroLogoUrls = state.heroLogoUrls,
                                 myListIds = myListIds,
                                 settings = s,
-                                scrollParallaxPx = if (s.homeHeroParallax) scrollParallax else 0f,
+                                scrollParallaxProvider = { if (s.homeHeroParallax) scrollParallax else 0f },
                                 canvasBg = bgColor,
                                 onItemClick = onItemClick,
                                 onHeroPlay = onHeroPlay,
@@ -722,7 +722,6 @@ fun HomeScreen(
             val pillOnRight = s.homeTopSourcePillPosition == "Right"
             val pScale = s.homeSourcePillScale.coerceIn(0.75f, 1.35f)
             val heroBackdropForBlur = heroSlides.firstOrNull()?.let { it.backgroundUrl ?: it.posterUrl }
-            val heroBlurVisibility = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
 
             Row(
                 modifier = Modifier
@@ -745,7 +744,7 @@ fun HomeScreen(
                 val toneTint = ScoldColors.GlassWarmTint
                 val sheenOn = ScoldColors.opticalSheenEnabled
                 val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-                val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null && heroBlurVisibility > 0.02f
+                val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null
                 val topContentColor = if (isLight && !isDarkTone) ScoldColors.TextPrimary else Color.White
                 val accentStart = ScoldColors.Crimson
                 val accentMid = ScoldColors.GradientMid
@@ -950,15 +949,15 @@ fun HomeScreen(
                                 ScoldImage(
                                     url = heroBackdropForBlur,
                                     contentDescription = null,
-                                    sizePx = 120,
+                                    sizePx = 64,
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
-                                            alpha = 0.62f * heroBlurVisibility
+                                            val vis = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
+                                            alpha = 0.62f * vis
                                             scaleX = 1.4f
                                             scaleY = 1.4f
                                         }
-                                        .liquidBlur(20.dp)
                                 )
                             }
                             Box(
@@ -1207,7 +1206,7 @@ private fun ReferenceHeroCarousel(
     heroLogoUrls: Map<String, String> = emptyMap(),
     myListIds: Set<String>,
     settings: ScoldSettings,
-    scrollParallaxPx: Float,
+    scrollParallaxProvider: () -> Float,
     canvasBg: Color,
     onItemClick: (MediaItem) -> Unit,
     onHeroPlay: (MediaItem) -> Unit,
@@ -1329,13 +1328,12 @@ private fun ReferenceHeroCarousel(
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     alignment = if (item.backgroundUrl.isNullOrBlank()) Alignment.TopCenter else Alignment.Center,
-                    sizePx = 1440,
+                    sizePx = if (isEdgeBlur) 96 else 800,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            translationY = scrollParallaxPx * 0.35f
+                            translationY = scrollParallaxProvider() * 0.35f
                         }
-                        .let { m -> if (isEdgeBlur) m.liquidBlur(16.dp) else m }
                 )
                 if (isEdgeBlur || isPosterSplit) {
                     Row(
@@ -2768,7 +2766,7 @@ private fun ShowcaseHeroCarousel(
     heroLogoUrls: Map<String, String> = emptyMap(),
     myListIds: Set<String>,
     settings: ScoldSettings,
-    scrollParallaxPx: Float,
+    scrollParallaxProvider: () -> Float,
     hasTopCategoryBar: Boolean,
     hasTopChrome: Boolean,
     onItemClick: (MediaItem) -> Unit,
@@ -2888,11 +2886,11 @@ private fun ShowcaseHeroCarousel(
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
-                    sizePx = 1440,
+                    sizePx = 800,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val ty = scrollParallaxPx * 0.16f
+                            val ty = scrollParallaxProvider() * 0.16f
                             val overscan = if (size.height > 0f && kotlin.math.abs(ty) > 0.5f) {
                                 1f + (kotlin.math.abs(ty) * 2f / size.height) + 0.01f
                             } else 1f

@@ -1618,7 +1618,7 @@ private fun AppearanceSectionContent(
                                         size = 24.dp,
                                         color = if (selected) iconAccent else Color.White.copy(alpha = 0.85f),
                                         secondaryColor = Color.White,
-                                        isSpinning = true
+                                        isSpinning = selected
                                     )
                                 }
                                 Text(

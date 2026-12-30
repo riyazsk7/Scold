@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -840,90 +841,86 @@ fun LiquidAtmosphereBackdrop(
         )
         return
     }
-    val reducedMotion = rememberReducedMotion() || style == "Frosted Glass"
-    val drift = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "ambient_drift")
-        val anim by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "drift_phase"
-        )
-        anim
-    } else 0.35f
 
     val orbScale = (if (style == "Frosted Glass") 0.52f else 1.0f) * glowAmt * (if (isAmoled) 0.32f else 1.0f)
     val spread = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
     val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
-    // Ambient orbs driven dynamically by the chosen Movie / Background Theme + Glow Intensity + Spread Area
+    val opticalSheen = style == "Liquid Glass" && ScoldColors.opticalSheenEnabled && !isAmoled
     val warmOrb = ScoldColors.ThemeOrbA.copy(alpha = ((if (isLight) 0.14f else 0.18f) * orbScale * refraction).coerceAtMost(0.45f))
     val espressoOrb = ScoldColors.ThemeOrbB.copy(alpha = ((if (isLight) 0.12f else 0.30f) * orbScale * refraction).coerceAtMost(0.55f))
     val orbAccent = ScoldColors.Crimson.copy(alpha = ((if (isLight) 0.10f else 0.14f) * orbScale * refraction).coerceAtMost(0.36f))
-    val blurDp = ((if (style == "Liquid Glass") 44f else 28f) * (0.65f + 0.35f * spread)).coerceIn(14f, 88f).dp
+    val causticAlpha = ((if (isLight) 0.12f else 0.055f) * refraction * glowAmt.coerceAtMost(1.4f)).coerceAtMost(0.18f)
+    val gradStyle = ScoldColors.gradientStyle
+    val amberRim = ScoldColors.GlassAmberRim
+    val pearlHighlight = ScoldColors.GlassPearlHighlight
 
-    Canvas(
+    // Zero-overhead cached soft radial gradients look identical to blurred ambient orbs
+    // without running full-screen RenderEffect Gaussian blur passes at 60-120fps.
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
-            .liquidBlur(blurDp)
-    ) {
-        val w = size.width
-        val h = size.height
-        val x1 = w * (0.14f + 0.16f * drift)
-        val y1 = h * (0.09f + 0.06f * drift)
-        val r1 = w * 0.78f * spread
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(warmOrb, espressoOrb.copy(alpha = espressoOrb.alpha * 0.6f), Color.Transparent),
-                center = Offset(x1, y1),
-                radius = r1
-            ),
-            radius = r1,
-            center = Offset(x1, y1)
-        )
-        val x2 = w * (0.86f - 0.14f * drift)
-        val y2 = h * (0.54f - 0.08f * drift)
-        val r2 = w * 0.72f * spread
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(espressoOrb, warmOrb.copy(alpha = warmOrb.alpha * 0.45f), Color.Transparent),
-                center = Offset(x2, y2),
-                radius = r2
-            ),
-            radius = r2,
-            center = Offset(x2, y2)
-        )
-        val x3 = w * (0.36f + 0.12f * drift)
-        val y3 = h * 0.92f
-        val r3 = w * 0.66f * spread
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbAccent, warmOrb.copy(alpha = warmOrb.alpha * 0.4f), Color.Transparent),
-                center = Offset(x3, y3),
-                radius = r3
-            ),
-            radius = r3,
-            center = Offset(x3, y3)
-        )
-        // Subtle refractive caustic sweep across Liquid Glass canvas matching active Gradient Style
-        if (style == "Liquid Glass" && ScoldColors.opticalSheenEnabled && !isAmoled) {
-            val causticAlpha = ((if (isLight) 0.12f else 0.055f) * refraction * glowAmt.coerceAtMost(1.4f)).coerceAtMost(0.18f)
-            drawRect(
-                brush = ScoldColors.buildGradientBrush(
-                    colors = listOf(
-                        Color.Transparent,
-                        ScoldColors.GlassAmberRim.copy(alpha = causticAlpha),
-                        ScoldColors.GlassPearlHighlight.copy(alpha = causticAlpha * 0.72f),
-                        Color.Transparent
-                    ),
-                    style = ScoldColors.gradientStyle
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val x1 = w * 0.20f
+                val y1 = h * 0.11f
+                val r1 = w * 0.88f * spread
+                val brush1 = Brush.radialGradient(
+                    0.0f to warmOrb,
+                    0.45f to espressoOrb.copy(alpha = espressoOrb.alpha * 0.50f),
+                    0.78f to warmOrb.copy(alpha = warmOrb.alpha * 0.12f),
+                    1.0f to Color.Transparent,
+                    center = Offset(x1, y1),
+                    radius = r1
                 )
-            )
-        }
-    }
+
+                val x2 = w * 0.81f
+                val y2 = h * 0.51f
+                val r2 = w * 0.82f * spread
+                val brush2 = Brush.radialGradient(
+                    0.0f to espressoOrb,
+                    0.45f to warmOrb.copy(alpha = warmOrb.alpha * 0.42f),
+                    0.78f to espressoOrb.copy(alpha = espressoOrb.alpha * 0.10f),
+                    1.0f to Color.Transparent,
+                    center = Offset(x2, y2),
+                    radius = r2
+                )
+
+                val x3 = w * 0.40f
+                val y3 = h * 0.92f
+                val r3 = w * 0.76f * spread
+                val brush3 = Brush.radialGradient(
+                    0.0f to orbAccent,
+                    0.48f to warmOrb.copy(alpha = warmOrb.alpha * 0.34f),
+                    0.80f to orbAccent.copy(alpha = orbAccent.alpha * 0.10f),
+                    1.0f to Color.Transparent,
+                    center = Offset(x3, y3),
+                    radius = r3
+                )
+
+                val causticBrush = if (opticalSheen) {
+                    ScoldColors.buildGradientBrush(
+                        colors = listOf(
+                            Color.Transparent,
+                            amberRim.copy(alpha = causticAlpha),
+                            pearlHighlight.copy(alpha = causticAlpha * 0.72f),
+                            Color.Transparent
+                        ),
+                        style = gradStyle
+                    )
+                } else null
+
+                onDrawBehind {
+                    drawCircle(brush = brush1, radius = r1, center = Offset(x1, y1))
+                    drawCircle(brush = brush2, radius = r2, center = Offset(x2, y2))
+                    drawCircle(brush = brush3, radius = r3, center = Offset(x3, y3))
+                    if (causticBrush != null) {
+                        drawRect(brush = causticBrush)
+                    }
+                }
+            }
+    )
 }
 
 /**

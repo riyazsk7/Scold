@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyHighRefreshRate(enabled: Boolean) {
+    internal fun applyHighRefreshRate(enabled: Boolean) {
         runCatching {
             val params = window.attributes
             if (!enabled) {
@@ -317,8 +317,15 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     val showSectionPage = state.activeHomeSectionPage != null
 
     val hostActivity = context as? android.app.Activity
-    LaunchedEffect(showPlayer, state.settings.fullscreenOrientation) {
+    LaunchedEffect(showPlayer, state.settings.fullscreenOrientation, state.settings.highRefreshRate120Hz) {
         if (showPlayer) {
+            hostActivity?.window?.let { win ->
+                val lp = win.attributes
+                if (lp.preferredDisplayModeId != 0) {
+                    lp.preferredDisplayModeId = 0
+                    win.attributes = lp
+                }
+            }
             hostActivity?.requestedOrientation = when (state.settings.fullscreenOrientation) {
                 "Landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 "Reverse" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
@@ -331,6 +338,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             }
         } else {
             hostActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (hostActivity is MainActivity) {
+                hostActivity.applyHighRefreshRate(state.settings.highRefreshRate120Hz)
+            }
             hostActivity?.window?.let { win ->
                 WindowCompat.getInsetsController(win, win.decorView)
                     .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())

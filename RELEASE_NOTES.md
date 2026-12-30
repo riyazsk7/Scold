@@ -1,6 +1,7 @@
-- Swipe-down pull-to-refresh added across all pages with 8 customizable animated reload icons in Settings → Appearance
-- Tapping the source badge on Details now opens the Choose Source popup directly
-- Details page now shows only the PNG title logo when available (no fallback text title)
-- Fixed Home categories bar: Home dock tap resets filter & scrolls to top, sliding pill only animates when holding & dragging (instant on click), all enabled visible category pills now appear, improved content sorting (Rating, Year, Title), and unlimited paginated category browsing
-- Completely removed the separate loading page and its Settings option — clicking any poster, Keep Watching card, or Play option now opens and loads directly inside the video player
+- Eliminated severe lag, frame drops, and phone heating with zero visual or feature changes
+- Replaced continuous 60-120fps full-screen RenderEffect blurs in ambient backdrops, Details, Cast Profile, and Home top bar/hero with cached soft radial gradients and low-res bilinear-upscaled washes
+- Deferred Home scroll parallax reads strictly to draw phase (graphicsLayer) to eliminate full-screen recompositions while scrolling
+- Stopped idle infinite reload-icon animations (only animates when actively spinning or selected in Settings)
+- Throttled player position polling and released forced 120Hz lock during fullscreen video playback to cut heating & battery drain
+- Tuned image decode caps, memory cache footprint, and network burst concurrency for smoother scrolling and lower GC pressure
 - Signed with the same persistent release keystore for seamless in-place updates

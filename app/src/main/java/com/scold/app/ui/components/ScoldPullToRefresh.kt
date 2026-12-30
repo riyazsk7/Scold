@@ -186,36 +186,49 @@ fun ReloadIconGraphic(
     pullProgress: Float = 1f
 ) {
     val reducedMotion = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "reload_icon_$style")
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reload_spin"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reload_pulse"
-    )
-    val wave by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reload_wave"
-    )
+    val animateNow = isSpinning && !reducedMotion
 
-    val activeSpin = if (isSpinning && !reducedMotion) spin else pullProgress * 270f
+    val activeSpin = if (animateNow && style != "Pulse" && style != "Bounce Dots" && style != "Bars") {
+        val transition = rememberInfiniteTransition(label = "reload_spin_$style")
+        val spin by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reload_spin"
+        )
+        spin
+    } else pullProgress * 270f
+
+    val pulse = if (animateNow && style == "Pulse") {
+        val transition = rememberInfiniteTransition(label = "reload_pulse")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reload_pulse_val"
+        )
+        p
+    } else pullProgress * 0.8f
+
+    val wave = if (animateNow && (style == "Bounce Dots" || style == "Bars")) {
+        val transition = rememberInfiniteTransition(label = "reload_wave_$style")
+        val w by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reload_wave_val"
+        )
+        w
+    } else 0f
 
     when (style) {
         "Orbit" -> {
@@ -249,7 +262,7 @@ fun ReloadIconGraphic(
         }
 
         "Pulse" -> {
-            val p1 = if (isSpinning && !reducedMotion) pulse else pullProgress * 0.8f
+            val p1 = pulse
             val p2 = (p1 + 0.5f) % 1f
             Canvas(modifier = modifier.size(size)) {
                 val maxR = this.size.minDimension * 0.46f

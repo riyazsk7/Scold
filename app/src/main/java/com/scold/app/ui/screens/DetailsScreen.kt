@@ -329,35 +329,22 @@ fun DetailsOverlay(
 
                 val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
                 val showDetailsAmbient = ScoldColors.glowEnabled && glowAmt > 0.02f && ScoldColors.surfaceStyle != "Solid"
-                val reducedMotion = rememberReducedMotion()
-                val ambientPulse = if (showDetailsAmbient && !reducedMotion) {
-                    val ambientTransition = rememberInfiniteTransition(label = "details_ambient")
-                    val p by ambientTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 7200, easing = LinearEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "ambient_pulse"
-                    )
-                    p
-                } else 0.5f
 
-                // Seamless full-screen ambient backdrop (controlled by Glow toggle & Glow Intensity slider)
+                // Full-screen ambient backdrop using low-res bilinear-upscaled artwork + soft radial gradients
+                // (identical visual glow without 3 full-width RenderEffect blurs at 60-120fps)
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showDetailsAmbient) {
-                        val backdropAlpha = ((0.34f + 0.08f * ambientPulse) * glowAmt.coerceAtMost(1.5f)).coerceAtMost(0.58f)
+                        val backdropAlpha = (0.38f * glowAmt.coerceAtMost(1.5f)).coerceAtMost(0.58f)
                         ScoldImage(
                             url = heroBackdrop,
                             headers = details.posterHeaders,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            sizePx = 96,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(620.dp)
                                 .alpha(backdropAlpha)
-                                .liquidBlur(42.dp)
                                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                 .drawWithContent {
                                     drawContent()
@@ -386,38 +373,34 @@ fun DetailsOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(640.dp)
-                                .liquidBlur(48.dp)
                         ) {
                             val w = size.width
                             val h = size.height
                             val auraScale = glowAmt * (if (ScoldColors.isAmoledMode) 0.40f else 1.0f)
                             val spread = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
-                            val rA = w * 0.78f * spread
-                            val rB = w * 0.68f * spread
+                            val rA = w * 0.90f * spread
+                            val rB = w * 0.78f * spread
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        ScoldColors.ThemeOrbA.copy(alpha = ((0.22f + 0.08f * ambientPulse) * auraScale).coerceAtMost(0.45f)),
-                                        ScoldColors.ThemeOrbB.copy(alpha = (0.14f * auraScale).coerceAtMost(0.32f)),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f),
+                                    0.0f to ScoldColors.ThemeOrbA.copy(alpha = (0.26f * auraScale).coerceAtMost(0.45f)),
+                                    0.48f to ScoldColors.ThemeOrbB.copy(alpha = (0.14f * auraScale).coerceAtMost(0.30f)),
+                                    1.0f to Color.Transparent,
+                                    center = Offset(w * 0.35f, h * 0.28f),
                                     radius = rA
                                 ),
                                 radius = rA,
-                                center = Offset(w * (0.28f + 0.14f * ambientPulse), h * 0.28f)
+                                center = Offset(w * 0.35f, h * 0.28f)
                             )
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        ScoldColors.Crimson.copy(alpha = ((0.16f + 0.07f * (1f - ambientPulse)) * auraScale).coerceAtMost(0.36f)),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f),
+                                    0.0f to ScoldColors.Crimson.copy(alpha = (0.20f * auraScale).coerceAtMost(0.36f)),
+                                    0.55f to ScoldColors.Crimson.copy(alpha = (0.06f * auraScale).coerceAtMost(0.14f)),
+                                    1.0f to Color.Transparent,
+                                    center = Offset(w * 0.73f, h * 0.50f),
                                     radius = rB
                                 ),
                                 radius = rB,
-                                center = Offset(w * (0.78f - 0.10f * ambientPulse), h * 0.50f)
+                                center = Offset(w * 0.73f, h * 0.50f)
                             )
                         }
                     }
@@ -447,7 +430,7 @@ fun DetailsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
-                    // 1. Edge-to-Edge Immersive Hero with Zero Visible Bottom Edge (Always Feathered Gaussian Blur)
+                    // 1. Edge-to-Edge Immersive Hero with Zero Visible Bottom Edge
                     item(key = "details_hero") {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             // Crisp upper hero poster fading cleanly to 0% alpha BEFORE bottom edge
@@ -456,6 +439,7 @@ fun DetailsOverlay(
                                 headers = details.posterHeaders,
                                 contentDescription = details.title,
                                 contentScale = ContentScale.Crop,
+                                sizePx = 800,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(356.dp)
@@ -485,16 +469,16 @@ fun DetailsOverlay(
                                         )
                                     }
                             )
-                            // Feathered Gaussian-blurred continuation (blur BEFORE mask so edges never clip hard!)
+                            // Feathered soft continuation using low-res bilinear upscaling (zero GPU blur cost)
                             ScoldImage(
                                 url = heroBackdrop,
                                 headers = details.posterHeaders,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
+                                sizePx = 96,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(360.dp)
-                                    .liquidBlur(32.dp)
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                     }

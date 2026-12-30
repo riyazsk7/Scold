@@ -162,13 +162,11 @@ fun CastProfileOverlay(
                     url = photoUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    sizePx = 96,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(440.dp)
                         .alpha(0.36f)
-                        .let {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(34.dp) else it
-                        }
                 )
                 Box(
                     modifier = Modifier

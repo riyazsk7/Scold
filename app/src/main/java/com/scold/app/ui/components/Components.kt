@@ -240,9 +240,8 @@ fun ScoldImage(
                 .precision(coil.size.Precision.INEXACT)
                 .allowHardware(true)
                 .apply {
-                    if (sizePx != null && sizePx > 0) {
-                        size(sizePx)
-                    }
+                    val decodeCap = sizePx?.takeIf { it > 0 } ?: 720
+                    size(decodeCap)
                     if (headers.isNotEmpty()) {
                         headers.forEach { (k, v) ->
                             if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
