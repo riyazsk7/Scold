@@ -11,6 +11,7 @@ import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.RemotePlugin
 import com.scold.app.data.model.RepoEntry
 import com.scold.app.data.model.ScoldSettings
+import com.scold.app.data.model.StoredUpdateMeta
 import com.scold.app.data.model.SyncPayload
 import com.scold.app.data.model.UserAccount
 import java.io.File
@@ -120,6 +121,8 @@ class ScoldStore(context: Context) {
         val hasGlowKey = rawText?.contains("\"glowEnabled\"") == true
         val hasSheenKey = rawText?.contains("\"opticalSheenEnabled\"") == true
         val hasGlowIntensityKey = rawText?.contains("\"glowIntensity\"") == true
+        val hasAutoUpdateKey = rawText?.contains("\"autoCheckAppUpdates\"") == true
+        val hasNotifyUpdatesKey = rawText?.contains("\"notifyUpdates\"") == true
         val removedWarmTones = setOf("Smoked Amber", "Bronze Dusk", "Champagne Gold")
         val resolvedTone = parsed.glassColorTone?.takeIf { it.isNotBlank() && it !in removedWarmTones } ?: "Dark Translucent"
         return sanitizeSettings(
@@ -127,6 +130,8 @@ class ScoldStore(context: Context) {
                 glowEnabled = if (hasGlowKey) parsed.glowEnabled else true,
                 opticalSheenEnabled = if (hasSheenKey) parsed.opticalSheenEnabled else true,
                 glowIntensity = if (hasGlowIntensityKey) parsed.glowIntensity.coerceIn(0f, 2.0f) else 1.0f,
+                autoCheckAppUpdates = if (hasAutoUpdateKey) parsed.autoCheckAppUpdates else true,
+                notifyUpdates = if (hasNotifyUpdatesKey) parsed.notifyUpdates else true,
                 glassColorTone = resolvedTone,
                 detailsAmbientEnabled = true,
                 detailsPosterBlurEnabled = true
@@ -415,5 +420,18 @@ class ScoldStore(context: Context) {
             sourceRecords = parsed.sourceRecords ?: emptyMap(),
             installedPlugins = parsed.installedPlugins ?: emptyList()
         )
+    }
+
+    // --- In-App Update Metadata ---
+
+    fun loadAppUpdateMeta(): StoredUpdateMeta = synchronized(ioLock) {
+        val target = file("app_update_meta.json")
+        if (!target.exists()) return@synchronized StoredUpdateMeta()
+        runCatching { gson.fromJson(target.readText(), StoredUpdateMeta::class.java) }
+            .getOrNull() ?: StoredUpdateMeta()
+    }
+
+    fun saveAppUpdateMeta(meta: StoredUpdateMeta) {
+        writeJsonFile(file("app_update_meta.json"), meta)
     }
 }

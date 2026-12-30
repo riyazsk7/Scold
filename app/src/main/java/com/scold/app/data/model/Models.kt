@@ -532,7 +532,9 @@ data class ScoldSettings(
     val autoCheckRepoUpdates: Boolean = true,
     val useMirrorFallback: Boolean = true,
     val showNsfwRepos: Boolean = false,
-    val autoSyncOnChange: Boolean = true
+    val autoSyncOnChange: Boolean = true,
+    // 11. App Updates
+    val autoCheckAppUpdates: Boolean = true
 ) {
     companion object {
         const val DEFAULT_REPO_DIRECTORY_URL =
@@ -568,4 +570,47 @@ data class PlayerLaunchRequest(
     val savedSubtitleLang: String? = null,
     val savedPlaybackSpeed: Float? = null,
     val savedResizeMode: Int? = null
+)
+
+enum class AppUpdateStatus {
+    IDLE,
+    CHECKING,
+    UP_TO_DATE,
+    AVAILABLE,
+    DOWNLOADING,
+    READY_TO_INSTALL,
+    NEEDS_INSTALL_PERMISSION,
+    ERROR
+}
+
+data class AppUpdateInfo(
+    val versionName: String,
+    val tagName: String,
+    val title: String,
+    val downloadUrl: String,
+    val releaseUrl: String,
+    val apkSizeBytes: Long = 0L,
+    val sha256: String? = null,
+    val publishedAt: String? = null,
+    val summaryNote: String = "",
+    val fullNotes: String = ""
+)
+
+data class AppUpdateState(
+    val status: AppUpdateStatus = AppUpdateStatus.IDLE,
+    val availableUpdate: AppUpdateInfo? = null,
+    val downloadedApkPath: String? = null,
+    val downloadProgress: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val lastCheckedMs: Long = 0L,
+    val errorMessage: String? = null,
+    val showAlertDialog: Boolean = false
+)
+
+data class StoredUpdateMeta(
+    val lastCheckedMs: Long = 0L,
+    val lastNotifiedVersion: String = "",
+    val dismissedVersion: String = "",
+    val cachedUpdate: AppUpdateInfo? = null
 )

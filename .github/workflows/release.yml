@@ -13,7 +13,11 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: "Release tag (e.g. v3.16.2). Defaults to app versionName."
+        description: "Release tag (e.g. v3.17.0). Defaults to app versionName."
+        type: string
+        required: false
+      release_notes:
+        description: "Optional simple What's New notes (defaults to RELEASE_NOTES.md)."
         type: string
         required: false
 
@@ -112,6 +116,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_INPUT: ${{ inputs.release_tag }}
+          NOTES_INPUT: ${{ inputs.release_notes }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           APK_SIZE: ${{ steps.meta.outputs.apk_size }}
@@ -126,7 +131,18 @@ jobs:
           else
             TAG="v${VERSION_NAME}"
           fi
+          WHATS_NEW=""
+          if [ -n "${NOTES_INPUT:-}" ]; then
+            WHATS_NEW="$NOTES_INPUT"
+          elif [ -f RELEASE_NOTES.md ] && [ -s RELEASE_NOTES.md ]; then
+            WHATS_NEW="$(cat RELEASE_NOTES.md)"
+          else
+            WHATS_NEW="$(git log -1 --pretty=%B | sed '/^$/d' | head -n 5)"
+          fi
           NOTES="$(cat <<EOF
+          ## What's New
+          ${WHATS_NEW}
+
           ## Download
           - Attached below: **\`Scold.apk\`** (signed with persistent release keystore)
           - **Version:** \`${VERSION_NAME}\` (\`versionCode ${VERSION_CODE}\`)

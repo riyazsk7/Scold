@@ -133,6 +133,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var authSyncManager: AuthSyncManager
         private set
+    lateinit var appUpdateManager: com.scold.app.data.update.AppUpdateManager
+        private set
 
     private val sharedCookieJar = InMemoryCookieJar()
     private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
@@ -175,6 +177,11 @@ class ScoldApp : Application(), ImageLoaderFactory {
             userAgentProvider = { activeUserAgent }
         )
         authSyncManager = AuthSyncManager(
+            context = this,
+            store = store,
+            clientProvider = { httpClient }
+        )
+        appUpdateManager = com.scold.app.data.update.AppUpdateManager(
             context = this,
             store = store,
             clientProvider = { httpClient }

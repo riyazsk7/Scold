@@ -235,6 +235,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
+        runCatching { viewModel.onAppUpdatePermissionReturned() }
     }
 
     override fun onDestroy() {
@@ -246,10 +247,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleRepoDeepLink(intent)
     }
 
     private fun handleRepoDeepLink(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.scold.app.data.update.AppUpdateManager.EXTRA_OPEN_APP_UPDATE, false) == true) {
+            intent.removeExtra(com.scold.app.data.update.AppUpdateManager.EXTRA_OPEN_APP_UPDATE)
+            viewModel.openAppUpdateDialog()
+            return
+        }
         val data = intent?.dataString ?: return
         if (data.startsWith("cloudstreamrepo://", ignoreCase = true) ||
             data.startsWith("scoldrepo://", ignoreCase = true)
@@ -650,7 +657,12 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onResetSettings = viewModel::resetSettingsToDefault,
                     onRefreshStorageStats = viewModel::refreshStorageStats,
                     onPreviewStartupAnimation = { previewingStartupAnim = true },
-                    onOpenRepos = { subOverlay = SubOverlay.Repos }
+                    onOpenRepos = { subOverlay = SubOverlay.Repos },
+                    onCheckAppUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                    onStartAppUpdateDownload = { viewModel.startAppUpdateDownload(context) },
+                    onCancelAppUpdateDownload = viewModel::cancelAppUpdateDownload,
+                    onInstallAppUpdate = { viewModel.installAppUpdate(context) },
+                    onOpenAppUpdateDialog = viewModel::openAppUpdateDialog
                 )
             }
         }
@@ -933,6 +945,22 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     )
                 }
             }
+        }
+
+        // In-App Update Alert Modal (triggered automatically on new release, notification tap, or Settings)
+        AnimatedVisibility(
+            visible = state.appUpdate.showAlertDialog && state.appUpdate.availableUpdate != null && !showLaunchSplash && !previewingStartupAnim,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(140))
+        ) {
+            com.scold.app.ui.components.AppUpdateAlertDialog(
+                updateState = state.appUpdate,
+                onStartDownload = { viewModel.startAppUpdateDownload(context) },
+                onCancelDownload = viewModel::cancelAppUpdateDownload,
+                onInstallNow = { viewModel.installAppUpdate(context) },
+                onGrantInstallPermission = { viewModel.openAppUpdateInstallPermission(context) },
+                onDismiss = viewModel::dismissAppUpdateDialog
+            )
         }
 
         // Cinematic APK Opening Animation (with synthesized sound & live Settings preview)

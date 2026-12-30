@@ -283,7 +283,12 @@ fun SettingsScreen(
     onResetSettings: () -> Unit,
     onRefreshStorageStats: () -> Unit,
     onPreviewStartupAnimation: () -> Unit = {},
-    onOpenRepos: () -> Unit = {}
+    onOpenRepos: () -> Unit = {},
+    onCheckAppUpdates: () -> Unit = {},
+    onStartAppUpdateDownload: () -> Unit = {},
+    onCancelAppUpdateDownload: () -> Unit = {},
+    onInstallAppUpdate: () -> Unit = {},
+    onOpenAppUpdateDialog: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -666,6 +671,86 @@ fun SettingsScreen(
                     }
                 }
 
+                val pendingUpdate = state.appUpdate.availableUpdate
+                if (pendingUpdate != null && searchQuery.isBlank()) {
+                    item(key = "settings_update_banner", contentType = "update_banner") {
+                        com.scold.app.ui.components.LiquidGlassPanel(
+                            elevated = true,
+                            shape = RoundedCornerShape(22.dp),
+                            cornerRadiusForSheen = 22.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenAppUpdateDialog() }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                ScoldColors.Crimson.copy(alpha = 0.22f),
+                                                ScoldColors.AccentEnd.copy(alpha = 0.14f)
+                                            )
+                                        )
+                                    )
+                                    .padding(horizontal = 15.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(ScoldColors.AccentBrush),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Scold v${pendingUpdate.versionName} Available",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ScoldColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = pendingUpdate.summaryNote
+                                            .lineSequence()
+                                            .firstOrNull()
+                                            ?.removePrefix("•")
+                                            ?.trim()
+                                            ?.ifBlank { "Tap to view details & update" }
+                                            ?: "Tap to view details & update",
+                                        fontSize = 11.5.sp,
+                                        color = ScoldColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ScoldColors.TextPrimary
+                                ) {
+                                    Text(
+                                        text = if (state.appUpdate.status == com.scold.app.data.model.AppUpdateStatus.READY_TO_INSTALL) "Install" else "Update",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ScoldColors.Background,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 val grouped = if (searchQuery.isBlank()) {
                     filteredSections.groupBy { it.group }
                 } else {
@@ -690,6 +775,7 @@ fun SettingsScreen(
                             ) {
                                 Column {
                                     itemsInGroup.forEachIndexed { idx, item ->
+                                        val isUpdateBadge = item == SettingsSection.About && pendingUpdate != null
                                         val liveTag = when (item) {
                                             SettingsSection.Appearance -> state.settings.uiSurfaceStyle
                                             SettingsSection.Dock -> state.settings.dockStyle
@@ -700,7 +786,7 @@ fun SettingsScreen(
                                             SettingsSection.SubtitlesAudio -> state.settings.preferredSubtitleLanguage
                                             SettingsSection.StoragePerformance -> formatBytes(state.cacheSizeBytes)
                                             SettingsSection.Extensions -> "${state.installedPlugins.size} installed"
-                                            SettingsSection.About -> "v${BuildConfig.VERSION_NAME}"
+                                            SettingsSection.About -> if (pendingUpdate != null) "Update v${pendingUpdate.versionName}" else "v${BuildConfig.VERSION_NAME}"
                                             else -> null
                                         }
                                         Row(
@@ -752,12 +838,16 @@ fun SettingsScreen(
                                                     modifier = Modifier
                                                         .clip(CircleShape)
                                                         .background(
-                                                            if (ScoldColors.isLightMode) Color(0x140E121B)
-                                                            else Color.White.copy(alpha = 0.08f)
+                                                            when {
+                                                                isUpdateBadge -> ScoldColors.CrimsonSoft
+                                                                ScoldColors.isLightMode -> Color(0x140E121B)
+                                                                else -> Color.White.copy(alpha = 0.08f)
+                                                            }
                                                         )
                                                         .border(
                                                             0.6.dp,
-                                                            ScoldColors.Border.copy(alpha = 0.8f),
+                                                            if (isUpdateBadge) ScoldColors.CrimsonBright.copy(alpha = 0.65f)
+                                                            else ScoldColors.Border.copy(alpha = 0.8f),
                                                             CircleShape
                                                         )
                                                         .padding(horizontal = 9.dp, vertical = 4.dp)
@@ -766,7 +856,7 @@ fun SettingsScreen(
                                                         liveTag,
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = ScoldColors.TextSecondary,
+                                                        color = if (isUpdateBadge) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
                                                         maxLines = 1
                                                     )
                                                 }
@@ -965,14 +1055,13 @@ fun SettingsScreen(
                         SettingsSection.About -> item {
                             AboutSectionContent(
                                 state = state,
+                                onUpdateSettings = onUpdateSettings,
                                 onShowErrorLogs = { showErrorLogDialog = true },
-                                onCheckUpdates = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/riyazsk7/Scold/releases"))
-                                        )
-                                    }
-                                },
+                                onCheckUpdates = onCheckAppUpdates,
+                                onStartUpdateDownload = onStartAppUpdateDownload,
+                                onCancelUpdateDownload = onCancelAppUpdateDownload,
+                                onInstallUpdate = onInstallAppUpdate,
+                                onOpenUpdateDialog = onOpenAppUpdateDialog,
                                 onShowLicenses = {
                                     infoDialog = "Open-Source Licenses" to
                                         "Scold is built with amazing open-source software:\n\n" +
@@ -3646,8 +3735,13 @@ private fun ExtensionsSectionContent(
 @Composable
 private fun AboutSectionContent(
     state: ScoldUiState,
+    onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onShowErrorLogs: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onStartUpdateDownload: () -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onShowLicenses: () -> Unit,
     onShowTerms: () -> Unit,
     onShowPrivacyPolicy: () -> Unit,
@@ -3655,8 +3749,183 @@ private fun AboutSectionContent(
     onResetSettings: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // --- ULTRA-PREMIUM ABOUT SCOLD HERO CARD ---
         val context = LocalContext.current
+        val upd = state.appUpdate
+        val info = upd.availableUpdate
+        val isChecking = upd.status == com.scold.app.data.model.AppUpdateStatus.CHECKING
+        val isDownloading = upd.status == com.scold.app.data.model.AppUpdateStatus.DOWNLOADING
+        val isReady = upd.status == com.scold.app.data.model.AppUpdateStatus.READY_TO_INSTALL
+        val needsPerm = upd.status == com.scold.app.data.model.AppUpdateStatus.NEEDS_INSTALL_PERMISSION
+
+        // --- IN-APP UPDATE CARD ---
+        SettingsCard("App Update") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = when {
+                            isChecking -> "Checking for updates…"
+                            info != null && isDownloading -> "Downloading v${info.versionName}…"
+                            info != null && isReady -> "v${info.versionName} Ready to Install"
+                            info != null && needsPerm -> "Permission Needed for v${info.versionName}"
+                            info != null -> "Update Available: v${info.versionName}"
+                            upd.status == com.scold.app.data.model.AppUpdateStatus.UP_TO_DATE -> "You're up to date"
+                            upd.status == com.scold.app.data.model.AppUpdateStatus.ERROR -> "Update check failed"
+                            else -> "Current: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+                        },
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (info != null) ScoldColors.CrimsonBright else ScoldColors.TextPrimary
+                    )
+                    Text(
+                        text = when {
+                            info != null -> buildString {
+                                append("v${BuildConfig.VERSION_NAME} → v${info.versionName}")
+                                val sz = com.scold.app.data.update.AppUpdateManager.formatFileSize(info.apkSizeBytes)
+                                if (sz.isNotBlank()) append("  ·  $sz")
+                                if (!info.publishedAt.isNullOrBlank()) append("  ·  ${info.publishedAt}")
+                            }
+                            !upd.errorMessage.isNullOrBlank() -> upd.errorMessage
+                            else -> "Checks GitHub Releases automatically for signed APK updates"
+                        },
+                        fontSize = 11.5.sp,
+                        color = if (!upd.errorMessage.isNullOrBlank() && info == null) ScoldColors.Danger else ScoldColors.TextSecondary
+                    )
+                }
+            }
+
+            if (info != null) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ScoldColors.GlassFill,
+                    border = BorderStroke(0.75.dp, ScoldColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "What's New",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ScoldColors.TextPrimary
+                        )
+                        Text(
+                            text = info.summaryNote.ifBlank { "Performance improvements and bug fixes." },
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = ScoldColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (isDownloading) {
+                Spacer(Modifier.height(10.dp))
+                val pct = (upd.downloadProgress * 100f).toInt().coerceIn(0, 100)
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { upd.downloadProgress.coerceIn(0f, 1f) },
+                    color = ScoldColors.CrimsonBright,
+                    trackColor = ScoldColors.Border,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${com.scold.app.data.update.AppUpdateManager.formatFileSize(upd.downloadedBytes).ifBlank { "0 KB" }} / ${com.scold.app.data.update.AppUpdateManager.formatFileSize(upd.totalBytes)}  ($pct%)",
+                    fontSize = 11.sp,
+                    color = ScoldColors.TextSecondary
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when {
+                    isDownloading -> {
+                        OutlinedButton(
+                            onClick = onCancelUpdateDownload,
+                            shape = CircleShape,
+                            border = BorderStroke(0.9.dp, ScoldColors.Border),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text("Cancel Download", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        }
+                    }
+                    isReady || needsPerm -> {
+                        Button(
+                            onClick = onInstallUpdate,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text("Install v${info?.versionName.orEmpty()}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenUpdateDialog,
+                            shape = CircleShape,
+                            border = BorderStroke(0.9.dp, ScoldColors.Border),
+                            modifier = Modifier.height(42.dp)
+                        ) {
+                            Text("Details", color = ScoldColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        }
+                    }
+                    info != null -> {
+                        Button(
+                            onClick = onStartUpdateDownload,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Update Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onCheckUpdates,
+                            enabled = !isChecking,
+                            shape = CircleShape,
+                            border = BorderStroke(0.9.dp, ScoldColors.Border),
+                            modifier = Modifier.height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = onCheckUpdates,
+                            enabled = !isChecking,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isChecking) "Checking…" else "Check for Updates", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
+            ToggleRow("Auto-check on Startup", "Automatically detect new APK releases", state.settings.autoCheckAppUpdates) { v ->
+                onUpdateSettings { it.copy(autoCheckAppUpdates = v) }
+            }
+            ToggleRow("Update Notifications", "Send alert with details & What's New note", state.settings.notifyUpdates) { v ->
+                onUpdateSettings { it.copy(notifyUpdates = v) }
+            }
+        }
+
+        // --- ULTRA-PREMIUM ABOUT SCOLD HERO CARD ---
         com.scold.app.ui.components.LiquidGlassPanel(
             elevated = true,
             shape = RoundedCornerShape(28.dp),

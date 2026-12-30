@@ -157,7 +157,9 @@ data class ScoldUiState(
     // In-Home "View more" unlimited section page state
     val activeHomeSectionPage: HomeSectionPageState? = null,
     // Cast Profile overlay state (real bio + full Movies/Series filmography)
-    val castProfile: CastProfileState? = null
+    val castProfile: CastProfileState? = null,
+    // In-app APK update state
+    val appUpdate: com.scold.app.data.model.AppUpdateState = com.scold.app.data.model.AppUpdateState()
 )
 
 data class HomeSectionPageState(
@@ -178,6 +180,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private val tempStore = app.selectedSourceTempStore
     private val downloadManager = app.downloadManager
     private val authSyncManager = app.authSyncManager
+    private val appUpdateManager = app.appUpdateManager
 
     private val _uiState = MutableStateFlow(ScoldUiState())
     val uiState: StateFlow<ScoldUiState> = _uiState.asStateFlow()
@@ -205,6 +208,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             downloadManager.downloads.collect { list ->
                 val bytes = list.sumOf { it.bytesDownloaded }
                 _uiState.update { it.copy(downloads = list, downloadStorageBytes = bytes) }
+            }
+        }
+        viewModelScope.launch {
+            appUpdateManager.state.collect { upd ->
+                _uiState.update { it.copy(appUpdate = upd) }
             }
         }
 
@@ -247,6 +255,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             resolveHeroLogos(initialHeroes)
+
+            if (savedSettings.autoCheckAppUpdates) {
+                checkForAppUpdates(silent = true)
+            }
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
                 reloadAllPlugins(silent = true)
@@ -3552,4 +3564,59 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    // --- In-App APK Updates ---
+
+    fun checkForAppUpdates(silent: Boolean = false) {
+        val s = _uiState.value.settings
+        viewModelScope.launch {
+            val found = appUpdateManager.checkForUpdates(
+                silent = silent,
+                notificationsEnabled = s.notificationsEnabled,
+                notifyUpdates = s.notifyUpdates
+            )
+            if (!silent) {
+                val msg = when {
+                    found != null -> "Update v${found.versionName} available!"
+                    _uiState.value.appUpdate.status == com.scold.app.data.model.AppUpdateStatus.ERROR ->
+                        _uiState.value.appUpdate.errorMessage ?: "Could not check for updates"
+                    else -> "Scold is up to date (v${com.scold.app.BuildConfig.VERSION_NAME})"
+                }
+                showMessage(msg)
+            }
+        }
+    }
+
+    fun startAppUpdateDownload(activityContext: android.content.Context? = null) {
+        val info = _uiState.value.appUpdate.availableUpdate ?: return
+        val job = viewModelScope.launch {
+            val res = appUpdateManager.downloadUpdate(info)
+            res.onSuccess {
+                if (activityContext != null) {
+                    appUpdateManager.launchInstaller(activityContext)
+                }
+            }.onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    showMessage(err.message ?: "APK download failed")
+                }
+            }
+        }
+        appUpdateManager.attachDownloadJob(job)
+    }
+
+    fun cancelAppUpdateDownload() = appUpdateManager.cancelDownload()
+
+    fun installAppUpdate(activityContext: android.content.Context) {
+        appUpdateManager.launchInstaller(activityContext)
+    }
+
+    fun openAppUpdateInstallPermission(activityContext: android.content.Context) {
+        appUpdateManager.openInstallPermissionSettings(activityContext)
+    }
+
+    fun onAppUpdatePermissionReturned() = appUpdateManager.onPermissionReturned()
+
+    fun openAppUpdateDialog() = appUpdateManager.openAlertDialog()
+
+    fun dismissAppUpdateDialog() = appUpdateManager.dismissAlertDialog(rememberDismissal = true)
 }

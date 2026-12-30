@@ -1,0 +1,5 @@
+- Direct in-app APK updates with live download progress and SHA-256 verification
+- Automatic update detection & dedicated App Update card in Settings → About
+- Update notification alert with details and simple What's New notes
+- In-app Update Alert dialog with Update Now, Install, and Later actions
+- Persistent release signing so future updates install smoothly in place
