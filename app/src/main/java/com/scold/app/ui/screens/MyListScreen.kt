@@ -108,7 +108,8 @@ fun MyListScreen(
     tabRequestToken: Int = 0,
     onRemoveSavedItems: (Set<String>) -> Unit = {},
     onUpdateSortOrder: (String) -> Unit = {},
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    onTabChanged: (Int) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
@@ -118,11 +119,14 @@ fun MyListScreen(
     val savedSort = state.settings.savedSortOrder
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    androidx.compose.runtime.LaunchedEffect(initialTab, tabRequestToken) {
-        selectedTab = initialTab.coerceIn(0, 2)
+    androidx.compose.runtime.LaunchedEffect(tabRequestToken) {
+        if (tabRequestToken > 0) {
+            selectedTab = initialTab.coerceIn(0, 2)
+        }
     }
     androidx.compose.runtime.LaunchedEffect(selectedTab) {
         if (selectedTab != 0) selectedSavedIds = emptySet()
+        onTabChanged(selectedTab)
     }
     androidx.activity.compose.BackHandler(enabled = isSelectingSaved) {
         selectedSavedIds = emptySet()

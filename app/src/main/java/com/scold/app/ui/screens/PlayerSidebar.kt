@@ -110,8 +110,7 @@ internal enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
     Episodes("Episodes", Icons.Rounded.VideoLibrary),
     Subtitles("Subtitles", Icons.Rounded.ClosedCaption),
     Audio("Audio", Icons.Rounded.GraphicEq),
-    More("More", Icons.Rounded.Tune),
-    Hidden("Hidden", Icons.Rounded.Widgets)
+    More("More", Icons.Rounded.Tune)
 }
 
 internal data class AudioTrackOption(
@@ -253,10 +252,7 @@ internal fun PlayerSidebarOverlay(
     onChangeSpeed: (Float) -> Unit,
     onChangeResizeMode: (Int) -> Unit,
     onOpenExternal: (StreamSource) -> Unit,
-    onRetryStream: () -> Unit,
-    hiddenIconIds: List<String> = emptyList(),
-    hiddenIconsTabEnabled: Boolean = true,
-    onTriggerHiddenAction: (String) -> Unit = {}
+    onRetryStream: () -> Unit
 ) {
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
@@ -329,13 +325,9 @@ internal fun PlayerSidebarOverlay(
                 PlayerMenuTab.Subtitles -> "${request.preloadedSubtitles.size} track${if (request.preloadedSubtitles.size == 1) "" else "s"}"
                 PlayerMenuTab.Audio -> "${audioTracks.size.coerceAtLeast(1)} track${if (audioTracks.size <= 1) "" else "s"}"
                 PlayerMenuTab.More -> "Controls"
-                PlayerMenuTab.Hidden -> "${hiddenIconIds.size} icon${if (hiddenIconIds.size == 1) "" else "s"}"
             }
 
-            val visibleTabs = remember(hiddenIconsTabEnabled, hiddenIconIds.size) {
-                if (hiddenIconsTabEnabled && hiddenIconIds.isNotEmpty()) PlayerMenuTab.entries
-                else PlayerMenuTab.entries.filter { it != PlayerMenuTab.Hidden }
-            }
+            val visibleTabs = PlayerMenuTab.entries
 
             Column(
                 modifier = Modifier
@@ -615,6 +607,22 @@ internal fun PlayerSidebarOverlay(
                                 var selectedCategory by remember(request.episodeData, request.preloadedStreams) {
                                     mutableStateOf("All")
                                 }
+                                var sourceSortField by remember(request.episodeData) { mutableStateOf("Default") } // Default, Quality, Size
+                                var sourceSortDesc by remember(request.episodeData) { mutableStateOf(true) }
+
+                                fun parseSizeToBytes(stream: StreamSource): Long {
+                                    if (stream.sizeBytes > 0L) return stream.sizeBytes
+                                    val label = stream.sizeLabel?.takeIf { it.isNotBlank() } ?: probedSizes[stream.url] ?: return -1L
+                                    val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB|KB|B)""", RegexOption.IGNORE_CASE).find(label) ?: return -1L
+                                    val num = m.groupValues[1].toDoubleOrNull() ?: return -1L
+                                    return when (m.groupValues[2].uppercase()) {
+                                        "GB" -> (num * 1024 * 1024 * 1024).toLong()
+                                        "MB" -> (num * 1024 * 1024).toLong()
+                                        "KB" -> (num * 1024).toLong()
+                                        else -> num.toLong()
+                                    }
+                                }
+
                                 val categories = remember(request.preloadedStreams) {
                                     val streams = request.preloadedStreams
                                     val qTiers = streams.map { it.qualityLabel }.distinct()
@@ -634,8 +642,8 @@ internal fun PlayerSidebarOverlay(
                                         }
                                     }
                                 }
-                                val filteredWithIndex = remember(request.preloadedStreams, selectedCategory) {
-                                    request.preloadedStreams.withIndex().filter { (_, s) ->
+                                val filteredWithIndex = remember(request.preloadedStreams, selectedCategory, sourceSortField, sourceSortDesc, probedSizes.size) {
+                                    val filtered = request.preloadedStreams.withIndex().filter { (_, s) ->
                                         when (selectedCategory) {
                                             "All" -> true
                                             "Direct" -> !s.isM3u8 && !s.isDash
@@ -645,13 +653,78 @@ internal fun PlayerSidebarOverlay(
                                             else -> extractHostGroup(s).equals(selectedCategory, ignoreCase = true)
                                         }
                                     }
+                                    when (sourceSortField) {
+                                        "Quality" -> if (sourceSortDesc) {
+                                            filtered.sortedWith(compareByDescending<IndexedValue<StreamSource>> { qualityTierOrder(it.value.qualityLabel) }.thenByDescending { parseSizeToBytes(it.value) })
+                                        } else {
+                                            filtered.sortedWith(compareBy<IndexedValue<StreamSource>> { qualityTierOrder(it.value.qualityLabel).let { q -> if (q <= 0) Int.MAX_VALUE else q } }.thenBy { parseSizeToBytes(it.value).let { b -> if (b < 0) Long.MAX_VALUE else b } })
+                                        }
+                                        "Size" -> if (sourceSortDesc) {
+                                            filtered.sortedWith(compareByDescending<IndexedValue<StreamSource>> { parseSizeToBytes(it.value) }.thenByDescending { qualityTierOrder(it.value.qualityLabel) })
+                                        } else {
+                                            filtered.sortedWith(compareBy<IndexedValue<StreamSource>> { parseSizeToBytes(it.value).let { b -> if (b <= 0L) Long.MAX_VALUE else b } }.thenByDescending { qualityTierOrder(it.value.qualityLabel) })
+                                        }
+                                        else -> filtered
+                                    }
                                 }
 
                                 Column(modifier = Modifier.fillMaxSize()) {
+                                    // Sort Controls Row (Default / Quality / Size with ↑/↓ direction)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "SORT",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.7.sp,
+                                            color = textMuted
+                                        )
+                                        listOf("Default", "Quality", "Size").forEach { field ->
+                                            val sel = sourceSortField == field
+                                            val label = if (sel && field != "Default") {
+                                                "$field ${if (sourceSortDesc) "↓" else "↑"}"
+                                            } else field
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (sel) accent.copy(alpha = 0.24f)
+                                                        else if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
+                                                        CircleShape
+                                                    )
+                                                    .border(
+                                                        0.7.dp,
+                                                        if (sel) accent.copy(alpha = 0.65f) else ScoldColors.Border,
+                                                        CircleShape
+                                                    )
+                                                    .liquidClickable(pressedScale = 0.94f, haptic = true) {
+                                                        if (sourceSortField == field && field != "Default") {
+                                                            sourceSortDesc = !sourceSortDesc
+                                                        } else {
+                                                            sourceSortField = field
+                                                            sourceSortDesc = true
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (sel) accentBright else textPrimary
+                                                )
+                                            }
+                                        }
+                                    }
                                     // Source Category Filter Chips
                                     if (categories.size > 1) {
                                         LazyRow(
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             items(categories) { cat ->
@@ -718,6 +791,7 @@ internal fun PlayerSidebarOverlay(
 
                                     // Grouped / Filtered Source Cards with Quality & Size icon labels
                                     val showGroupedHeaders = selectedCategory == "All" &&
+                                        sourceSortField == "Default" &&
                                         filteredWithIndex.map { it.value.qualityLabel }.distinct().size > 1
 
                                     if (filteredWithIndex.isEmpty()) {
@@ -1047,65 +1121,6 @@ internal fun PlayerSidebarOverlay(
                                                     onClick = onRetryStream,
                                                     modifier = Modifier.weight(1f)
                                                 )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlayerMenuTab.Hidden -> {
-                                LazyColumn(
-                                    contentPadding = PaddingValues(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    item(key = "hidden_hint") {
-                                        Text(
-                                            text = "Quick access to player icons hidden from Top, Bottom, and Edge bars.",
-                                            color = textSecondary,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                    if (hiddenIconIds.isEmpty()) {
-                                        item(key = "hidden_empty") {
-                                            Text(
-                                                text = "No hidden icons. Customize placement in Settings → Video Player.",
-                                                color = textMuted,
-                                                fontSize = 12.sp
-                                            )
-                                        }
-                                    } else {
-                                        items(hiddenIconIds, key = { it }) { id ->
-                                            val spec = PlayerActionRegistry.get(id) ?: return@items
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.06f),
-                                                border = BorderStroke(0.8.dp, ScoldColors.Border),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .liquidClickable(pressedScale = 0.97f, haptic = true) {
-                                                        onTriggerHiddenAction(id)
-                                                    }
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(36.dp)
-                                                            .clip(CircleShape)
-                                                            .background(accent.copy(alpha = 0.18f)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(spec.icon, contentDescription = spec.label, tint = accentBright, modifier = Modifier.size(19.dp))
-                                                    }
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(spec.label, color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                                        Text("Tap to trigger", color = textMuted, fontSize = 10.5.sp)
-                                                    }
-                                                }
                                             }
                                         }
                                     }

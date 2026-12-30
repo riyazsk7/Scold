@@ -8,7 +8,6 @@ import com.scold.app.data.model.CastCredit
 import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.CastProfileState
 import com.scold.app.data.model.ContinueWatchingItem
-import com.scold.app.data.sync.DrivePermissionRequiredException
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.DownloadItem
 import com.scold.app.data.model.EpisodeItem
@@ -106,8 +105,6 @@ data class ScoldUiState(
     val isSyncing: Boolean = false,
     val authError: String? = null,
     val authSuccessToken: Int = 0,
-    val googleSignInFallbackToken: Int = 0,
-    val pendingDriveConsentIntent: android.content.Intent? = null,
     val selectedPreviewItem: MediaItem? = null,
     val selectedDetails: MediaDetails? = null,
     val isLoadingDetails: Boolean = false,
@@ -373,107 +370,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(authError = null) }
     }
 
-    fun clearPendingDriveConsentIntent() {
-        _uiState.update { it.copy(pendingDriveConsentIntent = null) }
-    }
-
-    fun getGoogleSignInIntent(): android.content.Intent = authSyncManager.buildGoogleSignInIntent()
-
-    fun getDeviceGoogleAccountIntent(): android.content.Intent = authSyncManager.buildDeviceAccountPickerIntent()
-
-    fun getAppSigningSha1(): String = authSyncManager.getAppSigningSha1()
-
-    fun handleDeviceGoogleAccountResult(data: android.content.Intent?) {
-        _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-        authSyncManager.parseDeviceAccountResult(data).onSuccess { account ->
-            _uiState.update {
-                it.copy(
-                    activeAccount = account,
-                    isAuthBusy = false,
-                    authError = null,
-                    authSuccessToken = it.authSuccessToken + 1,
-                    statusMessage = "Linked ${account.email} (local profile until OAuth SHA-1 is added for Drive sync)"
+    fun updateCloudSyncConfig(projectId: String, apiKey: String) {
+        val cleanProject = projectId.trim()
+        val cleanKey = apiKey.trim()
+        updateSettings { cur ->
+            cur.copy(
+                cloudSyncConfig = com.scold.app.data.model.CloudSyncConfig(
+                    firebaseProjectId = cleanProject,
+                    firebaseApiKey = cleanKey
                 )
-            }
-            syncNow(
-                silent = true,
-                explicitAccount = account,
-                preferSavedSettings = true,
-                fromLogin = true
             )
-        }.onFailure { err ->
-            _uiState.update {
-                it.copy(
-                    isAuthBusy = false,
-                    authError = err.message ?: "No Google account selected"
-                )
-            }
         }
-    }
-
-    fun handleGoogleSignInResult(data: android.content.Intent?) {
-        _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-        authSyncManager.parseGoogleSignInResult(data).onSuccess { account ->
-            _uiState.update {
-                it.copy(
-                    activeAccount = account,
-                    isAuthBusy = false,
-                    authError = null,
-                    authSuccessToken = it.authSuccessToken + 1
-                )
-            }
-            syncNow(
-                silent = false,
-                explicitAccount = account,
-                preferSavedSettings = true,
-                fromLogin = true
-            )
-        }.onFailure { err ->
-            val apiEx = err as? com.google.android.gms.common.api.ApiException
-            when (apiEx?.statusCode) {
-                com.google.android.gms.common.api.CommonStatusCodes.CANCELED, 12501 -> {
-                    _uiState.update { it.copy(isAuthBusy = false) }
-                    return
-                }
-                10 -> {
-                    // Android OAuth client + SHA-1 is not yet registered in Google Cloud Console.
-                    // Seamlessly open the native device Google account chooser instead of showing
-                    // a blocking red error box and duplicate toast.
-                    _uiState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authError = null,
-                            googleSignInFallbackToken = it.googleSignInFallbackToken + 1
-                        )
-                    }
-                    return
-                }
-                7 -> {
-                    _uiState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authError = "Network error while signing in with Google"
-                        )
-                    }
-                    return
-                }
-                else -> {
-                    val msg = err.message ?: "Google Sign-In failed"
-                    _uiState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authError = msg
-                        )
-                    }
-                }
-            }
+        if (cleanProject.isNotBlank() && cleanKey.isNotBlank()) {
+            showStatus("Firebase Cloud Sync saved")
+        } else {
+            showStatus("Firebase Cloud Sync cleared")
         }
     }
 
     fun signInWithEmail(email: String, password: String) {
         viewModelScope.launch {
+            val cloudConfig = _uiState.value.settings.cloudSyncConfig
             _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-            authSyncManager.signInLocal(email, password).onSuccess { account ->
+            authSyncManager.signIn(email, password, cloudConfig).onSuccess { account ->
                 _uiState.update {
                     it.copy(
                         activeAccount = account,
@@ -503,8 +422,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signUpWithEmail(email: String, password: String, displayName: String) {
         viewModelScope.launch {
+            val cloudConfig = _uiState.value.settings.cloudSyncConfig
             _uiState.update { it.copy(isAuthBusy = true, authError = null) }
-            authSyncManager.signUpLocal(email, password, displayName).onSuccess { account ->
+            authSyncManager.signUp(email, password, displayName, cloudConfig).onSuccess { account ->
                 _uiState.update {
                     it.copy(
                         activeAccount = account,
@@ -518,7 +438,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     explicitAccount = account,
                     preferSavedSettings = false
                 )
-                showStatus("Local profile created & synced: ${account.email}")
+                showStatus("Cloud account created & synced: ${account.email}")
             }.onFailure { err ->
                 val msg = err.message ?: "Unable to create account"
                 _uiState.update {
@@ -538,7 +458,6 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeAccount = null,
                 authError = null,
-                pendingDriveConsentIntent = null,
                 statusMessage = "Signed out"
             )
         }
@@ -551,7 +470,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         fromLogin: Boolean = false
     ) {
         val account = explicitAccount ?: _uiState.value.activeAccount ?: run {
-            if (!silent) showStatus("Sign in with Google first to sync")
+            if (!silent) showStatus("Sign in with your email account first to sync")
+            return
+        }
+        val cloudConfig = _uiState.value.settings.cloudSyncConfig
+        if (!cloudConfig.isConfigured) {
+            if (!silent) showStatus("Configure Firebase Cloud Sync in Settings first")
             return
         }
         viewModelScope.launch {
@@ -559,6 +483,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val res = authSyncManager.syncNow(
                 account = account,
                 localPayload = currentSyncPayload(),
+                cloudConfig = cloudConfig,
                 preferSavedSettings = preferSavedSettings
             )
             res.onSuccess { (updatedAccount, mergedPayload) ->
@@ -568,36 +493,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         activeAccount = updatedAccount,
                         isSyncing = false,
-                        pendingDriveConsentIntent = null,
                         statusMessage = when {
                             silent -> it.statusMessage
-                            fromLogin && updatedAccount.isCloudBacked ->
-                                "Signed in with Google & restored data from Drive (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
                             fromLogin ->
-                                "Signed in & loaded profile (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
-                            updatedAccount.isCloudBacked ->
-                                "Synced all data to Google Drive ($restoredCount items)"
+                                "Signed in & restored cloud data (${mergedPayload.myList.size} saved, ${mergedPayload.continueWatching.size} history, ${mergedPayload.repos.size} repos)"
                             else ->
-                                "Synced all data for ${updatedAccount.email}"
+                                "Synced all data to cloud ($restoredCount items)"
                         }
                     )
                 }
             }.onFailure { err ->
-                if (err is DrivePermissionRequiredException) {
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            pendingDriveConsentIntent = err.recoveryIntent,
-                            statusMessage = "Grant Google Drive access to sync your data"
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            statusMessage = if (silent) it.statusMessage else "Sync failed: ${err.message}"
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        statusMessage = if (silent) it.statusMessage else "Sync failed: ${err.message}"
+                    )
                 }
             }
         }
@@ -1182,7 +1092,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val res = mediaRepo.loadCatalogPage(
                     page = page,
                     providerFilter = providerFilter,
-                    feedFilter = "All"
+                    feedFilter = "All",
+                    categoryHint = cleanCat
                 )
                 val matched = res.items.filter { matchesHomeCategory(it, cleanCat) }
                 collected = (collected + matched).distinctBy { it.id }
@@ -1237,7 +1148,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val res = mediaRepo.loadCatalogPage(
                     page = nextPage,
                     providerFilter = providerFilter,
-                    feedFilter = "All"
+                    feedFilter = "All",
+                    categoryHint = cleanCat
                 )
                 val matched = res.items.filter { matchesHomeCategory(it, cleanCat) }
                 merged = (merged + matched).distinctBy { it.id }
@@ -1373,17 +1285,17 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         addCurated("Trending Now", "trending", trendingPick, minCount = 4)
 
         val movieItems = allItems.filter {
-            it.type.contains("movie", true) || it.type.contains("film", true)
+            matchesHomeCategory(it, "Movies")
         }.sortedByDescending { extractYearValue(it) ?: 0 }
         addCurated("Latest Movies", "movies", movieItems)
 
         val seriesItems = allItems.filter {
-            it.type.contains("tv", true) || it.type.contains("series", true) || it.type.contains("drama", true)
+            matchesHomeCategory(it, "TV Shows")
         }
         addCurated("TV Series & Shows", "series", seriesItems)
 
         val animeItems = allItems.filter {
-            it.type.contains("anime", true) || it.type.contains("ova", true) || it.type.contains("cartoon", true)
+            matchesHomeCategory(it, "Anime")
         }
         addCurated("Anime & Animation", "anime", animeItems)
 
@@ -3349,6 +3261,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             providerName = request.providerName,
             posterUrl = request.posterUrl,
             backgroundUrl = request.backgroundUrl,
+            episodePosterUrl = request.episodePosterUrl
+                ?: request.allEpisodes.firstOrNull { it.data == request.episodeData }?.posterUrl,
             type = request.type,
             episodeData = request.episodeData,
             episodeLabel = request.subtitle.ifBlank { null },
@@ -3414,11 +3328,23 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             app.rebuildHttpClient(next)
         }
+        if (prev.autoClearCacheEnabled != next.autoClearCacheEnabled ||
+            prev.cacheLimitMb != next.cacheLimitMb
+        ) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val freed = app.enforceCacheLimit(next)
+                if (freed > 0L) refreshStorageStats()
+            }
+        }
         scheduleAutoSync()
     }
 
     fun refreshStorageStats() {
         viewModelScope.launch {
+            val s = _uiState.value.settings
+            if (s.autoClearCacheEnabled) {
+                withContext(Dispatchers.IO) { app.enforceCacheLimit(s) }
+            }
             val cacheBytes = withContext(Dispatchers.IO) { app.getCacheSizeBytes() }
             val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
             val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }

@@ -221,6 +221,7 @@ data class ContinueWatchingItem(
     val providerName: String,
     val posterUrl: String? = null,
     val backgroundUrl: String? = null,
+    val episodePosterUrl: String? = null,
     val type: String = TvType.Movie.name,
     val episodeData: String? = null,
     val episodeLabel: String? = null,
@@ -295,13 +296,23 @@ data class DownloadItem(
         }
 }
 
-// --- Google Sign-In, Email Profiles & Sync ---
+// --- Email Accounts & Cloud Sync (Firebase REST) ---
+
+data class CloudSyncConfig(
+    val firebaseProjectId: String = "",
+    val firebaseApiKey: String = ""
+) {
+    val isConfigured: Boolean
+        get() = firebaseProjectId.isNotBlank() && firebaseApiKey.isNotBlank()
+}
 
 data class UserAccount(
     val email: String,
     val displayName: String = "",
     val uid: String = "",
     val photoUrl: String? = null,
+    val idToken: String = "",
+    val refreshToken: String = "",
     val isGoogleAccount: Boolean = false,
     val isCloudBacked: Boolean = false,
     val lastSyncedAt: Long = 0L
@@ -348,12 +359,13 @@ data class ScoldSettings(
     val detailsPosterBlurEnabled: Boolean = true,
     val glassRefractionStrength: Float = 1.0f, // 0.3..1.5 specular & chromatic rim intensity
     // Dock & Fluid Navigation Customization
-    val dockStyle: String = "Floating Pill", // Floating Pill, Unified Bar, Full Width, Minimal
+    val dockStyle: String = "Floating Pill", // Floating Pill, Unified Bar, Full Width, Minimal, Split Capsule, Cyber Bar, Soft Glass, Floating Tray
     val dockSize: String = "Standard", // Compact, Standard, Large
     val dockShowLabels: Boolean = false,
-    val dockIndicatorStyle: String = "Liquid Lens", // Liquid Lens, Glow Pill, Dot, Bar
+    val dockIndicatorStyle: String = "Liquid Lens", // Liquid Lens, Glow Pill, Dot, Bar, Ring, Aurora Pill, Underline Glow
     val dockTabAnimation: String = "Icon Expand", // Icon Expand, iOS 27 Slide, Liquid Morph, Fade
     val dockLiquidStretch: Boolean = true,
+    val dockJellyAnimation: Boolean = true,
     val dockShowSettingsGear: Boolean = true,
     val dockHaptics: Boolean = true,
     val dockOpacity: Float = 0.80f, // 0.35..1.0
@@ -361,6 +373,7 @@ data class ScoldSettings(
     val dockBottomOffset: Int = 16, // 6..28 dp
     val dockHorizontalMargin: Int = 24, // 10..44 dp
     val dockBorderWidth: Float = 1.0f, // 0.5..2.2 dp
+    val toastPillStyle: String = "Classic Glass", // Classic Glass, Dynamic Island, Minimal Flat, Glow Border, Pill Outline, Neon Edge, Floating Card, Capsule Accent, Compact Dot, Aurora Blur
     val accentTheme: String = "Arctic", // Arctic, Crimson, Emerald, Violet, Amber, Rose
     val dynamicColors: Boolean = false,
     val backgroundStyle: String = "Obsidian", // Classic + popular movie themes
@@ -397,10 +410,11 @@ data class ScoldSettings(
     val sourceUnavailableBehavior: String = "Popup", // Popup, Auto-Switch
     val fastStreamSelection: Boolean = true,
     val preferredSourceKey: String = "",
-    // Player UI Customization, Layouts, Sliders & 3-Section Icon Placement
+    // Player UI Customization, Layouts, Sliders & 2-Section Icon Placement
     val playerLayoutStyle: String = "Cinema Glass", // Cinema Glass, Stremio, Nuvio, YouTube, Netflix, Prime Video, Minimal Clean, Apple TV
-    val playerSeekBarStyle: String = "Auto", // Auto, Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet
+    val playerSeekBarStyle: String = "Auto", // Auto, ColorOS Fluid, ColorOS Pill, Capsule White, Accent Glow, Thin Line, Segmented, YouTube Red, Netflix Red, Prime Blue, Stremio Violet, Neon Pulse, Frosted Glass
     val playerButtonShape: String = "Circle", // Circle, Rounded, Square, Minimal
+    val playerCenterButtonStyle: String = "Classic Solid", // Classic Solid, Glass Ring, Minimal Icon, Capsule Split, Halo Glow, Soft Square, Outlined Pro, Cinema Filled
     val playerControlBarStyle: String = "Auto", // Auto, Floating Pills, Docked Bar, Borderless
     val playerControlsOpacity: Float = 0.78f, // 0.35..1.0
     val playerCenterButtonScale: Float = 1.0f, // 0.80..1.25
@@ -423,7 +437,7 @@ data class ScoldSettings(
     val playerUseIconLabels: Boolean = false,
     val playerEdgeIconsEnabled: Boolean = false,
     val playerEdgeIconsSide: String = "Right", // Left, Right, Both
-    val playerHiddenIconsTabEnabled: Boolean = true,
+    val playerHiddenIconsTabEnabled: Boolean = false,
     val playerTopIcons: List<String> = listOf("pip", "aspect", "rotate", "lock", "next"),
     val playerCenterIcons: List<String> = emptyList(),
     val playerBottomIcons: List<String> = listOf("episodes", "subtitles", "speed", "audio"),
@@ -461,7 +475,8 @@ data class ScoldSettings(
     val homeCategoryPillHeight: Int = 36, // 30..46
     val homeCategoryPillAlpha: Float = 0.22f, // 0.0..0.85
     val homeShowHero: Boolean = true,
-    val homeHeroStyle: String = "Showcase Card", // 11 hero styles (Showcase Card exact OTT peek design)
+    val homeHeroStyle: String = "Showcase Card", // Showcase Card, Cinematic, Editorial Card, Minimal
+    val homeHeroPosterStyle: String = "Wide Backdrop", // Wide Backdrop, Portrait
     val homeHeroHeight: String = "Immersive", // Compact, Standard, Immersive, Full
     val homeHeroIndicator: String = "Hidden", // Pill, Dash, Dots, Hidden
     val homeHeroAutoSlide: Boolean = true,
@@ -477,8 +492,8 @@ data class ScoldSettings(
     val homeHeroCardCornerRadius: Int = 18, // 0..32
     val homeHeroShowCardBorder: Boolean = true,
     val homeHeroShowBadge: Boolean = true,
-    val homeHeroBadgeText: String = "Auto", // Auto, Latest Release, Latest Episode, Featured, Trending, Now Streaming
-    val homeHeroBadgeColor: String = "Gold", // Gold, Theme Accent, White, Cyan, Crimson
+    val homeHeroBadgeText: String = "Auto",
+    val homeHeroBadgeColor: String = "Gold",
     val homeHeroShowBadgeDivider: Boolean = true,
     val homeHeroTitleMode: String = "Logo + Text", // Logo + Text, Text Only, Logo Only
     val homeHeroWatchButtonStyle: String = "White Rounded", // White Rounded, Theme Accent, Glass Outline, Pill White
@@ -502,7 +517,7 @@ data class ScoldSettings(
     val homeTopSourcePillPosition: String = "Left", // Left, Right
     val homeSourcePillScale: Float = 1.0f, // 0.75..1.35
     val homeShowSearchShortcut: Boolean = true,
-    val homeKeepWatchingStyle: String = "Wide Backdrop", // Portrait, Wide Backdrop
+    val homeKeepWatchingStyle: String = "Wide Backdrop", // Wide Backdrop, Portrait, Episode Image
     val savedSortOrder: String = "Newest", // Newest, Oldest
     // 6. Subtitles & Audio
     val autoSubtitles: Boolean = true,
@@ -522,17 +537,20 @@ data class ScoldSettings(
     val notifyDownloads: Boolean = true,
     val notifyPlayback: Boolean = true,
     val notifyUpdates: Boolean = true,
-    // 9. Performance
+    // 9. Performance & Storage
     val highRefreshRate120Hz: Boolean = true,
     val backgroundActivityEnabled: Boolean = true,
     val performanceMode: String = "Balanced", // Battery, Balanced, Performance
-    // 10. Repositories & Sync
+    val autoClearCacheEnabled: Boolean = false,
+    val cacheLimitMb: Int = 250, // 100, 250, 500, 1024, 2048
+    // 10. Repositories & Cloud Sync
     val repoDirectoryUrl: String = DEFAULT_REPO_DIRECTORY_URL,
     val autoLoadPluginsOnStart: Boolean = true,
     val autoCheckRepoUpdates: Boolean = true,
     val useMirrorFallback: Boolean = true,
     val showNsfwRepos: Boolean = false,
     val autoSyncOnChange: Boolean = true,
+    val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig(),
     // 11. App Updates
     val autoCheckAppUpdates: Boolean = true
 ) {
@@ -554,6 +572,7 @@ data class PlayerLaunchRequest(
     val providerName: String,
     val posterUrl: String? = null,
     val backgroundUrl: String? = null,
+    val episodePosterUrl: String? = null,
     val type: String = TvType.Movie.name,
     val episodeData: String,
     val season: Int? = null,
@@ -603,20 +622,56 @@ fun sortMediaItems(items: List<MediaItem>, sortMode: String): List<MediaItem> = 
     else -> items
 }
 
+private val SERIES_TITLE_REGEX = Regex(
+    """\b(s\d{1,2}\s*e\d{1,2}|season\s*\d+|s\d{1,2}\b|complete\s+series|web\s*series|tv\s*series|all\s+episodes|ep(?:isode)?\s*\d+|vol(?:ume)?\s*\d+|part\s+\d+\s*[-:]\s*ep)\b""",
+    RegexOption.IGNORE_CASE
+)
+
+fun isSeriesLikeItem(item: MediaItem): Boolean {
+    val t = item.type.lowercase()
+    if (t.contains("tv") || t.contains("series") || t.contains("drama") ||
+        t.contains("show") || t.contains("season") || t.contains("episode") ||
+        t.contains("ova") || t.contains("cartoon")
+    ) {
+        return true
+    }
+    if ((item.episodeCount ?: 0) > 1) return true
+    val tagText = item.tags.joinToString(" ").lowercase()
+    if (tagText.contains("series") || tagText.contains("tv show") ||
+        tagText.contains("web series") || tagText.contains("k-drama") || tagText.contains("kdrama")
+    ) {
+        return true
+    }
+    return SERIES_TITLE_REGEX.containsMatchIn(item.title)
+}
+
+fun isAnimeLikeItem(item: MediaItem): Boolean {
+    val t = item.type.lowercase()
+    val tagText = item.tags.joinToString(" ").lowercase()
+    return t.contains("anime") || t.contains("ova") || t.contains("donghua") ||
+        t.contains("cartoon") || tagText.contains("anime")
+}
+
 fun matchesHomeCategory(item: MediaItem, category: String): Boolean {
     val lc = category.trim().lowercase()
     if (lc.isBlank() || lc == "all") return true
     val t = item.type.lowercase()
     val tagText = item.tags.joinToString(" ").lowercase()
     val titleLower = item.title.lowercase()
+    val isSeries = isSeriesLikeItem(item)
+    val isAnime = isAnimeLikeItem(item)
+    val isLive = t.contains("live") || t.contains("channel") || tagText.contains("live")
+    val isSport = t.contains("sport") || tagText.contains("sport") || tagText.contains("game")
     return when (lc) {
         "originals" -> tagText.contains("original") || tagText.contains("exclusive") ||
             titleLower.contains("original") || parseRatingValue(item.rating) >= 7.0
-        "movies", "movie" -> t.contains("movie") || t.contains("film")
-        "tv shows", "series", "tv" -> t.contains("tv") || t.contains("series") || t.contains("drama") || t.contains("show")
-        "sports", "sport" -> t.contains("sport") || t.contains("live") || tagText.contains("sport") || tagText.contains("game")
-        "anime" -> t.contains("anime") || t.contains("ova") || t.contains("cartoon") || tagText.contains("anime")
-        "live", "live tv" -> t.contains("live") || t.contains("channel") || tagText.contains("live")
+        "movies", "movie" -> (t.contains("movie") || t.contains("film") || (!isSeries && !isAnime && !isLive && !isSport)) &&
+            !isSeries && !isAnime && !isLive && !isSport
+        "tv shows", "series", "tv" -> (isSeries || t.contains("tv") || t.contains("series") || t.contains("drama") || t.contains("show")) &&
+            !isLive && !isSport
+        "sports", "sport" -> isSport || isLive
+        "anime" -> isAnime
+        "live", "live tv" -> isLive
         else -> t.contains(lc) || tagText.contains(lc) || titleLower.contains(lc)
     }
 }

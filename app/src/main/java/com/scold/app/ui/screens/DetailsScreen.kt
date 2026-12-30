@@ -21,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,13 +185,18 @@ fun DetailsOverlay(
     onScanEpisodeStreams: suspend (MediaDetails, EpisodeItem) -> Result<List<StreamSource>> = { _, _ -> Result.success(emptyList()) },
     onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> },
     onGenreClick: (String) -> Unit = {},
+    onSwitchProviderSearch: (String, String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
+    var showSwitchSourcePopup by remember { mutableStateOf(false) }
     BackHandler {
-        if (showBatchDownloadSheet) showBatchDownloadSheet = false
-        else onDismiss()
+        when {
+            showBatchDownloadSheet -> showBatchDownloadSheet = false
+            showSwitchSourcePopup -> showSwitchSourcePopup = false
+            else -> onDismiss()
+        }
     }
 
     val preview = state.selectedPreviewItem
@@ -305,9 +312,17 @@ fun DetailsOverlay(
                         if (details.recommendations.isNotEmpty()) add("Related")
                     }
                 }
-                var activeTabIndex by remember(details.url) { mutableIntStateOf(0) }
-                LaunchedEffect(tabs.size) {
-                    if (activeTabIndex >= tabs.size) activeTabIndex = 0
+                var userSelectedTab by remember(details.url) { mutableStateOf(false) }
+                var activeTabIndex by remember(details.url) {
+                    mutableIntStateOf(if (hasEpisodes) 1 else 0)
+                }
+                LaunchedEffect(hasEpisodes, tabs.size) {
+                    if (!userSelectedTab && hasEpisodes) {
+                        val epIdx = tabs.indexOf("Episodes")
+                        if (epIdx >= 0) activeTabIndex = epIdx
+                    } else if (activeTabIndex >= tabs.size) {
+                        activeTabIndex = 0
+                    }
                 }
 
                 val visibleEpisodes = remember(details.episodes, selectedSeason, reverseEpisodes) {
@@ -553,21 +568,26 @@ fun DetailsOverlay(
                                         LiquidGlassPill(
                                             selected = true,
                                             accentColor = ScoldColors.Crimson,
-                                            onClick = {
-                                                if (!primaryData.isNullOrBlank()) {
-                                                    onPlayClicked(details, primaryData, primaryEp, false, true)
-                                                } else {
-                                                    onTriggerPrimaryAction(mediaItem, false, true)
-                                                }
-                                            }
+                                            onClick = { showSwitchSourcePopup = true }
                                         ) {
-                                            Text(
-                                                text = details.providerName.ifBlank { "Source" },
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                            )
+                                            ) {
+                                                Text(
+                                                    text = details.providerName.ifBlank { "Source" },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SwapVert,
+                                                    contentDescription = "Switch Source",
+                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
                                         }
                                         LiquidGlassPill {
                                             Text(
@@ -921,6 +941,7 @@ fun DetailsOverlay(
                                                 onDragEnd = {
                                                     val target = kotlin.math.round(dragFraction).toInt().coerceIn(0, tabs.lastIndex)
                                                     isDragging = false
+                                                    userSelectedTab = true
                                                     activeTabIndex = target
                                                 },
                                                 onDragCancel = {
@@ -934,6 +955,7 @@ fun DetailsOverlay(
                                                     if (nearest != lastHapticSlot) {
                                                         lastHapticSlot = nearest
                                                         runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                                        userSelectedTab = true
                                                         activeTabIndex = nearest
                                                     }
                                                 }
@@ -997,6 +1019,7 @@ fun DetailsOverlay(
                                                         if (activeTabIndex != idx) {
                                                             runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                                                         }
+                                                        userSelectedTab = true
                                                         activeTabIndex = idx
                                                     },
                                                 contentAlignment = Alignment.Center
@@ -1494,6 +1517,165 @@ fun DetailsOverlay(
                         },
                         onDismiss = { showBatchDownloadSheet = false }
                     )
+                }
+
+                // Switch Source Popup Tab (triggered by clicking the active source badge e.g. 4K HDHUB)
+                if (showSwitchSourcePopup) {
+                    com.scold.app.ui.components.LiquidModalBackdrop(
+                        onDismiss = { showSwitchSourcePopup = false }
+                    ) {
+                        LiquidGlassPanel(
+                            elevated = true,
+                            shape = RoundedCornerShape(26.dp),
+                            cornerRadiusForSheen = 26.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {}
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Switch Source",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ScoldColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = "Current: ${details.providerName.ifBlank { "Unknown" }}",
+                                            fontSize = 11.5.sp,
+                                            color = ScoldColors.TextSecondary
+                                        )
+                                    }
+                                    GlassCircleButton(
+                                        icon = Icons.Rounded.SwapVert,
+                                        contentDescription = "Choose Stream",
+                                        onClick = {
+                                            showSwitchSourcePopup = false
+                                            if (!primaryData.isNullOrBlank()) {
+                                                onPlayClicked(details, primaryData, primaryEp, false, true)
+                                            } else {
+                                                onTriggerPrimaryAction(mediaItem, false, true)
+                                            }
+                                        },
+                                        size = 34.dp,
+                                        iconSize = 17.dp,
+                                        tint = ScoldColors.CrimsonBright,
+                                        containerColor = ScoldColors.GlassFillElevated
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        showSwitchSourcePopup = false
+                                        if (!primaryData.isNullOrBlank()) {
+                                            onPlayClicked(details, primaryData, primaryEp, false, true)
+                                        } else {
+                                            onTriggerPrimaryAction(mediaItem, false, true)
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ScoldColors.TextPrimary,
+                                        contentColor = ScoldColors.Background
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Choose Stream / Server (Quality & Size)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+
+                                if (state.activeProviders.isNotEmpty()) {
+                                    Text(
+                                        text = "FIND THIS TITLE ON ANOTHER SOURCE",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.8.sp,
+                                        color = ScoldColors.TextMuted,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(220.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        state.activeProviders.forEach { provider ->
+                                            val isCur = provider.equals(details.providerName, ignoreCase = true)
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = if (isCur) ScoldColors.Crimson.copy(alpha = 0.22f) else ScoldColors.GlassFill,
+                                                border = BorderStroke(
+                                                    0.8.dp,
+                                                    if (isCur) ScoldColors.CrimsonBright.copy(alpha = 0.55f) else ScoldColors.Border
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        showSwitchSourcePopup = false
+                                                        if (isCur) {
+                                                            if (!primaryData.isNullOrBlank()) {
+                                                                onPlayClicked(details, primaryData, primaryEp, false, true)
+                                                            } else {
+                                                                onTriggerPrimaryAction(mediaItem, false, true)
+                                                            }
+                                                        } else {
+                                                            onSwitchProviderSearch(details.title, provider)
+                                                        }
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = provider,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                                        color = ScoldColors.TextPrimary
+                                                    )
+                                                    if (isCur) {
+                                                        Text(
+                                                            text = "Active",
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = ScoldColors.CrimsonBright
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = "Switch ›",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = ScoldColors.TextSecondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

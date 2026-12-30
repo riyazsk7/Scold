@@ -155,13 +155,19 @@ class ScoldStore(context: Context) {
             glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
                 else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
             dockStyle = raw.dockStyle?.takeIf {
-                it == "Floating Pill" || it == "Unified Bar" || it == "Full Width" || it == "Minimal"
+                it in setOf(
+                    "Floating Pill", "Unified Bar", "Full Width", "Minimal",
+                    "Split Capsule", "Cyber Bar", "Soft Glass", "Floating Tray"
+                )
             } ?: def.dockStyle,
             dockSize = raw.dockSize?.takeIf {
                 it == "Compact" || it == "Standard" || it == "Large"
             } ?: def.dockSize,
             dockIndicatorStyle = raw.dockIndicatorStyle?.takeIf {
-                it == "Liquid Lens" || it == "Glow Pill" || it == "Dot" || it == "Bar"
+                it in setOf(
+                    "Liquid Lens", "Glow Pill", "Dot", "Bar",
+                    "Ring", "Aurora Pill", "Underline Glow"
+                )
             } ?: def.dockIndicatorStyle,
             dockTabAnimation = raw.dockTabAnimation?.takeIf {
                 it == "Icon Expand" || it == "iOS 27 Slide" || it == "Liquid Morph" || it == "Fade"
@@ -171,6 +177,13 @@ class ScoldStore(context: Context) {
             dockBottomOffset = if (raw.dockBottomOffset <= 0) def.dockBottomOffset else raw.dockBottomOffset.coerceIn(6, 28),
             dockHorizontalMargin = if (raw.dockHorizontalMargin <= 0) def.dockHorizontalMargin else raw.dockHorizontalMargin.coerceIn(10, 44),
             dockBorderWidth = if (raw.dockBorderWidth <= 0f) def.dockBorderWidth else raw.dockBorderWidth.coerceIn(0.5f, 2.2f),
+            toastPillStyle = raw.toastPillStyle?.takeIf {
+                it in setOf(
+                    "Classic Glass", "Dynamic Island", "Minimal Flat", "Glow Border",
+                    "Pill Outline", "Neon Edge", "Floating Card", "Capsule Accent",
+                    "Compact Dot", "Aurora Blur"
+                )
+            } ?: def.toastPillStyle,
             accentTheme = raw.accentTheme?.ifBlank { def.accentTheme } ?: def.accentTheme,
             backgroundStyle = raw.backgroundStyle?.ifBlank { def.backgroundStyle } ?: def.backgroundStyle,
             tmdbApiKey = raw.tmdbApiKey ?: "",
@@ -192,11 +205,21 @@ class ScoldStore(context: Context) {
                 it in setOf("Cinema Glass", "Stremio", "Nuvio", "YouTube", "Netflix", "Prime Video", "Minimal Clean", "Apple TV")
             } ?: def.playerLayoutStyle,
             playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
-                it in setOf("Auto", "Capsule White", "Accent Glow", "Thin Line", "Segmented", "YouTube Red", "Netflix Red", "Prime Blue", "Stremio Violet")
+                it in setOf(
+                    "Auto", "ColorOS Fluid", "ColorOS Pill", "Capsule White",
+                    "Accent Glow", "Thin Line", "Segmented", "YouTube Red",
+                    "Netflix Red", "Prime Blue", "Stremio Violet", "Neon Pulse", "Frosted Glass"
+                )
             } ?: def.playerSeekBarStyle,
             playerButtonShape = raw.playerButtonShape?.takeIf {
                 it in setOf("Circle", "Rounded", "Square", "Minimal")
             } ?: def.playerButtonShape,
+            playerCenterButtonStyle = raw.playerCenterButtonStyle?.takeIf {
+                it in setOf(
+                    "Classic Solid", "Glass Ring", "Minimal Icon", "Capsule Split",
+                    "Halo Glow", "Soft Square", "Outlined Pro", "Cinema Filled"
+                )
+            } ?: def.playerCenterButtonStyle,
             playerControlBarStyle = raw.playerControlBarStyle?.takeIf {
                 it in setOf("Auto", "Floating Pills", "Docked Bar", "Borderless")
             } ?: def.playerControlBarStyle,
@@ -217,13 +240,13 @@ class ScoldStore(context: Context) {
                 else raw.playerAutoHideSeconds.coerceIn(0, 10),
             playerGestureSensitivity = if (raw.playerGestureSensitivity <= 0f) def.playerGestureSensitivity
                 else raw.playerGestureSensitivity.coerceIn(0.5f, 2.0f),
-            playerEdgeIconsSide = raw.playerEdgeIconsSide?.takeIf {
-                it in setOf("Left", "Right", "Both")
-            } ?: def.playerEdgeIconsSide,
+            playerEdgeIconsEnabled = false,
+            playerEdgeIconsSide = "Right",
+            playerHiddenIconsTabEnabled = false,
             playerTopIcons = raw.playerTopIcons?.distinct() ?: def.playerTopIcons,
-            playerCenterIcons = raw.playerCenterIcons?.distinct() ?: def.playerCenterIcons,
+            playerCenterIcons = emptyList(),
             playerBottomIcons = raw.playerBottomIcons?.distinct() ?: def.playerBottomIcons,
-            playerEdgeIcons = raw.playerEdgeIcons?.distinct() ?: def.playerEdgeIcons,
+            playerEdgeIcons = emptyList(),
             wifiQuality = raw.wifiQuality?.ifBlank { def.wifiQuality } ?: def.wifiQuality,
             mobileDataQuality = raw.mobileDataQuality?.ifBlank { def.mobileDataQuality } ?: def.mobileDataQuality,
             bufferingProfile = raw.bufferingProfile?.ifBlank { def.bufferingProfile } ?: def.bufferingProfile,
@@ -247,12 +270,11 @@ class ScoldStore(context: Context) {
                 else raw.homeCategoryPillHeight.coerceIn(30, 46),
             homeCategoryPillAlpha = raw.homeCategoryPillAlpha.coerceIn(0f, 0.85f),
             homeHeroStyle = raw.homeHeroStyle?.takeIf {
-                it in setOf(
-                    "Showcase Card", "Cinematic", "Editorial Card", "Minimal", "Spotlight Fade",
-                    "Poster Split", "Glass Card", "Immersive Full", "Magazine Banner",
-                    "Edge Blur", "Neon Frame"
-                )
+                it in setOf("Showcase Card", "Cinematic", "Editorial Card", "Minimal")
             } ?: def.homeHeroStyle,
+            homeHeroPosterStyle = raw.homeHeroPosterStyle?.takeIf {
+                it in setOf("Wide Backdrop", "Portrait")
+            } ?: def.homeHeroPosterStyle,
             homeHeroHeight = raw.homeHeroHeight?.takeIf {
                 it in setOf("Compact", "Standard", "Immersive", "Full")
             } ?: def.homeHeroHeight,
@@ -267,12 +289,8 @@ class ScoldStore(context: Context) {
             homeHeroCardSpacingDp = if (raw.homeHeroCardSpacingDp <= 0) def.homeHeroCardSpacingDp
                 else raw.homeHeroCardSpacingDp.coerceIn(4, 24),
             homeHeroCardCornerRadius = raw.homeHeroCardCornerRadius.coerceIn(0, 32),
-            homeHeroBadgeText = raw.homeHeroBadgeText?.takeIf {
-                it in setOf("Auto", "Latest Release", "Latest Episode", "Featured", "Trending", "Now Streaming")
-            } ?: def.homeHeroBadgeText,
-            homeHeroBadgeColor = raw.homeHeroBadgeColor?.takeIf {
-                it in setOf("Gold", "Theme Accent", "White", "Cyan", "Crimson")
-            } ?: def.homeHeroBadgeColor,
+            homeHeroBadgeText = raw.homeHeroBadgeText?.ifBlank { def.homeHeroBadgeText } ?: def.homeHeroBadgeText,
+            homeHeroBadgeColor = raw.homeHeroBadgeColor?.ifBlank { def.homeHeroBadgeColor } ?: def.homeHeroBadgeColor,
             homeHeroTitleMode = raw.homeHeroTitleMode?.takeIf {
                 it in setOf("Logo + Text", "Text Only", "Logo Only")
             } ?: def.homeHeroTitleMode,
@@ -302,7 +320,7 @@ class ScoldStore(context: Context) {
             homeSourcePillScale = if (raw.homeSourcePillScale <= 0f) def.homeSourcePillScale
                 else raw.homeSourcePillScale.coerceIn(0.75f, 1.35f),
             homeKeepWatchingStyle = raw.homeKeepWatchingStyle?.takeIf {
-                it in setOf("Portrait", "Wide Backdrop")
+                it in setOf("Portrait", "Wide Backdrop", "Episode Image")
             } ?: def.homeKeepWatchingStyle,
             savedSortOrder = raw.savedSortOrder?.takeIf {
                 it in setOf("Newest", "Oldest")
@@ -311,6 +329,8 @@ class ScoldStore(context: Context) {
             preferredAudioLanguage = raw.preferredAudioLanguage?.ifBlank { def.preferredAudioLanguage } ?: def.preferredAudioLanguage,
             subtitleTextColor = raw.subtitleTextColor?.ifBlank { def.subtitleTextColor } ?: def.subtitleTextColor,
             performanceMode = raw.performanceMode?.ifBlank { def.performanceMode } ?: def.performanceMode,
+            cacheLimitMb = if (raw.cacheLimitMb <= 0) def.cacheLimitMb else raw.cacheLimitMb.coerceIn(50, 4096),
+            cloudSyncConfig = raw.cloudSyncConfig ?: def.cloudSyncConfig,
             repoDirectoryUrl = raw.repoDirectoryUrl?.ifBlank { def.repoDirectoryUrl } ?: def.repoDirectoryUrl,
             startupAnimationStyle = raw.startupAnimationStyle?.takeIf {
                 it in setOf(

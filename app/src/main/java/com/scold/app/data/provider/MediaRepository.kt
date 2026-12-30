@@ -76,7 +76,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
     suspend fun loadCatalogPage(
         page: Int,
         providerFilter: String? = null,
-        feedFilter: String? = null
+        feedFilter: String? = null,
+        categoryHint: String? = null
     ): CatalogPageResult = withContext(Dispatchers.IO) {
         val safePage = page.coerceAtLeast(1)
         val providers = pluginEngine.getActiveProviders().filter { api ->
@@ -90,6 +91,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
+
+        val catLower = categoryHint?.trim()?.lowercase(Locale.US).orEmpty()
 
         val perProviderResults = coroutineScope {
             providers.map { api ->
@@ -106,6 +109,35 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                             pages.filter { it.name.trim().equals(feedFilter, ignoreCase = true) }
                                 .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
                         }
+                        catLower in setOf("tv shows", "series", "tv") -> {
+                            val seriesFeeds = pages.filter { p ->
+                                val n = "${p.name} ${p.data}".lowercase(Locale.US)
+                                n.contains("series") || n.contains("tv") || n.contains("show") ||
+                                    n.contains("drama") || n.contains("season") || n.contains("web")
+                            }
+                            (seriesFeeds.ifEmpty { pages.take(12) })
+                                .take(12)
+                                .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                        }
+                        catLower in setOf("movies", "movie") -> {
+                            val movieFeeds = pages.filter { p ->
+                                val n = "${p.name} ${p.data}".lowercase(Locale.US)
+                                (n.contains("movie") || n.contains("film") || n.contains("cinema")) &&
+                                    !n.contains("series") && !n.contains("tv show")
+                            }
+                            (movieFeeds.ifEmpty { pages.take(12) })
+                                .take(12)
+                                .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                        }
+                        catLower == "anime" -> {
+                            val animeFeeds = pages.filter { p ->
+                                val n = "${p.name} ${p.data}".lowercase(Locale.US)
+                                n.contains("anime") || n.contains("ova") || n.contains("cartoon") || n.contains("donghua")
+                            }
+                            (animeFeeds.ifEmpty { pages.take(12) })
+                                .take(12)
+                                .map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
+                        }
                         else -> {
                             // Query up to 12 feeds per provider per page for wide catalog coverage
                             pages.take(12).map { MainPageRequest(name = it.name, data = it.data, horizontalImages = it.horizontalImages) }
@@ -118,7 +150,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                     val responses = coroutineScope {
                         targets.map { req ->
                             async(Dispatchers.IO) {
-                                withTimeoutOrNull(12_000L) {
+                                req.name to withTimeoutOrNull(12_000L) {
                                     try {
                                         api.getMainPage(safePage, req)
                                     } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -131,13 +163,14 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                         }.awaitAll()
                     }
 
-                    responses.forEach { resp ->
+                    responses.forEach { (reqName, resp) ->
                         if (resp != null) {
                             if (resp.hasNext) providerHasNext = true
                             resp.items.forEach { homeList ->
+                                val listLabel = homeList.name.ifBlank { reqName }
                                 val mapped = homeList.list
                                     .filter { it.name.isNotBlank() && it.url.isNotBlank() }
-                                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
+                                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages, listLabel) }
                                 if (mapped.size >= 8) providerHasNext = true
                                 collected.addAll(mapped)
                             }
@@ -209,7 +242,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 if (resp != null) {
                     val items = resp.items.flatMap { hl ->
                         hl.list.filter { it.name.isNotBlank() && it.url.isNotBlank() }
-                            .map { it.toMediaItem(api.name, hl.isHorizontalImages) }
+                            .map { it.toMediaItem(api.name, hl.isHorizontalImages, hl.name.ifBlank { section.feedName }) }
                     }.distinctBy { it.id }
                     return@withContext CatalogPageResult(
                         items = items,
@@ -323,7 +356,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 val mapped = homeList.list
                     .filter { it.name.isNotBlank() && it.url.isNotBlank() }
                     .distinctBy { it.url }
-                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages) }
+                    .map { it.toMediaItem(api.name, homeList.isHorizontalImages, homeList.name.ifBlank { pageData.name }) }
                 if (mapped.isNotEmpty()) {
                     sections.add(
                         HomeSection(
@@ -557,7 +590,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
 
     private fun SearchResponse.toMediaItem(
         fallbackProvider: String,
-        isHorizontal: Boolean = false
+        isHorizontal: Boolean = false,
+        feedLabel: String = ""
     ): MediaItem {
         val rawQ = this.quality?.name?.replace("Quality", "")?.trim()
         val normalizedQ = when (rawQ?.lowercase(Locale.US)) {
@@ -567,13 +601,30 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             null, "" -> null
             else -> rawQ
         }
+        val titleTrim = this.name.trim()
+        val rawType = this.type?.name ?: "Movie"
+        val feedLow = feedLabel.lowercase(Locale.US)
+        val titleLow = titleTrim.lowercase(Locale.US)
+        val looksLikeAnimeFeed = feedLow.contains("anime") || feedLow.contains("donghua") || feedLow.contains("ova")
+        val looksLikeSeriesFeed = (feedLow.contains("series") || feedLow.contains("tv show") ||
+            feedLow.contains("web series") || feedLow.contains("k-drama") || feedLow.contains("kdrama") ||
+            feedLow.contains("shows") || feedLow.contains("drama")) && !feedLow.contains("movie")
+        val looksLikeSeriesTitle = Regex(
+            """\b(s\d{1,2}\s*e\d{1,2}|season\s*\d+|complete\s+series|web\s*series|tv\s*series|all\s+episodes|ep(?:isode)?\s*\d+)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(titleLow)
+        val resolvedType = when {
+            rawType.equals("Movie", ignoreCase = true) && looksLikeAnimeFeed -> "Anime"
+            rawType.equals("Movie", ignoreCase = true) && (looksLikeSeriesFeed || looksLikeSeriesTitle) -> "TvSeries"
+            else -> rawType
+        }
         return MediaItem(
-            title = this.name.trim(),
+            title = titleTrim,
             url = this.url,
             providerName = this.apiName.ifBlank { fallbackProvider },
             posterUrl = this.posterUrl?.takeIf { it.isNotBlank() },
             posterHeaders = sanitizeHeaders(this.posterHeaders.orEmpty()),
-            type = this.type?.name ?: "Movie",
+            type = resolvedType,
             rating = formatScore(this.score),
             quality = normalizedQ,
             isHorizontal = isHorizontal

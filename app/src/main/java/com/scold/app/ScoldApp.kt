@@ -186,6 +186,11 @@ class ScoldApp : Application(), ImageLoaderFactory {
             store = store,
             clientProvider = { httpClient }
         )
+        if (initialSettings.autoClearCacheEnabled) {
+            Thread {
+                runCatching { enforceCacheLimit(initialSettings) }
+            }.start()
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -224,6 +229,39 @@ class ScoldApp : Application(), ImageLoaderFactory {
 
     fun getTotalStorageBytes(): Long = runCatching {
         filesDir.totalSpace
+    }.getOrDefault(0L)
+
+    fun enforceCacheLimit(settings: ScoldSettings): Long = runCatching {
+        if (!settings.autoClearCacheEnabled) return@runCatching 0L
+        val limitBytes = settings.cacheLimitMb.coerceIn(50, 4096) * 1024L * 1024L
+        var total = getCacheSizeBytes()
+        if (total <= limitBytes) return@runCatching 0L
+        val targetBytes = (limitBytes * 0.80f).toLong()
+        val protectedNames = setOf(
+            "cs3_dex",
+            "cs3_opt",
+            "updates",
+            com.scold.app.data.store.SelectedSourceTempStore.TEMP_FILE_NAME
+        )
+        val candidates = cacheDir.walkTopDown()
+            .filter { f ->
+                if (!f.isFile) return@filter false
+                val rel = f.relativeToOrNull(cacheDir)?.path.orEmpty()
+                val topDir = rel.substringBefore('/')
+                topDir !in protectedNames
+            }
+            .sortedBy { it.lastModified() }
+            .toList()
+        var freed = 0L
+        for (file in candidates) {
+            if (total <= targetBytes) break
+            val sz = file.length()
+            if (file.delete()) {
+                total -= sz
+                freed += sz
+            }
+        }
+        freed
     }.getOrDefault(0L)
 
     fun clearTempFiles(): Long = runCatching {

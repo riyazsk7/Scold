@@ -150,7 +150,8 @@ fun SearchScreen(
     onItemClick: (MediaItem) -> Unit,
     onNavigateToRepos: () -> Unit = {},
     initialGenre: String? = null,
-    genreRequestToken: Int = 0
+    genreRequestToken: Int = 0,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState()
 ) {
     val providers = remember(state.activeProviders) { listOf("All") + state.activeProviders }
     val feedOptions = remember(state.catalogFeeds) {
@@ -304,7 +305,6 @@ fun SearchScreen(
     }
 
     val cols = state.settings.posterGridColumns.coerceIn(2, 4)
-    val gridState = rememberLazyGridState()
 
     // Infinite scroll trigger when user scrolls within 8 cards of the bottom
     LaunchedEffect(gridState, isQueryMode, state.hasMoreCatalog, state.isLoadingMoreCatalog, state.isLoadingCatalog) {

@@ -1,7 +1,12 @@
-- Eliminated severe lag, frame drops, and phone heating with zero visual or feature changes
-- Replaced continuous 60-120fps full-screen RenderEffect blurs in ambient backdrops, Details, Cast Profile, and Home top bar/hero with cached soft radial gradients and low-res bilinear-upscaled washes
-- Deferred Home scroll parallax reads strictly to draw phase (graphicsLayer) to eliminate full-screen recompositions while scrolling
-- Stopped idle infinite reload-icon animations (only animates when actively spinning or selected in Settings)
-- Throttled player position polling and released forced 120Hz lock during fullscreen video playback to cut heating & battery drain
-- Tuned image decode caps, memory cache footprint, and network burst concurrency for smoother scrolling and lower GC pressure
+- Player fixes: true fullscreen edge-to-edge with display cutout support, hide Pause & Skip buttons while buffering/loading, eliminate overlapping spinner & status pill, and fix layout glitches across all 8 player designs
+- Slider & gesture fixes: stopped notification shade swipes from changing brightness/volume, fixed vertical slider drag math & seekbar overlap
+- Player customization: added ColorOS Fluid, ColorOS Pill, Neon Pulse & Frosted Glass seek bars; added 8 Pause/Play & Skip button designs; removed Edge Icons Rail & Hidden Icons tab
+- Player Sources tab: added Size & Quality sorting inside the Sources panel
+- Home categories fix: fixed TV Shows / Series not loading and stopped series from appearing in Movies
+- Home Screen customization: removed Highlight Badge Text & Badge Color and 7 extra Hero styles; added Hero Banner Poster Style (Wide Backdrop / Portrait) and Keep Watching Episode Image option
+- Details screen: opens directly on the Episodes tab when episodes exist; tapping the active source chip opens a Switch Source popup
+- Navigation & state: preserves page scroll and tab positions across switches (resets only on app close)
+- Dock & Toast customization: added 4 new dock styles, 3 indicator styles, Jelly Indicator Animation toggle, and 10 Popup Pill / Toast designs with live preview
+- Settings upgrades: upgraded search to index every setting with live suggestions, fixed live previews, added Auto-clear cache on limit in Storage & Performance, and added What's New dialog inside About
+- Account & Sync: removed Google login and restored Email cloud sync setup using Firebase Auth + Cloud Firestore (cloud-only, no local email fallback)
 - Signed with the same persistent release keystore for seamless in-place updates

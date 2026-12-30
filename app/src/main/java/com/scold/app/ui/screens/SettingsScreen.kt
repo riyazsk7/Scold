@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
@@ -66,6 +68,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
@@ -142,6 +145,8 @@ import com.scold.app.ui.components.LiquidGlassDock
 import com.scold.app.ui.components.PlayerActionRegistry
 import com.scold.app.ui.components.PlayerPreviewCard
 import com.scold.app.ui.components.ScoldBrandMark
+import com.scold.app.ui.components.ScoldToastPill
+import com.scold.app.ui.components.ToastPillRegistry
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
@@ -246,6 +251,81 @@ private enum class SettingsSection(
     )
 }
 
+private data class SettingSearchEntry(
+    val label: String,
+    val section: SettingsSection,
+    val keywords: String
+)
+
+private val ALL_SETTING_ENTRIES = listOf(
+    // Appearance
+    SettingSearchEntry("Theme & Mode (Dark / Light / AMOLED)", SettingsSection.Appearance, "theme mode dark light system amoled palette accent color"),
+    SettingSearchEntry("Glass Refraction & Style", SettingsSection.Appearance, "glass refraction translucent blur tone opacity surface border"),
+    SettingSearchEntry("Font Size & Density", SettingsSection.Appearance, "font size scale text density compact"),
+    SettingSearchEntry("Reload / Loading Icon Style", SettingsSection.Appearance, "reload loading spinner icon animation"),
+    SettingSearchEntry("Startup Animation Style", SettingsSection.Appearance, "startup splash intro launch animation preview"),
+    // Dock & Navigation
+    SettingSearchEntry("Dock Style", SettingsSection.Dock, "dock pill bar unified minimal split capsule cyber soft glass floating tray"),
+    SettingSearchEntry("Dock Size", SettingsSection.Dock, "dock size compact standard large"),
+    SettingSearchEntry("Active Indicator Style", SettingsSection.Dock, "indicator liquid lens glow pill dot bar ring aurora underline"),
+    SettingSearchEntry("Tab Open Animation", SettingsSection.Dock, "tab animation icon expand ios 27 slide fade"),
+    SettingSearchEntry("Show Tab Labels", SettingsSection.Dock, "dock labels names text"),
+    SettingSearchEntry("Elastic Liquid Stretch", SettingsSection.Dock, "elastic liquid stretch mercury droplet"),
+    SettingSearchEntry("Jelly Indicator Animation (On/Off)", SettingsSection.Dock, "jelly wobble squish spring indicator animation"),
+    SettingSearchEntry("Popup Pill / Toast Style", SettingsSection.Dock, "popup pill toast snackbar design notification dynamic island glow neon aurora"),
+    SettingSearchEntry("Show Settings Gear", SettingsSection.Dock, "settings gear icon dock long press"),
+    SettingSearchEntry("Dock Haptic Feedback", SettingsSection.Dock, "haptic vibration tick"),
+    SettingSearchEntry("Dock Opacity, Radius, Margin & Border", SettingsSection.Dock, "opacity corner radius bottom offset horizontal margin border thickness"),
+    // Home Screen
+    SettingSearchEntry("Show Hero Banner", SettingsSection.Home, "hero banner carousel home"),
+    SettingSearchEntry("Hero Style (Showcase / Cinematic / Editorial / Minimal)", SettingsSection.Home, "hero style showcase cinematic editorial minimal"),
+    SettingSearchEntry("Hero Banner Poster Style (Wide / Portrait)", SettingsSection.Home, "hero banner poster wide backdrop portrait"),
+    SettingSearchEntry("Hero Height & Vignette", SettingsSection.Home, "hero height compact standard immersive full vignette darkness"),
+    SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval"),
+    SettingSearchEntry("Hero Title Mode & Watch Now Button", SettingsSection.Home, "title mode logo text watch now button glass outline theme accent"),
+    SettingSearchEntry("Hero Peek Side Cards & Border", SettingsSection.Home, "peek side cards border spacing corner radius"),
+    SettingSearchEntry("Keep Watching Style (Episode Image)", SettingsSection.Home, "keep watching continue episode image wide backdrop portrait"),
+    SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10"),
+    SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort"),
+    SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title"),
+    SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette"),
+    // Video Player
+    SettingSearchEntry("Player Layout Design (8 Layouts)", SettingsSection.Player, "player layout cinema glass stremio nuvio youtube netflix prime video minimal apple tv"),
+    SettingSearchEntry("Pause/Play & Skip Button Design", SettingsSection.Player, "pause play skip button design classic solid glass ring minimal capsule split halo soft square outlined"),
+    SettingSearchEntry("Seek Bar Style (ColorOS Fluid / ColorOS Pill)", SettingsSection.Player, "seek bar style coloros fluid pill neon pulse frosted glass youtube netflix prime stremio"),
+    SettingSearchEntry("Button Shape & Control Bar Style", SettingsSection.Player, "button shape circle rounded square minimal control bar"),
+    SettingSearchEntry("Auto-Hide Controls & Opacity", SettingsSection.Player, "auto hide timeout opacity scrim darkness"),
+    SettingSearchEntry("Center Play Size & Icon Scale", SettingsSection.Player, "center play size scale icon seek bar thickness"),
+    SettingSearchEntry("Brightness & Volume Sliders / Gestures", SettingsSection.Player, "brightness volume slider gesture sensitivity notification shade"),
+    SettingSearchEntry("Icon Positions (Top / Bottom)", SettingsSection.Player, "icon positions reorder top bottom bar"),
+    SettingSearchEntry("Display Elements & Buffering Spinner", SettingsSection.Player, "title logo rating quality source pill timestamp remaining buffering spinner"),
+    SettingSearchEntry("Direct Play & Source Lock", SettingsSection.Player, "direct play movies series continue watching remember source sticky"),
+    SettingSearchEntry("Hardware Acceleration & Playback Engine", SettingsSection.Player, "hardware decoding engine speed seek step double tap orientation resume"),
+    // Subtitles & Audio
+    SettingSearchEntry("Automatic Subtitles & Preferred Language", SettingsSection.SubtitlesAudio, "subtitle audio language auto english hindi japanese"),
+    SettingSearchEntry("Subtitle Style, Size, Color & Offset", SettingsSection.SubtitlesAudio, "subtitle font size color outline background sync offset"),
+    // Streaming & Network
+    SettingSearchEntry("Wi-Fi & Mobile Streaming Quality", SettingsSection.Streaming, "wifi mobile data quality 4k 1080p 720p saver auto adjust"),
+    SettingSearchEntry("Buffering Profile, DoH DNS & Timeout", SettingsSection.Streaming, "buffer low latency dns cloudflare google timeout retries user agent"),
+    // Downloads
+    SettingSearchEntry("Download Quality & Wi-Fi Only", SettingsSection.Downloads, "download quality wifi only notification clear storage"),
+    // Privacy
+    SettingSearchEntry("Clear Search & Watch History", SettingsSection.Privacy, "privacy search history watch history cache temp diagnostics"),
+    // Notifications
+    SettingSearchEntry("Notification Preferences", SettingsSection.Notifications, "notifications alerts updates new content downloads"),
+    // Storage & Performance
+    SettingSearchEntry("120Hz High Refresh Rate & Performance Mode", SettingsSection.StoragePerformance, "120hz refresh rate fps battery balanced performance"),
+    SettingSearchEntry("Storage Usage & Clear Cache / Temp", SettingsSection.StoragePerformance, "storage cache size temp clear"),
+    SettingSearchEntry("Auto-Clear Cache When Limit Reached", SettingsSection.StoragePerformance, "auto clear cache limit mb gb storage"),
+    SettingSearchEntry("Battery Optimization Exemption", SettingsSection.StoragePerformance, "battery optimization background"),
+    // Extensions
+    SettingSearchEntry("Manage Sources & Repositories (.cs3)", SettingsSection.Extensions, "extensions plugins cs3 repo repository reload mirror jsdelivr"),
+    // About & Account
+    SettingSearchEntry("App Update & What's New", SettingsSection.About, "update apk version check whats new changelog release notes"),
+    SettingSearchEntry("Email Cloud Account & Firebase Sync Setup", SettingsSection.About, "account email login cloud firebase firestore sync export import backup"),
+    SettingSearchEntry("Error Logs & Reset Settings", SettingsSection.About, "error logs reset default licenses terms privacy policy about")
+)
+
 private data class ConfirmAction(
     val title: String,
     val message: String,
@@ -261,12 +341,7 @@ fun SettingsScreen(
     onUpdateSettings: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit,
-    onGetGoogleSignInIntent: () -> android.content.Intent = { android.content.Intent() },
-    onGoogleSignInResult: (android.content.Intent?) -> Unit = {},
-    onGetDeviceGoogleAccountIntent: () -> android.content.Intent = { android.content.Intent() },
-    onDeviceGoogleAccountResult: (android.content.Intent?) -> Unit = {},
-    onGetAppSigningSha1: () -> String = { "" },
-    onClearDriveConsentIntent: () -> Unit = {},
+    onSaveCloudSyncConfig: (String, String) -> Unit = { _, _ -> },
     onClearAuthError: () -> Unit = {},
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
@@ -296,6 +371,7 @@ fun SettingsScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     var showAuthDialog by remember { mutableStateOf(false) }
+    var showCloudConfigDialog by remember { mutableStateOf(false) }
     var showErrorLogDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingConfirm by remember { mutableStateOf<ConfirmAction?>(null) }
@@ -348,62 +424,6 @@ fun SettingsScreen(
             }.onFailure { err ->
                 onShowMessage("Import failed: ${err.message ?: "could not read file"}")
             }
-        }
-    }
-
-    val googleSignInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        onGoogleSignInResult(result.data)
-    }
-
-    val deviceGoogleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            onDeviceGoogleAccountResult(result.data)
-        }
-    }
-
-    val driveConsentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        onClearDriveConsentIntent()
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            onSyncNow()
-        } else {
-            onShowMessage("Google Drive permission was not granted")
-        }
-    }
-
-    LaunchedEffect(state.pendingDriveConsentIntent) {
-        val intent = state.pendingDriveConsentIntent ?: return@LaunchedEffect
-        runCatching { driveConsentLauncher.launch(intent) }
-            .onFailure {
-                onClearDriveConsentIntent()
-                onShowMessage("Could not open Google Drive consent screen: ${it.message}")
-            }
-    }
-
-    val launchGoogleSignIn: () -> Unit = {
-        runCatching {
-            googleSignInLauncher.launch(onGetGoogleSignInIntent())
-        }.onFailure { err ->
-            onShowMessage("Google Sign-In unavailable: ${err.message}")
-        }
-    }
-
-    val launchDeviceGoogleAccount: () -> Unit = {
-        runCatching {
-            deviceGoogleLauncher.launch(onGetDeviceGoogleAccountIntent())
-        }.onFailure { err ->
-            onShowMessage("Could not open device Google accounts: ${err.message}")
-        }
-    }
-
-    LaunchedEffect(state.googleSignInFallbackToken) {
-        if (state.googleSignInFallbackToken > 0) {
-            launchDeviceGoogleAccount()
         }
     }
 
@@ -482,17 +502,71 @@ fun SettingsScreen(
         EmailAuthDialog(
             isBusy = state.isAuthBusy,
             errorMessage = state.authError,
+            cloudConfigured = state.settings.cloudSyncConfig.isConfigured,
+            onOpenCloudSetup = {
+                showAuthDialog = false
+                showCloudConfigDialog = true
+            },
             onClearError = onClearAuthError,
             onDismiss = {
                 onClearAuthError()
                 showAuthDialog = false
             },
-            onGoogleSignIn = {
-                onClearAuthError()
-                launchGoogleSignIn()
-            },
             onSignIn = { email, pw -> onSignIn(email, pw) },
             onSignUp = { email, pw, name -> onSignUp(email, pw, name) }
+        )
+    }
+
+    if (showCloudConfigDialog) {
+        var projId by remember { mutableStateOf(state.settings.cloudSyncConfig.firebaseProjectId) }
+        var apiKey by remember { mutableStateOf(state.settings.cloudSyncConfig.firebaseApiKey) }
+        AlertDialog(
+            onDismissRequest = { showCloudConfigDialog = false },
+            containerColor = ScoldColors.SurfaceElevated,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Cloud Sync Setup (Firebase)", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Connect your Firebase project (Email/Password Auth + Cloud Firestore enabled) so email accounts store all user data in the cloud instead of locally.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoldColors.TextSecondary,
+                        lineHeight = 17.sp
+                    )
+                    OutlinedTextField(
+                        value = projId,
+                        onValueChange = { projId = it },
+                        label = { Text("Firebase Project ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text("Firebase Web API Key") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveCloudSyncConfig(projId, apiKey)
+                        showCloudConfigDialog = false
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ScoldColors.TextPrimary,
+                        contentColor = ScoldColors.Background
+                    )
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCloudConfigDialog = false }) {
+                    Text("Cancel", color = ScoldColors.TextSecondary)
+                }
+            }
         )
     }
 
@@ -618,31 +692,121 @@ fun SettingsScreen(
                 }
 
                 item(key = "search", contentType = "search") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextSecondary)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextSecondary)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ScoldColors.GlassFillElevated,
+                                unfocusedContainerColor = ScoldColors.GlassFill,
+                                focusedBorderColor = ScoldColors.Crimson.copy(alpha = 0.7f),
+                                unfocusedBorderColor = ScoldColors.Border,
+                                focusedTextColor = ScoldColors.TextPrimary,
+                                unfocusedTextColor = ScoldColors.TextPrimary,
+                                cursorColor = ScoldColors.Crimson
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val qTrim = searchQuery.trim().lowercase(Locale.US)
+                        val suggestions = remember(qTrim) {
+                            if (qTrim.isEmpty()) {
+                                listOf("ColorOS", "Jelly", "Popup Pill", "Episode Image", "Cache Limit", "What's New")
+                            } else {
+                                ALL_SETTING_ENTRIES.filter { e ->
+                                    e.label.lowercase(Locale.US).contains(qTrim) ||
+                                        e.keywords.contains(qTrim) ||
+                                        e.section.title.lowercase(Locale.US).contains(qTrim)
+                                }.map { it.label.substringBefore(" (").trim() }.distinct().take(6)
+                            }
+                        }
+                        if (suggestions.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                suggestions.forEach { chip ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ScoldColors.GlassFill,
+                                        border = BorderStroke(0.7.dp, ScoldColors.Border),
+                                        modifier = Modifier.clickable { searchQuery = chip }
+                                    ) {
+                                        Text(
+                                            text = chip,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = ScoldColors.TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ScoldColors.GlassFillElevated,
-                            unfocusedContainerColor = ScoldColors.GlassFill,
-                            focusedBorderColor = ScoldColors.Crimson.copy(alpha = 0.7f),
-                            unfocusedBorderColor = ScoldColors.Border,
-                            focusedTextColor = ScoldColors.TextPrimary,
-                            unfocusedTextColor = ScoldColors.TextPrimary,
-                            cursorColor = ScoldColors.Crimson
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                        }
+                    }
+                }
+
+                // Direct matching setting entries while searching
+                if (searchQuery.isNotBlank()) {
+                    val qLow = searchQuery.trim().lowercase(Locale.US)
+                    val matchedEntries = ALL_SETTING_ENTRIES.filter { e ->
+                        e.label.lowercase(Locale.US).contains(qLow) ||
+                            e.keywords.contains(qLow) ||
+                            e.section.title.lowercase(Locale.US).contains(qLow)
+                    }.take(16)
+                    if (matchedEntries.isNotEmpty()) {
+                        item(key = "direct_setting_hits", contentType = "search_hits") {
+                            SettingsCard("Matching Settings (${matchedEntries.size})") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    matchedEntries.forEachIndexed { idx, entry ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.4f), thickness = 0.6.dp)
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { activeSection = entry.section }
+                                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.label,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ScoldColors.TextPrimary
+                                                )
+                                                Text(
+                                                    text = entry.section.title,
+                                                    fontSize = 10.5.sp,
+                                                    color = ScoldColors.CrimsonBright,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = ScoldColors.TextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Account & Sync Hero Card
@@ -651,6 +815,7 @@ fun SettingsScreen(
                         AccountSyncCard(
                             state = state,
                             onShowAuth = { showAuthDialog = true },
+                            onOpenCloudSetup = { showCloudConfigDialog = true },
                             onSyncNow = onSyncNow,
                             onSignOut = onSignOut,
                             onExport = {
@@ -668,15 +833,7 @@ fun SettingsScreen(
                                     onShowMessage("Could not open file picker: ${err.message}")
                                 }
                             },
-                            onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } },
-                            onGoogleSignIn = launchGoogleSignIn,
-                            onUseDeviceGoogleAccount = launchDeviceGoogleAccount,
-                            appSha1 = remember { onGetAppSigningSha1() },
-                            onCopySha1 = { sha ->
-                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Scold SHA-1", sha))
-                                onShowMessage("Copied SHA-1: $sha")
-                            }
+                            onToggleAutoSync = { v -> onUpdateSettings { it.copy(autoSyncOnChange = v) } }
                         )
                     }
                 }
@@ -1766,7 +1923,16 @@ private fun DockSectionContent(
         SettingsCard("Style & Indicator") {
             ChipSelector(
                 "Dock Style",
-                listOf("Floating Pill", "Unified Bar", "Full Width", "Minimal"),
+                listOf(
+                    "Floating Pill",
+                    "Unified Bar",
+                    "Full Width",
+                    "Minimal",
+                    "Split Capsule",
+                    "Cyber Bar",
+                    "Soft Glass",
+                    "Floating Tray"
+                ),
                 s.dockStyle
             ) { v -> onUpdate { it.copy(dockStyle = v) } }
             Spacer(Modifier.height(10.dp))
@@ -1778,7 +1944,15 @@ private fun DockSectionContent(
             Spacer(Modifier.height(10.dp))
             ChipSelector(
                 "Active Indicator",
-                listOf("Liquid Lens", "Glow Pill", "Dot", "Bar"),
+                listOf(
+                    "Liquid Lens",
+                    "Glow Pill",
+                    "Dot",
+                    "Bar",
+                    "Ring",
+                    "Aurora Pill",
+                    "Underline Glow"
+                ),
                 s.dockIndicatorStyle
             ) { v -> onUpdate { it.copy(dockIndicatorStyle = v) } }
             Spacer(Modifier.height(10.dp))
@@ -1801,6 +1975,11 @@ private fun DockSectionContent(
                 s.dockLiquidStretch
             ) { v -> onUpdate { it.copy(dockLiquidStretch = v) } }
             ToggleRow(
+                "Jelly Indicator Animation",
+                "Soft springy jelly wobble & squish when moving the dock indicator",
+                s.dockJellyAnimation
+            ) { v -> onUpdate { it.copy(dockJellyAnimation = v) } }
+            ToggleRow(
                 "Show Settings Gear",
                 "When hidden, long-press any dock icon to open Settings",
                 s.dockShowSettingsGear
@@ -1810,6 +1989,37 @@ private fun DockSectionContent(
                 "Tactile tick when crossing tabs or tapping buttons",
                 s.dockHaptics
             ) { v -> onUpdate { it.copy(dockHaptics = v) } }
+        }
+
+        SettingsCard("Popup Pill / Toast Style") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                ScoldColors.Background,
+                                ScoldColors.SurfaceElevated,
+                                ScoldColors.Crimson.copy(alpha = 0.14f)
+                            )
+                        )
+                    )
+                    .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ScoldToastPill(
+                    message = "Scold is up to date (v${BuildConfig.VERSION_NAME})",
+                    style = s.toastPillStyle
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Popup Pill Design",
+                ToastPillRegistry.styles,
+                s.toastPillStyle
+            ) { v -> onUpdate { it.copy(toastPillStyle = v) } }
         }
 
         SettingsCard("Glass & Geometry") {
@@ -1864,6 +2074,8 @@ private fun DockSectionContent(
                         dockIndicatorStyle = "Liquid Lens",
                         dockTabAnimation = "Icon Expand",
                         dockLiquidStretch = true,
+                        dockJellyAnimation = true,
+                        toastPillStyle = "Classic Glass",
                         dockShowSettingsGear = true,
                         dockHaptics = true,
                         dockOpacity = 0.80f,
@@ -1938,17 +2150,15 @@ private fun VideoPlayerSectionContent(
         onUpdate { cur ->
             val top = cur.playerTopIcons.filterNot { it == iconId }.toMutableList()
             val bottom = cur.playerBottomIcons.filterNot { it == iconId }.toMutableList()
-            val edge = cur.playerEdgeIcons.filterNot { it == iconId }.toMutableList()
             when (targetSection) {
                 "Top" -> top.add(iconId)
                 "Bottom" -> bottom.add(iconId)
-                "Edge" -> edge.add(iconId)
             }
             cur.copy(
                 playerTopIcons = top,
                 playerCenterIcons = emptyList(),
                 playerBottomIcons = bottom,
-                playerEdgeIcons = edge
+                playerEdgeIcons = emptyList()
             )
         }
     }
@@ -1957,7 +2167,6 @@ private fun VideoPlayerSectionContent(
         onUpdate { cur ->
             val list = when (section) {
                 "Top" -> cur.playerTopIcons.toMutableList()
-                "Edge" -> cur.playerEdgeIcons.toMutableList()
                 else -> cur.playerBottomIcons.toMutableList()
             }
             val idx = list.indexOf(iconId)
@@ -1968,7 +2177,6 @@ private fun VideoPlayerSectionContent(
             list[newIdx] = tmp
             when (section) {
                 "Top" -> cur.copy(playerTopIcons = list)
-                "Edge" -> cur.copy(playerEdgeIcons = list)
                 else -> cur.copy(playerBottomIcons = list)
             }
         }
@@ -1993,6 +2201,12 @@ private fun VideoPlayerSectionContent(
                 PlayerActionRegistry.layoutStyles,
                 s.playerLayoutStyle
             ) { v -> onUpdate { it.copy(playerLayoutStyle = v) } }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Pause/Play & Skip Button Design",
+                PlayerActionRegistry.centerButtonStyles,
+                s.playerCenterButtonStyle
+            ) { v -> onUpdate { it.copy(playerCenterButtonStyle = v) } }
             Spacer(Modifier.height(10.dp))
             ChipSelector(
                 "Seek Bar Style",
@@ -2091,54 +2305,33 @@ private fun VideoPlayerSectionContent(
             ) { v -> onUpdate { it.copy(playerGestureSensitivity = (v * 10f).roundToInt() / 10f) } }
         }
 
-        // 4. Icon Placement Editor (Top / Bottom / Edge / Hidden)
-        SettingsCard("Icon Positions (Top · Bottom · Edge · Hidden)") {
-            ToggleRow(
-                "Edge Icons Rail",
-                "Display vertical quick-access icons along the player screen edge",
-                s.playerEdgeIconsEnabled
-            ) { v -> onUpdate { it.copy(playerEdgeIconsEnabled = v) } }
-            if (s.playerEdgeIconsEnabled) {
-                Spacer(Modifier.height(6.dp))
-                ChipSelector(
-                    "Edge Rail Position",
-                    PlayerActionRegistry.edgeSides,
-                    s.playerEdgeIconsSide
-                ) { side -> onUpdate { it.copy(playerEdgeIconsSide = side) } }
-            }
-            Spacer(Modifier.height(4.dp))
-            ToggleRow(
-                "Hidden Icons Tab",
-                "Add a Hidden tab inside the player menu to access hidden icons anytime",
-                s.playerHiddenIconsTabEnabled
-            ) { v -> onUpdate { it.copy(playerHiddenIconsTabEnabled = v) } }
-            Spacer(Modifier.height(8.dp))
+        // 4. Icon Placement Editor (Top / Bottom)
+        SettingsCard("Icon Positions (Top · Bottom)") {
             Text(
-                "Tap any icon chip below to reorder it (← →) or move it between Top, Bottom, Edge, or Hidden.",
+                "Tap any icon chip below to reorder it (← →) or move it between the Top and Bottom bars.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoldColors.TextSecondary
             )
             Spacer(Modifier.height(8.dp))
             ChipSelector(
                 "Quick Layout Presets",
-                listOf("Default", "Cinema", "Edge Pro", "All Bottom", "All Top", "Minimal"),
+                listOf("Default", "Cinema", "All Bottom", "All Top", "Minimal"),
                 ""
             ) { preset ->
-                val (top, edge, bottom) = PlayerActionRegistry.presetPlacement(preset)
+                val (top, bottom) = PlayerActionRegistry.presetPlacement(preset)
                 selectedIconId = null
                 onUpdate {
                     it.copy(
                         playerTopIcons = top,
                         playerCenterIcons = emptyList(),
                         playerBottomIcons = bottom,
-                        playerEdgeIcons = edge,
-                        playerEdgeIconsEnabled = if (preset == "Edge Pro") true else it.playerEdgeIconsEnabled
+                        playerEdgeIcons = emptyList()
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
 
-            val hidden = PlayerActionRegistry.hiddenIcons(s)
+            val unused = PlayerActionRegistry.unusedIcons(s)
             PlayerIconZoneEditor(
                 title = "Top Bar",
                 sectionKey = "Top",
@@ -2158,26 +2351,18 @@ private fun VideoPlayerSectionContent(
                 onMove = ::moveIconTo,
                 onShift = ::shiftIconInSection
             )
-            Spacer(Modifier.height(10.dp))
-            PlayerIconZoneEditor(
-                title = "Edge Rail (${s.playerEdgeIconsSide})",
-                sectionKey = "Edge",
-                iconIds = s.playerEdgeIcons,
-                selectedIconId = selectedIconId,
-                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
-                onMove = ::moveIconTo,
-                onShift = ::shiftIconInSection
-            )
-            Spacer(Modifier.height(10.dp))
-            PlayerIconZoneEditor(
-                title = "Hidden Icons (Player Hidden Tab)",
-                sectionKey = "Hidden",
-                iconIds = hidden,
-                selectedIconId = selectedIconId,
-                onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
-                onMove = ::moveIconTo,
-                onShift = ::shiftIconInSection
-            )
+            if (unused.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                PlayerIconZoneEditor(
+                    title = "Available Icons",
+                    sectionKey = "Available",
+                    iconIds = unused,
+                    selectedIconId = selectedIconId,
+                    onSelect = { id -> selectedIconId = if (selectedIconId == id) null else id },
+                    onMove = ::moveIconTo,
+                    onShift = ::shiftIconInSection
+                )
+            }
         }
 
         // 5. Overlay Display Elements
@@ -2235,6 +2420,7 @@ private fun VideoPlayerSectionContent(
                 onUpdate {
                     it.copy(
                         playerLayoutStyle = "Cinema Glass",
+                        playerCenterButtonStyle = "Classic Solid",
                         playerSeekBarStyle = "Auto",
                         playerButtonShape = "Circle",
                         playerControlBarStyle = "Auto",
@@ -2258,8 +2444,7 @@ private fun VideoPlayerSectionContent(
                         playerUseIconLabels = false,
                         playerShowBufferSpinner = true,
                         playerEdgeIconsEnabled = false,
-                        playerEdgeIconsSide = "Right",
-                        playerHiddenIconsTabEnabled = true,
+                        playerHiddenIconsTabEnabled = false,
                         playerTopIcons = listOf("pip", "aspect", "rotate", "lock", "next"),
                         playerCenterIcons = emptyList(),
                         playerBottomIcons = listOf("episodes", "subtitles", "speed", "audio"),
@@ -2512,21 +2697,22 @@ private fun PlayerIconZoneEditor(
                             }
                         }
                     }
-                    listOf("Top", "Bottom", "Edge", "Hidden").filter { it != sectionKey }.forEach { dest ->
+                    listOf("Top", "Bottom", "Available").filter { it != sectionKey }.forEach { dest ->
+                        val isRemove = dest == "Available"
                         Surface(
                             shape = CircleShape,
-                            color = if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.16f) else ScoldColors.Crimson.copy(alpha = 0.18f),
+                            color = if (isRemove) ScoldColors.Danger.copy(alpha = 0.16f) else ScoldColors.Crimson.copy(alpha = 0.18f),
                             border = BorderStroke(
                                 0.7.dp,
-                                if (dest == "Hidden") ScoldColors.Danger.copy(alpha = 0.45f) else ScoldColors.Crimson.copy(alpha = 0.45f)
+                                if (isRemove) ScoldColors.Danger.copy(alpha = 0.45f) else ScoldColors.Crimson.copy(alpha = 0.45f)
                             ),
                             modifier = Modifier.clickable { onMove(selectedIconId, dest) }
                         ) {
                             Text(
-                                text = if (dest == "Hidden") "Hide" else "→ $dest",
+                                text = if (isRemove) "Remove" else "→ $dest",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (dest == "Hidden") ScoldColors.Danger else ScoldColors.CrimsonBright,
+                                color = if (isRemove) ScoldColors.Danger else ScoldColors.CrimsonBright,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -2689,18 +2875,19 @@ private fun HomeScreenSectionContent(
                     "Showcase Card",
                     "Cinematic",
                     "Editorial Card",
-                    "Minimal",
-                    "Spotlight Fade",
-                    "Poster Split",
-                    "Glass Card",
-                    "Immersive Full",
-                    "Magazine Banner",
-                    "Edge Blur",
-                    "Neon Frame"
+                    "Minimal"
                 ),
                 s.homeHeroStyle
             ) { v ->
                 onUpdate { it.copy(homeHeroStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Hero Banner Poster Style",
+                listOf("Wide Backdrop", "Portrait"),
+                s.homeHeroPosterStyle
+            ) { v ->
+                onUpdate { it.copy(homeHeroPosterStyle = v) }
             }
             Spacer(Modifier.height(10.dp))
             ChipSelector("Hero Height", listOf("Compact", "Standard", "Immersive", "Full"), s.homeHeroHeight) { v ->
@@ -2717,16 +2904,6 @@ private fun HomeScreenSectionContent(
             Spacer(Modifier.height(10.dp))
             ChipSelector("Watch Now Button", listOf("White Rounded", "Theme Accent", "Glass Outline", "Pill White"), s.homeHeroWatchButtonStyle) { v ->
                 onUpdate { it.copy(homeHeroWatchButtonStyle = v) }
-            }
-            Spacer(Modifier.height(10.dp))
-            DropdownSettingRow(
-                "Highlight Badge Text",
-                listOf("Auto", "Latest Release", "Latest Episode", "Featured", "Trending", "Now Streaming"),
-                s.homeHeroBadgeText
-            ) { v -> onUpdate { it.copy(homeHeroBadgeText = v) } }
-            Spacer(Modifier.height(8.dp))
-            ChipSelector("Badge Color", listOf("Gold", "Theme Accent", "White", "Cyan", "Crimson"), s.homeHeroBadgeColor) { v ->
-                onUpdate { it.copy(homeHeroBadgeColor = v) }
             }
             Spacer(Modifier.height(10.dp))
             ToggleRow("Show Peek Side Cards", "Show previous & next hero cards peeking on edges", s.homeHeroPeekEnabled) { v ->
@@ -2856,7 +3033,7 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeSectionSpacing = v) }
             }
             Spacer(Modifier.height(10.dp))
-            ChipSelector("Keep Watching Style", listOf("Wide Backdrop", "Portrait"), s.homeKeepWatchingStyle) { v ->
+            ChipSelector("Keep Watching Style", listOf("Wide Backdrop", "Portrait", "Episode Image"), s.homeKeepWatchingStyle) { v ->
                 onUpdate { it.copy(homeKeepWatchingStyle = v) }
             }
             Spacer(Modifier.height(8.dp))
@@ -3005,6 +3182,7 @@ private fun HomeScreenSectionContent(
                         homeCategoryPillAlpha = 0.22f,
                         homeShowHero = true,
                         homeHeroStyle = "Showcase Card",
+                        homeHeroPosterStyle = "Wide Backdrop",
                         homeHeroHeight = "Immersive",
                         homeHeroIndicator = "Hidden",
                         homeHeroAutoSlide = true,
@@ -3150,238 +3328,406 @@ private fun HomePreviewCard(settings: ScoldSettings) {
             miniCatBar()
         }
         if (settings.homeShowHero) {
+            val heroShape = RoundedCornerShape(
+                when {
+                    isShowcase -> (settings.homeHeroCardCornerRadius * 0.6f).dp
+                    isEditorial -> 14.dp
+                    else -> 0.dp
+                }
+            )
+            val isPortraitHero = settings.homeHeroPosterStyle == "Portrait"
+            val peekPad = if (isShowcase && settings.homeHeroPeekEnabled) (settings.homeHeroPeekPaddingDp * 0.55f).coerceIn(6f, 22f).dp else 0.dp
+            val cardGap = (settings.homeHeroCardSpacingDp * 0.45f).coerceIn(3f, 10f).dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        when {
-                            isShowcase -> Modifier.padding(
-                                horizontal = if (settings.homeHeroPeekEnabled) (settings.homeHeroPeekPaddingDp * 0.55f).coerceIn(4f, 20f).dp else 8.dp
-                            )
-                            isEditorial -> Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            else -> Modifier
-                        }
-                    )
                     .height(heroDp)
-                    .clip(
-                        RoundedCornerShape(
-                            when {
-                                isShowcase -> (settings.homeHeroCardCornerRadius * 0.6f).dp
-                                isEditorial -> 14.dp
-                                else -> 0.dp
-                            }
-                        )
-                    )
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                ScoldColors.SurfaceBright,
-                                ScoldColors.ThemeOrbA.copy(alpha = 0.28f),
-                                ScoldColors.Background
-                            )
-                        )
-                    )
-                    .then(
-                        if (isEditorial) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                        else Modifier
-                    )
             ) {
+                if (isShowcase && settings.homeHeroPeekEnabled) {
+                    // Left peeking adjacent card
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(peekPad)
+                            .height(heroDp - 14.dp)
+                            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(ScoldColors.SurfaceBright.copy(alpha = 0.7f), ScoldColors.Background.copy(alpha = 0.9f))
+                                )
+                            )
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                    )
+                    // Right peeking adjacent card
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(peekPad)
+                            .height(heroDp - 14.dp)
+                            .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(ScoldColors.ThemeOrbA.copy(alpha = 0.45f), ScoldColors.Background.copy(alpha = 0.9f))
+                                )
+                            )
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.55f to if (settings.homeShowBottomVignette) Color.Black.copy(alpha = 0.28f) else Color.Transparent,
-                                1f to if (settings.homeShowBottomVignette) Color.Black.copy(alpha = 0.90f)
-                                else ScoldColors.Background.copy(alpha = settings.homeHeroVignette.coerceIn(0.45f, 1f))
-                            )
+                        .then(
+                            when {
+                                isShowcase -> Modifier.padding(
+                                    horizontal = if (settings.homeHeroPeekEnabled) peekPad + cardGap else 8.dp
+                                )
+                                isEditorial -> Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                else -> Modifier
+                            }
                         )
-                )
-                // Mini top header pills (reflects ALL Appearance themes, Left/Right Position, and Size Slider)
-                val pillOnRight = settings.homeTopSourcePillPosition == "Right"
-                val pScale = settings.homeSourcePillScale.coerceIn(0.75f, 1.35f)
-                val pStyle = ScoldColors.surfaceStyle
-                val pGrad = ScoldColors.gradientsEnabled
-                val pGlow = ScoldColors.glowEnabled
-                val pLight = ScoldColors.isLightMode
-                val pAmoled = ScoldColors.isAmoledMode
-                val pLightTone = ScoldColors.glassColorTone == "Light Translucent"
-                val pDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
-                val miniPillBg = Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                val miniPillBorder = when {
-                    pGlow && pGrad -> ScoldColors.buildGradientBrush(
-                        listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.65f), ScoldColors.Crimson.copy(alpha = 0.55f))
-                    )
-                    pLight -> Brush.verticalGradient(listOf(ScoldColors.TextPrimary.copy(alpha = 0.45f), ScoldColors.Border))
-                    else -> Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.62f), ScoldColors.Border.copy(alpha = 0.72f)))
-                }
-                val miniPillInk = if (pLight && !pDarkTone) ScoldColors.TextPrimary else Color.White
-                val miniPill: @Composable () -> Unit = {
-                    if (settings.homeShowTopSourcePill) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(miniPillBg, CircleShape)
-                                .border(0.65.dp, miniPillBorder, CircleShape)
-                                .padding(horizontal = (7f * pScale).dp, vertical = (3f * pScale).dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((3f * pScale).dp)
-                        ) {
-                            Icon(Icons.Rounded.GridView, contentDescription = null, tint = miniPillInk, modifier = Modifier.size((8f * pScale).dp))
-                            Text("ALL SOURCES", color = miniPillInk, fontSize = (6.5f * pScale).sp, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = miniPillInk.copy(0.85f), modifier = Modifier.size((8f * pScale).dp))
-                        }
-                    } else Spacer(Modifier.width(1.dp))
-                }
-                val miniSearch: @Composable () -> Unit = {
-                    if (settings.homeShowSearchShortcut) {
+                        .clip(heroShape)
+                        .background(
+                            if (isPortraitHero) {
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF151923),
+                                        ScoldColors.ThemeOrbA.copy(alpha = 0.42f),
+                                        Color(0xFF151923)
+                                    )
+                                )
+                            } else {
+                                Brush.linearGradient(
+                                    listOf(
+                                        ScoldColors.SurfaceBright,
+                                        ScoldColors.ThemeOrbA.copy(alpha = 0.28f),
+                                        ScoldColors.Background
+                                    )
+                                )
+                            }
+                        )
+                        .then(
+                            when {
+                                isShowcase && settings.homeHeroShowCardBorder ->
+                                    Modifier.border(0.85.dp, Color.White.copy(alpha = 0.28f), heroShape)
+                                isEditorial ->
+                                    Modifier.border(0.8.dp, Color.White.copy(alpha = 0.28f), heroShape)
+                                else -> Modifier
+                            }
+                        )
+                ) {
+                    if (isPortraitHero) {
                         Box(
                             modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(miniPillBg, CircleShape)
-                                .border(0.55.dp, miniPillBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = miniPillInk, modifier = Modifier.size(10.dp))
-                        }
-                    } else Spacer(Modifier.width(1.dp))
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (pillOnRight) {
-                        miniSearch()
-                        miniPill()
-                    } else {
-                        miniPill()
-                        miniSearch()
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 12.dp, vertical = if (settings.homeHeroIndicator == "Hidden") 8.dp else 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    if (isShowcase && settings.homeHeroShowBadge) {
-                        Text(
-                            text = if (settings.homeHeroBadgeText == "Auto") "LATEST RELEASE" else settings.homeHeroBadgeText.uppercase(),
-                            color = previewBadgeColor,
-                            fontSize = 6.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp
+                                .align(Alignment.Center)
+                                .fillMaxHeight(0.92f)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(ScoldColors.Crimson.copy(alpha = 0.45f), ScoldColors.SurfaceBright)
+                                    )
+                                )
+                                .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
                         )
-                        if (settings.homeHeroShowBadgeDivider) {
-                            Box(
-                                modifier = Modifier
-                                    .width(44.dp)
-                                    .height(0.8.dp)
-                                    .background(previewBadgeColor.copy(alpha = 0.65f))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.48f to if (settings.homeHeroBottomAreaSolid) Color.Black.copy(alpha = 0.38f) else Color.Transparent,
+                                    1f to if (settings.homeHeroBottomAreaSolid) Color.Black.copy(alpha = 0.94f)
+                                    else ScoldColors.Background.copy(alpha = settings.homeHeroVignette.coerceIn(0.45f, 1f))
+                                )
                             )
-                        }
-                    }
-                    if (!isShowcase && settings.homeHeroShowMeta && !isMinimal) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xAA0C1018))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) { Text("Movie", color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xAA0C1018))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) { Text("★ 8.7", color = ScoldColors.Gold, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                    Text("DUNE: PART TWO", color = Color.White, fontSize = if (isShowcase) 10.sp else 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-                    if (isShowcase && settings.homeHeroShowMeta) {
-                        Text("2024 • Sci-Fi • ★ 8.7", color = Color.White.copy(alpha = 0.78f), fontSize = 5.8.sp)
-                    }
-                    if (settings.homeHeroShowSynopsis && !isMinimal) {
-                        Text(
-                            "Epic sci-fi cinema rendered in ultra-realistic glass.",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 6.5.sp,
-                            maxLines = 1
+                    )
+                    // Mini top header pills (reflects ALL Appearance themes, Left/Right Position, and Size Slider)
+                    val pillOnRight = settings.homeTopSourcePillPosition == "Right"
+                    val pScale = settings.homeSourcePillScale.coerceIn(0.75f, 1.35f)
+                    val pGrad = ScoldColors.gradientsEnabled
+                    val pGlow = ScoldColors.glowEnabled
+                    val pLight = ScoldColors.isLightMode
+                    val pDarkTone = ScoldColors.glassColorTone == "Dark Translucent" || ScoldColors.glassColorTone == "Obsidian Smoke"
+                    val miniPillBg = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Black.copy(alpha = 0.14f)))
+                    val miniPillBorder = when {
+                        pGlow && pGrad -> ScoldColors.buildGradientBrush(
+                            listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.65f), ScoldColors.Crimson.copy(alpha = 0.55f))
                         )
+                        pLight -> Brush.verticalGradient(listOf(ScoldColors.TextPrimary.copy(alpha = 0.45f), ScoldColors.Border))
+                        else -> Brush.verticalGradient(listOf(ScoldColors.GlassPearlHighlight.copy(alpha = 0.62f), ScoldColors.Border.copy(alpha = 0.72f)))
                     }
-                    if (settings.homeHeroShowButtons) {
-                        val previewBtnShape = if (isShowcase && settings.homeHeroWatchButtonStyle != "Pill White") RoundedCornerShape(5.dp) else CircleShape
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val miniPillInk = if (pLight && !pDarkTone) ScoldColors.TextPrimary else Color.White
+                    val miniPill: @Composable () -> Unit = {
+                        if (settings.homeShowTopSourcePill) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(miniPillBg, CircleShape)
+                                    .border(0.65.dp, miniPillBorder, CircleShape)
+                                    .padding(horizontal = (7f * pScale).dp, vertical = (3f * pScale).dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy((3f * pScale).dp)
+                            ) {
+                                Icon(Icons.Rounded.GridView, contentDescription = null, tint = miniPillInk, modifier = Modifier.size((8f * pScale).dp))
+                                Text("ALL SOURCES", color = miniPillInk, fontSize = (6.5f * pScale).sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = miniPillInk.copy(0.85f), modifier = Modifier.size((8f * pScale).dp))
+                            }
+                        } else Spacer(Modifier.width(1.dp))
+                    }
+                    val miniSearch: @Composable () -> Unit = {
+                        if (settings.homeShowSearchShortcut) {
                             Box(
                                 modifier = Modifier
-                                    .clip(previewBtnShape)
-                                    .background(
-                                        if (settings.homeHeroWatchButtonStyle == "Theme Accent") ScoldColors.Crimson
-                                        else Color.White
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(miniPillBg, CircleShape)
+                                    .border(0.55.dp, miniPillBorder, CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = if (settings.homeHeroWatchButtonStyle == "Theme Accent") Color.White else Color.Black,
-                                        modifier = Modifier.size(8.dp)
-                                    )
-                                    Text(
-                                        "Watch Now",
-                                        color = if (settings.homeHeroWatchButtonStyle == "Theme Accent") Color.White else Color.Black,
-                                        fontSize = 6.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = miniPillInk, modifier = Modifier.size(10.dp))
                             }
-                            if (!isMinimal && settings.homeHeroShowWatchlistBtn) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(if (isShowcase) RoundedCornerShape(5.dp) else CircleShape)
-                                        .background(if (isShowcase) Color(0x33FFFFFF) else Color(0x66FFFFFF))
-                                        .border(0.6.dp, Color.White.copy(alpha = 0.35f), if (isShowcase) RoundedCornerShape(5.dp) else CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
-                                }
-                            }
-                        }
+                        } else Spacer(Modifier.width(1.dp))
                     }
-                }
-
-                if (settings.homeHeroIndicator != "Hidden") {
                     Row(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        repeat(3) { i ->
-                            val sel = i == 0
-                            when (settings.homeHeroIndicator) {
-                                "Dots" -> Box(Modifier.size(if (sel) 5.dp else 3.5.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
-                                "Dash" -> Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
-                                else -> Box(Modifier.width(if (sel) 12.dp else 4.dp).height(3.dp).clip(CircleShape).background(if (sel) ScoldColors.CrimsonBright else Color.White.copy(0.3f)))
+                        if (pillOnRight) {
+                            miniSearch()
+                            miniPill()
+                        } else {
+                            miniPill()
+                            miniSearch()
+                        }
+                    }
+
+                    // Poster mode micro badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 30.dp, end = 8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            if (isPortraitHero) "Portrait" else "Wide",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 5.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp, vertical = if (settings.homeHeroIndicator == "Hidden") 8.dp else 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (isShowcase && settings.homeHeroShowBadge) {
+                            Text(
+                                text = "LATEST RELEASE",
+                                color = previewBadgeColor,
+                                fontSize = 6.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp
+                            )
+                            if (settings.homeHeroShowBadgeDivider) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(44.dp)
+                                        .height(0.8.dp)
+                                        .background(previewBadgeColor.copy(alpha = 0.65f))
+                                )
+                            }
+                        }
+                        if (!isShowcase && settings.homeHeroShowMeta && !isMinimal) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xAA0C1018))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) { Text("Movie", color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xAA0C1018))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) { Text("★ 8.7", color = ScoldColors.Gold, fontSize = 5.5.sp, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                        val titleLabel = when (settings.homeHeroTitleMode) {
+                            "Logo Only" -> "DUNE II"
+                            else -> "DUNE: PART TWO"
+                        }
+                        Text(
+                            titleLabel,
+                            color = Color.White,
+                            fontSize = when (settings.homeHeroTitleMode) {
+                                "Logo Only" -> 12.5.sp
+                                else -> if (isShowcase) 10.sp else 12.sp
+                            },
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = if (settings.homeHeroTitleMode == "Logo Only") 1.8.sp else 0.6.sp
+                        )
+                        if (isShowcase && settings.homeHeroShowMeta) {
+                            Text("2024 • Sci-Fi • ★ 8.7", color = Color.White.copy(alpha = 0.78f), fontSize = 5.8.sp)
+                        }
+                        if (settings.homeHeroShowSynopsis && !isMinimal) {
+                            Text(
+                                "Epic sci-fi cinema rendered in ultra-realistic glass.",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 6.5.sp,
+                                maxLines = 1
+                            )
+                        }
+                        if (settings.homeHeroShowButtons) {
+                            val isGlassOutline = settings.homeHeroWatchButtonStyle == "Glass Outline"
+                            val isAccentBtn = settings.homeHeroWatchButtonStyle == "Theme Accent"
+                            val previewBtnShape = if (isShowcase && settings.homeHeroWatchButtonStyle != "Pill White") RoundedCornerShape(5.dp) else CircleShape
+                            val btnBg = when {
+                                isGlassOutline -> Color.White.copy(alpha = 0.14f)
+                                isAccentBtn -> ScoldColors.Crimson
+                                else -> Color.White
+                            }
+                            val btnInk = if (isGlassOutline || isAccentBtn) Color.White else Color.Black
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(previewBtnShape)
+                                        .background(btnBg)
+                                        .then(
+                                            if (isGlassOutline) Modifier.border(0.7.dp, Color.White.copy(alpha = 0.62f), previewBtnShape)
+                                            else Modifier
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = btnInk, modifier = Modifier.size(8.dp))
+                                        Text("Watch Now", color = btnInk, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (!isMinimal && settings.homeHeroShowWatchlistBtn) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(if (isShowcase) RoundedCornerShape(5.dp) else CircleShape)
+                                            .background(if (isShowcase) Color(0x33FFFFFF) else Color(0x66FFFFFF))
+                                            .border(0.6.dp, Color.White.copy(alpha = 0.35f), if (isShowcase) RoundedCornerShape(5.dp) else CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                                    }
+                                }
+                                if (!isMinimal && settings.homeHeroShowInfoBtn) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(if (isShowcase) RoundedCornerShape(5.dp) else CircleShape)
+                                            .background(Color(0x33FFFFFF))
+                                            .border(0.6.dp, Color.White.copy(alpha = 0.35f), if (isShowcase) RoundedCornerShape(5.dp) else CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(8.5.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (settings.homeHeroIndicator != "Hidden") {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            repeat(3) { i ->
+                                val sel = i == 0
+                                when (settings.homeHeroIndicator) {
+                                    "Dots" -> Box(Modifier.size(if (sel) 5.dp else 3.5.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
+                                    "Dash" -> Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(0.3f)))
+                                    else -> Box(Modifier.width(if (sel) 12.dp else 4.dp).height(3.dp).clip(CircleShape).background(if (sel) ScoldColors.CrimsonBright else Color.White.copy(0.3f)))
+                                }
                             }
                         }
                     }
                 }
             }
-        if (settings.homeShowCategoryBar && settings.homeCategoryBarPosition == "Below Hero") {
-            miniCatBar()
-        }
+            if (settings.homeShowCategoryBar && settings.homeCategoryBarPosition == "Below Hero") {
+                miniCatBar()
+            }
         } else {
             Spacer(Modifier.height(6.dp))
+        }
+
+        // Live Keep Watching Preview (reflects Wide Backdrop / Portrait / Episode Image)
+        if (settings.showContinueWatching) {
+            val kwIsPortrait = settings.homeKeepWatchingStyle == "Portrait"
+            val kwIsEpisode = settings.homeKeepWatchingStyle == "Episode Image"
+            val kwAspect = if (kwIsPortrait) 2f / 3f else 16f / 9f
+            Column(modifier = Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Keep Watching · ${settings.homeKeepWatchingStyle}",
+                    color = ScoldColors.TextPrimary,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(if (kwIsPortrait) 3 else 2) { idx ->
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(kwAspect)
+                                    .clip(RoundedCornerShape(corner))
+                                    .background(
+                                        Brush.linearGradient(
+                                            if (kwIsEpisode) listOf(Color(0xFF1A2A3D), ScoldColors.AccentEnd.copy(alpha = 0.42f))
+                                            else listOf(Color(0xFF28201E), ScoldColors.Crimson.copy(alpha = 0.30f + idx * 0.08f))
+                                        )
+                                    )
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(corner))
+                            ) {
+                                if (kwIsEpisode) {
+                                    Text(
+                                        "EP ${idx + 1}",
+                                        fontSize = 5.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(ScoldColors.Crimson.copy(alpha = 0.85f))
+                                            .padding(horizontal = 3.5.dp, vertical = 1.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                        .background(Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(if (idx == 0) 0.62f else 0.34f)
+                                            .fillMaxHeight()
+                                            .background(ScoldColors.CrimsonBright)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Mini Section Header + Cards
@@ -3694,6 +4040,31 @@ private fun StoragePerformanceSectionContent(
                     modifier = Modifier.weight(1f)
                 ) { Text("Clean Temp", color = ScoldColors.TextPrimary, fontSize = 12.sp) }
             }
+            HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
+            ToggleRow(
+                "Auto-clear cache when limit reached",
+                "Automatically trims oldest cached files once cache reaches your limit",
+                s.autoClearCacheEnabled
+            ) { v -> onUpdateSettings { it.copy(autoClearCacheEnabled = v) } }
+            if (s.autoClearCacheEnabled) {
+                Spacer(Modifier.height(6.dp))
+                val limitOptions = listOf(
+                    "100 MB" to 100,
+                    "250 MB" to 250,
+                    "500 MB" to 500,
+                    "1 GB" to 1024,
+                    "2 GB" to 2048
+                )
+                val activeLimitLabel = limitOptions.firstOrNull { it.second == s.cacheLimitMb }?.first ?: "${s.cacheLimitMb} MB"
+                ChipSelector(
+                    "Cache Size Limit",
+                    limitOptions.map { it.first },
+                    activeLimitLabel
+                ) { label ->
+                    val mb = limitOptions.firstOrNull { it.first == label }?.second ?: 250
+                    onUpdateSettings { it.copy(cacheLimitMb = mb) }
+                }
+            }
         }
 
         SettingsCard("Battery Optimization") {
@@ -3827,6 +4198,63 @@ private fun AboutSectionContent(
         val isDownloading = upd.status == com.scold.app.data.model.AppUpdateStatus.DOWNLOADING
         val isReady = upd.status == com.scold.app.data.model.AppUpdateStatus.READY_TO_INSTALL
         val needsPerm = upd.status == com.scold.app.data.model.AppUpdateStatus.NEEDS_INSTALL_PERMISSION
+        var showWhatsNewDialog by remember { mutableStateOf(false) }
+
+        if (showWhatsNewDialog) {
+            val whatsNewTitle = if (info != null) {
+                "What's New in v${info.versionName}"
+            } else {
+                "What's New in v${BuildConfig.VERSION_NAME}"
+            }
+            val whatsNewBody = if (info != null) {
+                info.fullNotes.ifBlank { info.summaryNote.ifBlank { "Performance improvements and bug fixes." } }
+            } else {
+                buildString {
+                    appendLine("• Fullscreen edge-to-edge player with display cutout support")
+                    appendLine("• Hide Pause & Skip buttons while buffering/loading; no overlapping spinners")
+                    appendLine("• Fixed notification shade bleed & vertical brightness/volume slider glitches")
+                    appendLine("• Added ColorOS Fluid, ColorOS Pill, Neon Pulse & Frosted Glass seek bars")
+                    appendLine("• Added 8 Pause/Play & Skip button designs")
+                    appendLine("• Fixed TV Shows / Series loading & stopped series from appearing in Movies")
+                    appendLine("• Tap active source chip on Details to switch sources & pick streams")
+                    appendLine("• Added Hero Banner Poster Style & Keep Watching Episode Image option")
+                    appendLine("• Added 10 Popup Pill / Toast designs with live preview")
+                    appendLine("• Added 4 new Dock styles, 3 indicators & Jelly animation toggle")
+                    appendLine("• Upgraded Settings search with live suggestions & direct jumps")
+                    appendLine("• Detail page opens directly on Episodes tab & preserves page scroll positions")
+                    appendLine("• Added Auto-clear cache on limit in Storage & Performance")
+                    appendLine("• Added Size & Quality sorting inside player Sources tab")
+                    append("• Removed Google login; Email auth now uses Firebase Cloud Sync setup")
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { showWhatsNewDialog = false },
+                containerColor = ScoldColors.SurfaceElevated,
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(whatsNewTitle, color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Text(
+                        text = whatsNewBody,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = ScoldColors.TextSecondary,
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { showWhatsNewDialog = false },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        )
+                    ) { Text("Close", fontWeight = FontWeight.Bold) }
+                }
+            )
+        }
 
         // --- IN-APP UPDATE CARD ---
         SettingsCard("App Update") {
@@ -3985,6 +4413,23 @@ private fun AboutSectionContent(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { showWhatsNewDialog = true },
+                shape = CircleShape,
+                border = BorderStroke(0.9.dp, ScoldColors.Border),
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ScoldColors.CrimsonBright, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (info != null) "What's New in v${info.versionName}" else "What's New in v${BuildConfig.VERSION_NAME}",
+                    color = ScoldColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
             }
 
             HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
@@ -4228,10 +4673,7 @@ private fun AboutIconRow(
 private fun AccountSyncCard(
     state: ScoldUiState,
     onShowAuth: () -> Unit,
-    onGoogleSignIn: () -> Unit,
-    onUseDeviceGoogleAccount: () -> Unit = {},
-    appSha1: String = "",
-    onCopySha1: (String) -> Unit = {},
+    onOpenCloudSetup: () -> Unit,
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
     onExport: () -> Unit,
@@ -4239,8 +4681,9 @@ private fun AccountSyncCard(
     onToggleAutoSync: (Boolean) -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val cloudConfigured = state.settings.cloudSyncConfig.isConfigured
 
-    SettingsCard("Account & Sync") {
+    SettingsCard("Account & Cloud Sync") {
         val account = state.activeAccount
         if (account == null) {
             Row(
@@ -4256,23 +4699,48 @@ private fun AccountSyncCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Rounded.AccountCircle,
+                        Icons.Rounded.CloudDone,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Email Cloud Account", style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.16f) else ScoldColors.Warning.copy(alpha = 0.16f),
+                            border = BorderStroke(
+                                0.6.dp,
+                                if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.45f) else ScoldColors.Warning.copy(alpha = 0.45f)
+                            )
+                        ) {
+                            Text(
+                                text = if (cloudConfigured) "Firebase Ready" else "Setup Needed",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (cloudConfigured) ScoldColors.Success else ScoldColors.Warning,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
-                        "Automatically stores & restores all your data in Google Drive",
+                        if (cloudConfigured) {
+                            "Sign in with email to store & sync all data in Firebase Cloud"
+                        } else {
+                            "Configure your Firebase Project ID & Web API Key to enable cloud email sync"
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
             Button(
-                onClick = onGoogleSignIn,
+                onClick = if (cloudConfigured) onShowAuth else onOpenCloudSetup,
                 enabled = !state.isAuthBusy,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
@@ -4287,40 +4755,38 @@ private fun AccountSyncCard(
                     Spacer(Modifier.width(8.dp))
                 } else {
                     Icon(
-                        Icons.Rounded.CloudDone,
+                        if (cloudConfigured) Icons.Rounded.Email else Icons.Rounded.Tune,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                 }
-                Text("Continue with Google", fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = onUseDeviceGoogleAccount,
-                enabled = !state.isAuthBusy,
-                shape = CircleShape,
-                border = BorderStroke(0.9.dp, ScoldColors.Crimson.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = ScoldColors.CrimsonBright,
-                    modifier = Modifier.size(16.dp)
+                Text(
+                    if (cloudConfigured) "Sign In / Create Email Account" else "Configure Firebase Cloud Sync",
+                    fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.width(6.dp))
-                Text("Use Device Google Account", color = ScoldColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(6.dp))
             OutlinedButton(
-                onClick = onShowAuth,
+                onClick = if (cloudConfigured) onOpenCloudSetup else onShowAuth,
                 enabled = !state.isAuthBusy,
                 shape = CircleShape,
                 border = BorderStroke(0.9.dp, ScoldColors.Border),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Use Local Email Profile", color = ScoldColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Icon(
+                    if (cloudConfigured) Icons.Rounded.Tune else Icons.Rounded.Email,
+                    contentDescription = null,
+                    tint = ScoldColors.TextSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (cloudConfigured) "Edit Firebase Cloud Config" else "Open Email Sign In",
+                    color = ScoldColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             if (!state.authError.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -4330,30 +4796,13 @@ private fun AccountSyncCard(
                     border = BorderStroke(0.7.dp, ScoldColors.Danger.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = state.authError,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            color = ScoldColors.Danger
-                        )
-                        if (appSha1.isNotBlank() && state.authError.contains("SHA-1", ignoreCase = true)) {
-                            OutlinedButton(
-                                onClick = { onCopySha1(appSha1) },
-                                shape = CircleShape,
-                                border = BorderStroke(0.8.dp, ScoldColors.Danger.copy(alpha = 0.6f)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.height(30.dp)
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = ScoldColors.Danger, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Copy SHA-1", color = ScoldColors.Danger, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    Text(
+                        text = state.authError,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = ScoldColors.Danger,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+                    )
                 }
             }
         } else {
@@ -4369,20 +4818,12 @@ private fun AccountSyncCard(
                         .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!account.photoUrl.isNullOrBlank()) {
-                        com.scold.app.ui.components.ScoldImage(
-                            url = account.photoUrl,
-                            contentDescription = account.displayName,
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.AccountCircle,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(25.dp)
+                    )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -4398,23 +4839,14 @@ private fun AccountSyncCard(
                         )
                         Surface(
                             shape = CircleShape,
-                            color = if (account.isCloudBacked) ScoldColors.Success.copy(alpha = 0.16f)
-                            else Color.White.copy(alpha = 0.08f),
-                            border = BorderStroke(
-                                0.6.dp,
-                                if (account.isCloudBacked) ScoldColors.Success.copy(alpha = 0.45f)
-                                else ScoldColors.Border
-                            )
+                            color = ScoldColors.Success.copy(alpha = 0.16f),
+                            border = BorderStroke(0.6.dp, ScoldColors.Success.copy(alpha = 0.45f))
                         ) {
                             Text(
-                                text = when {
-                                    account.isGoogleAccount && account.isCloudBacked -> "Google Drive"
-                                    account.isGoogleAccount -> "Google"
-                                    else -> "Local"
-                                },
+                                text = "Firebase Cloud",
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (account.isCloudBacked) ScoldColors.Success else ScoldColors.TextSecondary,
+                                color = ScoldColors.Success,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -4447,6 +4879,13 @@ private fun AccountSyncCard(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenCloudSetup,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, ScoldColors.Border)
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Cloud Config", tint = ScoldColors.TextPrimary, modifier = Modifier.size(15.dp))
                 }
                 OutlinedButton(
                     onClick = onSignOut,
@@ -4593,9 +5032,10 @@ private fun DropdownSettingRow(
 private fun EmailAuthDialog(
     isBusy: Boolean,
     errorMessage: String?,
+    cloudConfigured: Boolean,
+    onOpenCloudSetup: () -> Unit,
     onClearError: () -> Unit,
     onDismiss: () -> Unit,
-    onGoogleSignIn: () -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit
 ) {
@@ -4618,7 +5058,7 @@ private fun EmailAuthDialog(
 
     val trimmedEmail = email.trim()
     val validEmail = trimmedEmail.contains("@") && trimmedEmail.contains(".")
-    val canSubmit = !isBusy && validEmail && password.length >= 6
+    val canSubmit = !isBusy && cloudConfigured && validEmail && password.length >= 6
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
@@ -4627,7 +5067,7 @@ private fun EmailAuthDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isCreateMode) "Create Local Profile" else "Sign in to Scold",
+                    text = if (isCreateMode) "Create Cloud Account" else "Sign in to Scold Cloud",
                     color = ScoldColors.TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
@@ -4672,31 +5112,43 @@ private fun EmailAuthDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
-                    onClick = onGoogleSignIn,
-                    enabled = !isBusy,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Continue with Google", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = ScoldColors.Surface,
-                    border = BorderStroke(0.65.dp, ScoldColors.Border),
+                    color = if (cloudConfigured) ScoldColors.Surface else ScoldColors.Warning.copy(alpha = 0.14f),
+                    border = BorderStroke(
+                        0.65.dp,
+                        if (cloudConfigured) ScoldColors.Border else ScoldColors.Warning.copy(alpha = 0.45f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Google Sign-In syncs all data across devices via Google Drive. Or use an offline email profile stored on this device below.",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = ScoldColors.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (cloudConfigured) {
+                                "Your email account stores watchlist, history, repos, and settings in Firebase Cloud (not local)."
+                            } else {
+                                "Firebase Cloud Sync is not configured yet. Add your Firebase Project ID & Web API Key so email accounts sync to the cloud."
+                            },
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = if (cloudConfigured) ScoldColors.TextSecondary else ScoldColors.Warning
+                        )
+                        if (!cloudConfigured) {
+                            OutlinedButton(
+                                onClick = onOpenCloudSetup,
+                                shape = CircleShape,
+                                border = BorderStroke(0.8.dp, ScoldColors.Warning.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = ScoldColors.Warning, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Configure Firebase", color = ScoldColors.Warning, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
 
                 if (!errorMessage.isNullOrBlank()) {

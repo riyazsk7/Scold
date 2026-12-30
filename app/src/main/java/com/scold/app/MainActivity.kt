@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -161,13 +163,15 @@ class MainActivity : ComponentActivity() {
                         s.dockIndicatorStyle != value.dockIndicatorStyle ||
                         s.dockTabAnimation != value.dockTabAnimation ||
                         s.dockLiquidStretch != value.dockLiquidStretch ||
+                        s.dockJellyAnimation != value.dockJellyAnimation ||
                         s.dockShowSettingsGear != value.dockShowSettingsGear ||
                         s.dockHaptics != value.dockHaptics ||
                         s.dockOpacity != value.dockOpacity ||
                         s.dockCornerRadius != value.dockCornerRadius ||
                         s.dockBottomOffset != value.dockBottomOffset ||
                         s.dockHorizontalMargin != value.dockHorizontalMargin ||
-                        s.dockBorderWidth != value.dockBorderWidth
+                        s.dockBorderWidth != value.dockBorderWidth ||
+                        s.toastPillStyle != value.toastPillStyle
                     ) {
                         value = s
                     }
@@ -279,10 +283,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     var previewingStartupAnim by remember { mutableStateOf(false) }
 
     var libraryInitialTab by remember { mutableStateOf(0) }
+    var librarySavedTab by remember { mutableStateOf(0) }
     var libraryTabToken by remember { mutableStateOf(0) }
     var pendingSearchGenre by remember { mutableStateOf<String?>(null) }
     var searchGenreToken by remember { mutableStateOf(0) }
     var homeScrollToTopToken by remember { mutableStateOf(0) }
+    val homeListState = rememberLazyListState()
+    val searchGridState = rememberLazyGridState()
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -464,7 +471,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     },
                     onResolveHeroLogos = viewModel::resolveHeroLogos,
                     onLoadMoreCategory = viewModel::loadNextCategoryPage,
-                    scrollToTopToken = homeScrollToTopToken
+                    scrollToTopToken = homeScrollToTopToken,
+                    listState = homeListState
                 )
 
                 ScoldTab.Search -> SearchScreen(
@@ -481,7 +489,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onItemClick = viewModel::openDetails,
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
                     initialGenre = pendingSearchGenre,
-                    genreRequestToken = searchGenreToken
+                    genreRequestToken = searchGenreToken,
+                    gridState = searchGridState
                 )
 
                 ScoldTab.Library -> MyListScreen(
@@ -494,13 +503,14 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onDeleteDownload = viewModel::deleteDownload,
                     onPlayOffline = viewModel::playOfflineDownload,
                     onClearAllDownloads = viewModel::clearAllDownloads,
-                    initialTab = libraryInitialTab,
+                    initialTab = if (libraryTabToken > 0) libraryInitialTab else librarySavedTab,
                     tabRequestToken = libraryTabToken,
                     onRemoveSavedItems = viewModel::removeSavedItems,
                     onUpdateSortOrder = { order ->
                         viewModel.updateSettings { it.copy(savedSortOrder = order) }
                     },
-                    onRefresh = { viewModel.syncNow(silent = false) }
+                    onRefresh = { viewModel.syncNow(silent = false) },
+                    onTabChanged = { tabIdx -> librarySavedTab = tabIdx }
                 )
             }
         }
@@ -648,12 +658,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onUpdateSettings = viewModel::updateSettings,
                     onSignIn = viewModel::signInWithEmail,
                     onSignUp = viewModel::signUpWithEmail,
-                    onGetGoogleSignInIntent = viewModel::getGoogleSignInIntent,
-                    onGoogleSignInResult = viewModel::handleGoogleSignInResult,
-                    onGetDeviceGoogleAccountIntent = viewModel::getDeviceGoogleAccountIntent,
-                    onDeviceGoogleAccountResult = viewModel::handleDeviceGoogleAccountResult,
-                    onGetAppSigningSha1 = viewModel::getAppSigningSha1,
-                    onClearDriveConsentIntent = viewModel::clearPendingDriveConsentIntent,
+                    onSaveCloudSyncConfig = viewModel::updateCloudSyncConfig,
                     onClearAuthError = viewModel::clearAuthError,
                     onSignOut = viewModel::signOut,
                     onSyncNow = { viewModel.syncNow(silent = false) },
@@ -781,6 +786,13 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     viewModel.dismissDetails()
                     pendingSearchGenre = genre
                     searchGenreToken++
+                    currentTab = ScoldTab.Search
+                },
+                onSwitchProviderSearch = { title, provider ->
+                    viewModel.dismissDetails()
+                    viewModel.setSearchProviderFilter(provider)
+                    viewModel.updateSearchQuery(title)
+                    viewModel.performSearch()
                     currentTab = ScoldTab.Search
                 },
                 onRefresh = viewModel::refreshCurrentDetails
@@ -929,32 +941,10 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 .padding(horizontal = 18.dp)
                 .padding(bottom = if (dockVisible) (dockHeightDp + dockBottomDp + 14).dp else 20.dp)
         ) { data ->
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(ScoldColors.SurfaceElevated.copy(alpha = 0.96f), CircleShape)
-                    .border(0.9.dp, ScoldColors.GlassPearlHighlight.copy(alpha = 0.28f), CircleShape)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(ScoldColors.AccentBrush)
-                    )
-                    Text(
-                        text = data.visuals.message,
-                        color = ScoldColors.TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2
-                    )
-                }
-            }
+            com.scold.app.ui.components.ScoldToastPill(
+                message = data.visuals.message,
+                style = state.settings.toastPillStyle
+            )
         }
 
         // In-App Update Alert Modal (triggered automatically on new release, notification tap, or Settings)

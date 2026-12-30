@@ -157,7 +157,8 @@ import com.scold.app.data.model.PlayerLaunchRequest
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.PlayerActionRegistry
-import com.scold.app.ui.components.PlayerEdgeIconRail
+import com.scold.app.ui.components.PlayerCenterTransportButtons
+import com.scold.app.ui.components.PlayerSeekTrackVisual
 import com.scold.app.ui.components.PlayerVerticalSlider
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.adaptiveGlassSheen
@@ -443,8 +444,20 @@ fun PlayerOverlay(
             "Reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val insetsController = activity?.window?.let {
+        val win = activity?.window
+        val prevCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && win != null) {
+            win.attributes.layoutInDisplayCutoutMode
+        } else 0
+        if (win != null) {
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = win.attributes
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                win.attributes = lp
+            }
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        val insetsController = win?.let {
             WindowCompat.getInsetsController(it, it.decorView)
         }
         insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -452,11 +465,14 @@ fun PlayerOverlay(
 
         onDispose {
             activity?.requestedOrientation = originalOrientation
-            activity?.window?.let { win ->
-                val lp = win.attributes
+            win?.let { w ->
+                val lp = w.attributes
                 lp.screenBrightness = originalBrightness
-                win.attributes = lp
-                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    lp.layoutInDisplayCutoutMode = prevCutoutMode
+                }
+                w.attributes = lp
+                w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
@@ -997,22 +1013,50 @@ fun PlayerOverlay(
             ) {
                 if (!settings.playerBrightnessGesture && !settings.playerVolumeGesture) return@pointerInput
                 var gestureIsRight = false
+                var gestureIgnored = false
+                var gestureActivated = false
+                var cumulativeDrag = 0f
+                val topExcludePx = 76.dp.toPx()
+                val bottomExcludePx = 56.dp.toPx()
+                val sideExcludePx = 22.dp.toPx()
+                val dragSlopPx = 16.dp.toPx()
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
-                        if (isLocked || activeMenuTab != null) return@detectVerticalDragGestures
+                        cumulativeDrag = 0f
+                        gestureActivated = false
+                        val inSystemEdge = offset.y < topExcludePx ||
+                            offset.y > size.height - bottomExcludePx ||
+                            offset.x < sideExcludePx ||
+                            offset.x > size.width - sideExcludePx
+                        if (isLocked || activeMenuTab != null || inSystemEdge) {
+                            gestureIgnored = true
+                            return@detectVerticalDragGestures
+                        }
+                        gestureIgnored = false
                         gestureIsRight = offset.x > size.width / 2f
-                        if (gestureIsRight && settings.playerVolumeGesture && audioManager != null) {
-                            volumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMusicVol.toFloat()).coerceIn(0f, 1f)
-                            isDraggingSlider = true
-                        } else if (!gestureIsRight && settings.playerBrightnessGesture) {
+                    },
+                    onDragEnd = {
+                        gestureIgnored = false
+                        gestureActivated = false
+                        isDraggingSlider = false
+                    },
+                    onDragCancel = {
+                        gestureIgnored = false
+                        gestureActivated = false
+                        isDraggingSlider = false
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (gestureIgnored || isLocked || activeMenuTab != null) return@detectVerticalDragGestures
+                        cumulativeDrag += kotlin.math.abs(dragAmount)
+                        if (!gestureActivated) {
+                            if (cumulativeDrag < dragSlopPx) return@detectVerticalDragGestures
+                            gestureActivated = true
+                            if (gestureIsRight && settings.playerVolumeGesture && audioManager != null) {
+                                volumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMusicVol.toFloat()).coerceIn(0f, 1f)
+                            }
                             isDraggingSlider = true
                         }
-                    },
-                    onDragEnd = { isDraggingSlider = false },
-                    onDragCancel = { isDraggingSlider = false },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (isLocked || activeMenuTab != null) return@detectVerticalDragGestures
-                        val delta = (-dragAmount / size.height.coerceAtLeast(1)) * (1.35f * settings.playerGestureSensitivity.coerceIn(0.5f, 2.0f))
+                        val delta = (-dragAmount / size.height.coerceAtLeast(1)) * (1.25f * settings.playerGestureSensitivity.coerceIn(0.5f, 2.0f))
                         if (gestureIsRight && settings.playerVolumeGesture && audioManager != null) {
                             change.consume()
                             applyVolume(volumeLevel + delta)
@@ -1065,18 +1109,21 @@ fun PlayerOverlay(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Buffering / direct-stream-loading spinner (uses customizable reload icon from Settings)
-        if ((request.isLoadingStreams && activeStream == null) ||
-            (isBuffering && playerError == null && !controlsVisible && activeMenuTab == null)
-        ) {
+        val isPlayerLoading = (request.isLoadingStreams && activeStream == null) ||
+            (isBuffering && playerError == null)
+
+        // Single centered buffering / loading indicator (never overlaps Pause/Skip buttons!)
+        if (isPlayerLoading && settings.playerShowBufferSpinner && activeMenuTab == null && !isInPipMode) {
             Column(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 com.scold.app.ui.components.ReloadIconGraphic(
                     style = settings.reloadIconStyle,
-                    size = 44.dp,
+                    size = 46.dp,
                     color = ScoldColors.CrimsonBright,
                     secondaryColor = Color.White,
                     isSpinning = true
@@ -1088,13 +1135,14 @@ fun PlayerOverlay(
                     Surface(
                         shape = CircleShape,
                         color = PlayerGlassBg,
-                        border = BorderStroke(0.7.dp, PlayerGlassBorder)
+                        border = BorderStroke(0.75.dp, PlayerGlassBorder)
                     ) {
                         Text(
                             note,
                             color = Color.White,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -1283,9 +1331,6 @@ fun PlayerOverlay(
             val cScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
             val iScale = settings.playerIconSizeScale.coerceIn(0.80f, 1.30f)
             val showLabels = settings.playerUseIconLabels || design.useIconLabelsByDefault
-            val hiddenIconIds = remember(settings.playerTopIcons, settings.playerBottomIcons, settings.playerEdgeIcons) {
-                PlayerActionRegistry.hiddenIcons(settings)
-            }
 
             val dispatchPlayerAction: (String) -> Unit = { id ->
                 when (id) {
@@ -1356,26 +1401,6 @@ fun PlayerOverlay(
                 }
             }
 
-            @Composable
-            fun HiddenTabShortcutButton() {
-                if (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size((34f * iScale).dp)
-                            .clip(CircleShape)
-                            .liquidClickable(pressedScale = 0.88f, haptic = true) { activeMenuTab = PlayerMenuTab.Hidden },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Widgets,
-                            contentDescription = "Hidden Icons",
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size((18f * iScale).dp)
-                        )
-                    }
-                }
-            }
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1410,11 +1435,14 @@ fun PlayerOverlay(
                     // ===== TOP BAR (Varies structurally per Layout Design!) =====
                     when (design.id) {
                         "Netflix" -> {
-                            Box(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .align(Alignment.CenterStart)
                                         .clip(CircleShape)
                                         .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
                                     contentAlignment = Alignment.Center
@@ -1424,14 +1452,15 @@ fun PlayerOverlay(
                                 if (settings.playerShowTitleLogo) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp)
+                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                                     ) {
-                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.Center, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                         Text(episodeSubtitle, color = Color.White.copy(alpha = 0.78f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
                                 }
                                 Row(
-                                    modifier = Modifier.align(Alignment.CenterEnd),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
@@ -1440,7 +1469,6 @@ fun PlayerOverlay(
                                             TopBarIconButton(spec.icon, if (id == "aspect") "Aspect ($aspectLabel)" else spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                         }
                                     }
-                                    HiddenTabShortcutButton()
                                 }
                             }
                         }
@@ -1466,7 +1494,7 @@ fun PlayerOverlay(
                                     }
                                     if (settings.playerShowTitleLogo) {
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
-                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                             Text(episodeSubtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -1477,7 +1505,6 @@ fun PlayerOverlay(
                                             TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                         }
                                     }
-                                    HiddenTabShortcutButton()
                                 }
                             }
                         }
@@ -1507,7 +1534,7 @@ fun PlayerOverlay(
                                             color = surfaceBg,
                                             border = borderStroke,
                                             modifier = Modifier
-                                                .widthIn(max = 360.dp)
+                                                .widthIn(max = 320.dp)
                                                 .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
                                         ) {
                                             Row(
@@ -1515,7 +1542,7 @@ fun PlayerOverlay(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.weight(1f, fill = false).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                                com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.weight(1f, fill = false).height(24.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                                 if (settings.playerShowQualityBadge && activeStream != null) {
                                                     Text(activeStream.qualityLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                                 }
@@ -1523,7 +1550,7 @@ fun PlayerOverlay(
                                         }
                                     }
                                 }
-                                if (settings.playerTopIcons.isNotEmpty() || (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty())) {
+                                if (settings.playerTopIcons.isNotEmpty()) {
                                     Surface(
                                         shape = CircleShape,
                                         color = surfaceBg,
@@ -1537,7 +1564,6 @@ fun PlayerOverlay(
                                                     TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                                 }
                                             }
-                                            HiddenTabShortcutButton()
                                         }
                                     }
                                 }
@@ -1557,8 +1583,8 @@ fun PlayerOverlay(
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(22.dp))
                                     }
                                     if (settings.playerShowTitleLogo) {
-                                        Column {
-                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(28.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                             Text(episodeSubtitle, color = Color(0xFFA78BFA), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -1581,7 +1607,6 @@ fun PlayerOverlay(
                                             TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                         }
                                     }
-                                    HiddenTabShortcutButton()
                                 }
                             }
                         }
@@ -1591,7 +1616,7 @@ fun PlayerOverlay(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f, fill = false)) {
                                     Box(
                                         modifier = Modifier.size(36.dp).clip(CircleShape).liquidClickable(pressedScale = 0.90f, haptic = true, onClick = closePlayerNow),
                                         contentAlignment = Alignment.Center
@@ -1599,7 +1624,7 @@ fun PlayerOverlay(
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White.copy(0.88f), modifier = Modifier.size(20.dp))
                                     }
                                     if (settings.playerShowTitleLogo) {
-                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.Center, modifier = Modifier.widthIn(max = 180.dp).height(26.dp)) { Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 180.dp).height(24.dp)) { Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1608,7 +1633,6 @@ fun PlayerOverlay(
                                             TopBarIconButton(spec.icon, spec.label, iconTintFor(id).copy(0.85f)) { dispatchPlayerAction(id) }
                                         }
                                     }
-                                    HiddenTabShortcutButton()
                                 }
                             }
                         }
@@ -1624,7 +1648,7 @@ fun PlayerOverlay(
                                     border = if (isMinimalLayout) null else borderStroke,
                                     modifier = Modifier
                                         .weight(1f, fill = false)
-                                        .widthIn(max = 390.dp)
+                                        .widthIn(max = 360.dp)
                                         .let { m ->
                                             if (!isMinimalLayout && design.useGlassSheen) {
                                                 m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = 0.19f, isLight = false)
@@ -1634,9 +1658,9 @@ fun PlayerOverlay(
                                     Row(
                                         modifier = Modifier.padding(
                                             start = if (isMinimalLayout) 2.dp else 10.dp,
-                                            end = if (settings.playerShowTitleLogo) 18.dp else 6.dp,
-                                            top = 8.dp,
-                                            bottom = 9.dp
+                                            end = if (settings.playerShowTitleLogo) 16.dp else 6.dp,
+                                            top = 7.dp,
+                                            bottom = 8.dp
                                         ),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1651,17 +1675,17 @@ fun PlayerOverlay(
                                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(21.dp))
                                         }
                                         if (settings.playerShowTitleLogo) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f, fill = false)) {
                                                 com.scold.app.ui.components.ScoldLogoImage(
                                                     url = request.logoUrl,
                                                     title = request.title,
                                                     alignment = Alignment.CenterStart,
-                                                    modifier = Modifier.height(34.dp).widthIn(min = 90.dp, max = 240.dp)
+                                                    modifier = Modifier.height(30.dp).widthIn(min = 80.dp, max = 220.dp)
                                                 ) {
-                                                    Text(request.title.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(request.title.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text(episodeSubtitle, color = Color.White.copy(0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                    Text(episodeSubtitle, color = Color.White.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                                     if (design.showXRayTag) {
                                                         Box(
                                                             modifier = Modifier
@@ -1698,7 +1722,7 @@ fun PlayerOverlay(
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))
-                                if (settings.playerTopIcons.isNotEmpty() || (settings.playerHiddenIconsTabEnabled && hiddenIconIds.isNotEmpty())) {
+                                if (settings.playerTopIcons.isNotEmpty()) {
                                     Surface(
                                         shape = btnShape,
                                         color = surfaceBg,
@@ -1714,7 +1738,6 @@ fun PlayerOverlay(
                                                     TopBarIconButton(spec.icon, if (id == "aspect") "Aspect ($aspectLabel)" else spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
                                                 }
                                             }
-                                            HiddenTabShortcutButton()
                                         }
                                     }
                                 }
@@ -1722,37 +1745,7 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // ===== EDGE ICON RAILS (Left / Right / Both) =====
-                    val edgeOn = settings.playerEdgeIconsEnabled && settings.playerEdgeIcons.isNotEmpty()
-                    val edgeLeft = edgeOn && (settings.playerEdgeIconsSide == "Left" || settings.playerEdgeIconsSide == "Both")
-                    val edgeRight = edgeOn && (settings.playerEdgeIconsSide == "Right" || settings.playerEdgeIconsSide == "Both")
-
-                    if (edgeLeft) {
-                        PlayerEdgeIconRail(
-                            iconIds = settings.playerEdgeIcons,
-                            design = design,
-                            buttonShape = settings.playerButtonShape,
-                            iconSizeScale = iScale,
-                            compact = false,
-                            tintProvider = iconTintFor,
-                            onActionClick = dispatchPlayerAction,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 2.dp)
-                        )
-                    }
-                    if (edgeRight) {
-                        PlayerEdgeIconRail(
-                            iconIds = settings.playerEdgeIcons,
-                            design = design,
-                            buttonShape = settings.playerButtonShape,
-                            iconSizeScale = iScale,
-                            compact = false,
-                            tintProvider = iconTintFor,
-                            onActionClick = dispatchPlayerAction,
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)
-                        )
-                    }
-
-                    // ===== LEFT & RIGHT SIDE SLIDERS (shifted inward when Edge Rail is on!) =====
+                    // ===== LEFT & RIGHT SIDE SLIDERS =====
                     val hasAccentSeek = design.seekFillColors.first() != Color.White
                     if (settings.playerShowSideSliders && settings.playerBrightnessGesture) {
                         PlayerVerticalSlider(
@@ -1765,7 +1758,7 @@ fun PlayerOverlay(
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(start = if (edgeLeft) 58.dp else 4.dp)
+                                .padding(start = 8.dp, top = 66.dp, bottom = 84.dp)
                         )
                     }
                     if (settings.playerShowSideSliders && settings.playerVolumeGesture) {
@@ -1779,7 +1772,7 @@ fun PlayerOverlay(
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = if (edgeRight) 58.dp else 4.dp)
+                                .padding(end = 8.dp, top = 66.dp, bottom = 84.dp)
                         )
                     }
 
@@ -1795,89 +1788,29 @@ fun PlayerOverlay(
                         }
                     }
 
-                    // ===== CENTER CONTROLS (Stremio puts transport inside bottom dock!) =====
-                    if (design.id != "Stremio") {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((if (design.id == "Netflix") 34 else 18).dp * cScale)
-                        ) {
-                            if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
-                                Surface(
-                                    shape = btnShape,
-                                    color = design.centerBtnBg,
-                                    border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
-                                    modifier = Modifier
-                                        .size((54 * cScale).dp)
-                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
-                                        .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                            val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
-                                            exoPlayer.seekTo(target)
-                                            positionMs = target
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
-                                    }
-                                }
-                            }
-
-                            Box(contentAlignment = Alignment.Center) {
-                                if (isBuffering && settings.playerShowBufferSpinner) {
-                                    CircularProgressIndicator(
-                                        color = design.spinnerColor,
-                                        strokeWidth = 2.6.dp,
-                                        modifier = Modifier.size((88 * cScale).dp)
-                                    )
-                                }
-                                Surface(
-                                    shape = btnShape,
-                                    color = design.playBtnBg,
-                                    border = if (design.id == "Netflix" || design.id == "YouTube" || isMinimalBtn) null
-                                    else BorderStroke(1.05.dp, design.displayAccent.copy(alpha = 0.50f)),
-                                    modifier = Modifier
-                                        .size((76 * cScale).dp)
-                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 14.dp, shape = btnShape, ambientAlpha = 0.72f) else m }
-                                        .let { m -> if (!isMinimalLayout && design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = (38 * cScale).dp, topAlpha = 0.24f, isLight = false) else m }
-                                        .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = togglePlayPause)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            "Play/Pause",
-                                            tint = Color.White,
-                                            modifier = Modifier.size((if (design.id == "Netflix") 54 else 40).dp * cScale)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
-                                Surface(
-                                    shape = btnShape,
-                                    color = design.centerBtnBg,
-                                    border = if (isMinimalBtn) null else BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
-                                    modifier = Modifier
-                                        .size((54 * cScale).dp)
-                                        .let { m -> if (!isMinimalLayout) m.adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.62f) else m }
-                                        .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                            val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                            val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
-                                            exoPlayer.seekTo(target)
-                                            positionMs = target
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", tint = Color.White, modifier = Modifier.size((26 * cScale).dp))
-                                    }
-                                }
-                            }
-                        }
-                    } else if (isBuffering && settings.playerShowBufferSpinner) {
-                        CircularProgressIndicator(
-                            color = design.spinnerColor,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.align(Alignment.Center).size(52.dp)
+                    // ===== CENTER CONTROLS (hidden while loading; Stremio puts transport inside bottom dock) =====
+                    if (!isPlayerLoading && design.id != "Stremio") {
+                        PlayerCenterTransportButtons(
+                            isPlaying = isPlaying,
+                            showSeekButtons = settings.playerShowCenterSeekButtons && design.id != "Minimal Clean",
+                            centerButtonStyle = settings.playerCenterButtonStyle,
+                            buttonShape = settings.playerButtonShape,
+                            design = design,
+                            scale = cScale,
+                            seekStepSeconds = settings.seekStepSeconds,
+                            onRewind = {
+                                val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
+                                exoPlayer.seekTo(target)
+                                positionMs = target
+                            },
+                            onTogglePlay = togglePlayPause,
+                            onForward = {
+                                val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
+                                exoPlayer.seekTo(target)
+                                positionMs = target
+                            },
+                            modifier = Modifier.align(Alignment.Center)
                         )
                     }
 
@@ -1944,33 +1877,36 @@ fun PlayerOverlay(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFF7B5BF5))
-                                                    .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = togglePlayPause),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Color.White, modifier = Modifier.size(22.dp))
-                                            }
-                                            TopBarIconButton(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", Color.White) {
-                                                val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
-                                                exoPlayer.seekTo(target)
-                                                positionMs = target
-                                            }
-                                            TopBarIconButton(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", Color.White) {
-                                                val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                                val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
-                                                exoPlayer.seekTo(target)
-                                                positionMs = target
+                                            if (!isPlayerLoading) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF7B5BF5))
+                                                        .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = togglePlayPause),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Color.White, modifier = Modifier.size(22.dp))
+                                                }
+                                                TopBarIconButton(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", Color.White) {
+                                                    val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
+                                                    exoPlayer.seekTo(target)
+                                                    positionMs = target
+                                                }
+                                                TopBarIconButton(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", Color.White) {
+                                                    val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                    val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
+                                                    exoPlayer.seekTo(target)
+                                                    positionMs = target
+                                                }
                                             }
                                             if (settings.playerShowTimestamp) {
-                                                Text("$leftTimeText / $rightTimeText", color = Color.White.copy(0.88f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                Text("$leftTimeText / $rightTimeText", color = Color.White.copy(0.88f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                             }
                                         }
+                                        Spacer(Modifier.width(8.dp))
                                         Row(
-                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
@@ -2434,27 +2370,6 @@ fun PlayerOverlay(
             onRetryStream = {
                 activeMenuTab = null
                 retryCounter++
-            },
-            hiddenIconIds = PlayerActionRegistry.hiddenIcons(settings),
-            hiddenIconsTabEnabled = settings.playerHiddenIconsTabEnabled,
-            onTriggerHiddenAction = { id ->
-                activeMenuTab = null
-                when (id) {
-                    "pip" -> enterPip()
-                    "aspect" -> cycleAspect()
-                    "rotate" -> cycleOrientation()
-                    "lock" -> isLocked = true
-                    "next" -> {
-                        if (request.nextEpisode != null) onPlayNextEpisode(request)
-                        else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
-                    }
-                    "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
-                    "subtitles" -> activeMenuTab = PlayerMenuTab.Subtitles
-                    "audio" -> activeMenuTab = PlayerMenuTab.Audio
-                    "speed" -> activeMenuTab = PlayerMenuTab.More
-                    "sources" -> activeMenuTab = PlayerMenuTab.Sources
-                    "quality" -> activeMenuTab = PlayerMenuTab.Quality
-                }
             }
         )
     }
@@ -2556,51 +2471,15 @@ private fun ReferenceSeekBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val trackHeight = (if (isDragging) design.trackHeightDp + 1.8f else design.trackHeightDp).dp
-        val thumbSize = (if (isDragging) design.thumbSizeDp + 4f else design.thumbSizeDp).dp
-        val usableWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
-        val fillBrush = if (design.seekFillColors.size >= 2) {
-            ScoldColors.buildGradientBrush(design.seekFillColors, "Horizontal")
-        } else {
-            Brush.horizontalGradient(listOf(Color.White, Color.White))
-        }
-        val thumbColor = design.seekThumbColor
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.25f))
+        PlayerSeekTrackVisual(
+            activeFraction = activeFraction,
+            bufferedFraction = bufferedFraction,
+            design = design,
+            isDragging = isDragging,
+            showThumb = durationMs > 0L,
+            compact = false,
+            modifier = Modifier.fillMaxWidth()
         )
-        if (bufferedFraction > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(bufferedFraction)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.44f))
-            )
-        }
-        if (activeFraction > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(activeFraction)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(fillBrush)
-            )
-        }
-        if (durationMs > 0L) {
-            Box(
-                modifier = Modifier
-                    .offset(x = usableWidth * activeFraction)
-                    .size(thumbSize)
-                    .adaptiveShadow(elevation = 6.dp, shape = CircleShape, ambientAlpha = 0.6f)
-                    .clip(CircleShape)
-                    .background(thumbColor)
-            )
-        }
     }
 }
 

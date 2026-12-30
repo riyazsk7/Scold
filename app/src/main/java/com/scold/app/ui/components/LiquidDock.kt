@@ -97,9 +97,13 @@ fun LiquidGlassDock(
     val haptics = LocalHapticFeedback.current
 
     val style = settings.dockStyle
-    val isUnified = style == "Unified Bar" || style == "Full Width"
+    val isUnified = style == "Unified Bar" || style == "Full Width" || style == "Cyber Bar"
     val isFullWidth = style == "Full Width"
     val isMinimal = style == "Minimal"
+    val isSplitCapsule = style == "Split Capsule"
+    val isCyberBar = style == "Cyber Bar"
+    val isSoftGlass = style == "Soft Glass"
+    val isFloatingTray = style == "Floating Tray"
     val showGear = settings.dockShowSettingsGear
 
     val baseHeight = when (settings.dockSize) {
@@ -107,10 +111,19 @@ fun LiquidGlassDock(
         "Large" -> if (settings.dockShowLabels) 72.dp else 66.dp
         else -> if (settings.dockShowLabels) 64.dp else 60.dp
     }
-    val cornerRadius = if (isFullWidth) 0.dp else settings.dockCornerRadius.coerceIn(14, 36).dp
-    val dockShape = if (isFullWidth) RoundedCornerShape(topStart = settings.dockCornerRadius.coerceIn(14, 28).dp, topEnd = settings.dockCornerRadius.coerceIn(14, 28).dp)
-    else if (settings.dockCornerRadius >= 26) RoundedCornerShape(percent = 50)
-    else RoundedCornerShape(cornerRadius)
+    val cornerRadius = when {
+        isFullWidth -> 0.dp
+        isCyberBar -> 14.dp
+        isFloatingTray -> 22.dp
+        else -> settings.dockCornerRadius.coerceIn(14, 36).dp
+    }
+    val dockShape = when {
+        isFullWidth -> RoundedCornerShape(topStart = settings.dockCornerRadius.coerceIn(14, 28).dp, topEnd = settings.dockCornerRadius.coerceIn(14, 28).dp)
+        isCyberBar -> RoundedCornerShape(14.dp)
+        isFloatingTray -> RoundedCornerShape(22.dp)
+        settings.dockCornerRadius >= 26 -> RoundedCornerShape(percent = 50)
+        else -> RoundedCornerShape(cornerRadius)
+    }
     val borderWidth = if (settings.dockBorderWidth in 0.9f..1.1f) 1.1.dp else settings.dockBorderWidth.coerceIn(0.5f, 2.2f).dp
     val userAlpha = settings.dockOpacity.coerceIn(0.35f, 1.0f)
 
@@ -119,16 +132,16 @@ fun LiquidGlassDock(
     val totalSlots = items.size + if (internalGearSlot) 1 else 0
     val safeSelected = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
 
-    // Track elastic droplet stretch while sliding or switching tabs
+    // Track elastic droplet & jelly wobble physics while sliding or switching tabs
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(safeSelected.toFloat()) }
     var lastHapticSlot by remember { mutableIntStateOf(safeSelected) }
     var tapStretchPulse by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(safeSelected) {
-        if (!isDragging && settings.dockLiquidStretch && !reducedMotion) {
+        if (!isDragging && (settings.dockLiquidStretch || settings.dockJellyAnimation) && !reducedMotion) {
             tapStretchPulse = 1f
-            delay(170L)
+            delay(if (settings.dockJellyAnimation) 220L else 170L)
             tapStretchPulse = 0f
         }
     }
@@ -136,27 +149,34 @@ fun LiquidGlassDock(
     val targetPos = if (isDragging) dragFraction else safeSelected.toFloat()
     val animatedPos by animateFloatAsState(
         targetValue = targetPos,
-        animationSpec = if (isDragging || reducedMotion) {
-            spring(dampingRatio = 0.95f, stiffness = 1200f)
-        } else {
-            LiquidMotion.SpringDockStretch
+        animationSpec = when {
+            isDragging || reducedMotion -> spring(dampingRatio = 0.95f, stiffness = 1200f)
+            settings.dockJellyAnimation -> spring(dampingRatio = 0.44f, stiffness = 360f)
+            else -> LiquidMotion.SpringDockStretch
         },
         label = "ios27_dock_pos"
     )
 
-    val stretchAmount = if (settings.dockLiquidStretch && !reducedMotion) {
-        val travel = abs(animatedPos - targetPos).coerceIn(0f, 1.2f)
-        maxOf(travel * 0.55f, tapStretchPulse * 0.36f, if (isDragging) 0.22f else 0f)
+    val stretchAmount = if ((settings.dockLiquidStretch || settings.dockJellyAnimation) && !reducedMotion) {
+        val travel = abs(animatedPos - targetPos).coerceIn(0f, 1.4f)
+        val jellyBoost = if (settings.dockJellyAnimation) 1.38f else 1.0f
+        maxOf(travel * 0.58f * jellyBoost, tapStretchPulse * 0.36f * jellyBoost, if (isDragging) 0.24f * jellyBoost else 0f)
     } else 0f
 
     val lensScaleX by animateFloatAsState(
-        targetValue = 1f + stretchAmount * 0.58f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
+        targetValue = 1f + stretchAmount * (if (settings.dockJellyAnimation) 0.68f else 0.50f),
+        animationSpec = spring(
+            dampingRatio = if (settings.dockJellyAnimation) 0.38f else 0.60f,
+            stiffness = if (settings.dockJellyAnimation) 380f else 420f
+        ),
         label = "lens_sx"
     )
     val lensScaleY by animateFloatAsState(
-        targetValue = 1f - stretchAmount * 0.16f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        targetValue = (1f - stretchAmount * (if (settings.dockJellyAnimation) 0.24f else 0.14f)).coerceAtLeast(0.70f),
+        animationSpec = spring(
+            dampingRatio = if (settings.dockJellyAnimation) 0.40f else 0.62f,
+            stiffness = if (settings.dockJellyAnimation) 360f else 420f
+        ),
         label = "lens_sy"
     )
 
@@ -164,12 +184,33 @@ fun LiquidGlassDock(
     val amber = ScoldColors.GlassAmberRim
     val warmTint = ScoldColors.GlassWarmTint
 
-    val dockFill = when (surfaceStyle) {
-        "Solid" -> {
+    val dockFill = when {
+        isCyberBar -> Brush.linearGradient(
+            listOf(Color(0xF00B0D14), Color(0xF2121626), Color(0xF00A0C12))
+        )
+        isSoftGlass -> Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = (userAlpha * 0.22f).coerceIn(0.10f, 0.32f)),
+                Color.White.copy(alpha = (userAlpha * 0.10f).coerceIn(0.05f, 0.18f))
+            )
+        )
+        isFloatingTray -> Brush.verticalGradient(
+            listOf(
+                ScoldColors.SurfaceElevated.copy(alpha = (userAlpha * 0.96f).coerceIn(0.65f, 0.96f)),
+                ScoldColors.Background.copy(alpha = (userAlpha * 0.98f).coerceIn(0.75f, 0.98f))
+            )
+        )
+        isSplitCapsule -> Brush.verticalGradient(
+            listOf(
+                ScoldColors.GlassFillElevated.copy(alpha = (userAlpha * 0.85f).coerceIn(0.45f, 0.90f)),
+                ScoldColors.Surface.copy(alpha = (userAlpha * 0.78f).coerceIn(0.40f, 0.88f))
+            )
+        )
+        surfaceStyle == "Solid" -> {
             val c = ScoldColors.SurfaceElevated.copy(alpha = if (isMinimal) 0.72f else userAlpha.coerceAtLeast(0.88f))
             Brush.verticalGradient(listOf(c, c))
         }
-        "Smoky Glass" -> {
+        surfaceStyle == "Smoky Glass" -> {
             if (isLight) {
                 Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
             } else {
@@ -184,7 +225,7 @@ fun LiquidGlassDock(
                 )
             }
         }
-        "Frosted Glass" -> {
+        surfaceStyle == "Frosted Glass" -> {
             val top = ScoldColors.SurfaceElevated.copy(alpha = (userAlpha * 1.02f).coerceIn(0.45f, 0.96f))
             val bot = if (gradOn) ScoldColors.Surface.copy(alpha = (userAlpha * 0.94f).coerceIn(0.40f, 0.94f)) else top
             Brush.verticalGradient(listOf(top, bot))
@@ -213,6 +254,9 @@ fun LiquidGlassDock(
 
     val dockBorder = when {
         isMinimal -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        isCyberBar -> Brush.linearGradient(listOf(ScoldColors.CrimsonBright.copy(alpha = 0.75f), Color(0xFF38BDF8).copy(alpha = 0.65f)))
+        isSoftGlass -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.12f)))
+        isFloatingTray -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), ScoldColors.Border))
         surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
         surfaceStyle == "Smoky Glass" -> if (isLight) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
@@ -247,6 +291,7 @@ fun LiquidGlassDock(
     val dockElevation = when {
         isMinimal -> 4.dp
         surfaceStyle == "Solid" -> 8.dp
+        isFloatingTray -> 28.dp
         surfaceStyle == "Frosted Glass" -> 16.dp
         else -> 24.dp
     }
@@ -331,6 +376,81 @@ fun LiquidGlassDock(
 
                 // Active Indicator (4 distinct live styles!)
                 when (settings.dockIndicatorStyle) {
+                    "Ring" -> {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = indicatorOffsetDp)
+                                .width(slotWidth)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (settings.dockShowLabels) 38.dp else 44.dp)
+                                    .graphicsLayer {
+                                        scaleX = lensScaleX
+                                        scaleY = lensScaleY
+                                    }
+                                    .clip(CircleShape)
+                                    .border(1.8.dp, ScoldColors.CrimsonBright.copy(alpha = 0.85f), CircleShape)
+                                    .background(ScoldColors.Crimson.copy(alpha = 0.12f), CircleShape)
+                            )
+                        }
+                    }
+                    "Aurora Pill" -> {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = indicatorOffsetDp)
+                                .width(slotWidth)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.90f)
+                                    .fillMaxHeight(0.88f)
+                                    .graphicsLayer {
+                                        scaleX = lensScaleX
+                                        scaleY = lensScaleY
+                                    }
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                ScoldColors.CrimsonBright.copy(alpha = 0.42f),
+                                                Color(0xFF38BDF8).copy(alpha = 0.34f),
+                                                Color(0xFFA855F7).copy(alpha = 0.38f)
+                                            )
+                                        ),
+                                        RoundedCornerShape(percent = 50)
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(percent = 50))
+                            )
+                        }
+                    }
+                    "Underline Glow" -> {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = indicatorOffsetDp)
+                                .width(slotWidth)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = 1.dp)
+                                    .width(30.dp)
+                                    .height(4.dp)
+                                    .graphicsLayer { scaleX = lensScaleX }
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color.Transparent, ScoldColors.CrimsonBright, Color.White, ScoldColors.CrimsonBright, Color.Transparent)
+                                        )
+                                    )
+                            )
+                        }
+                    }
                     "Dot" -> {
                         Box(
                             modifier = Modifier

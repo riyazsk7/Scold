@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -164,7 +165,8 @@ fun HomeScreen(
     onChooseStream: (MediaItem) -> Unit = onItemClick,
     onResolveHeroLogos: (List<MediaItem>) -> Unit = {},
     onLoadMoreCategory: () -> Unit = {},
-    scrollToTopToken: Int = 0
+    scrollToTopToken: Int = 0,
+    listState: LazyListState = rememberLazyListState()
 ) {
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var pendingRemoveCw by remember { mutableStateOf<ContinueWatchingItem?>(null) }
@@ -178,7 +180,6 @@ fun HomeScreen(
         }
     }
 
-    val listState = rememberLazyListState()
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > 0) {
             listState.animateScrollToItem(0)
@@ -390,7 +391,7 @@ fun HomeScreen(
                             ) { item ->
                                 ReferenceKeepWatchingCard(
                                     item = item,
-                                    wideBackdrop = s.homeKeepWatchingStyle == "Wide Backdrop",
+                                    keepWatchingStyle = s.homeKeepWatchingStyle,
                                     cornerRadius = s.homeCardCornerRadius.dp,
                                     primaryText = primaryTextColor,
                                     secondaryText = secondaryTextColor,
@@ -1770,13 +1771,15 @@ private fun ReferenceSectionHeader(
 @Composable
 private fun ReferenceKeepWatchingCard(
     item: ContinueWatchingItem,
-    wideBackdrop: Boolean,
+    keepWatchingStyle: String,
     cornerRadius: androidx.compose.ui.unit.Dp,
     primaryText: Color,
     secondaryText: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val isEpisodeImage = keepWatchingStyle == "Episode Image"
+    val wideBackdrop = keepWatchingStyle == "Wide Backdrop" || isEpisodeImage
     val episodeLine = remember(item.season, item.episode, item.episodeLabel, item.type) {
         when {
             item.season != null && item.episode != null -> "S${item.season} E${item.episode}"
@@ -1799,6 +1802,11 @@ private fun ReferenceKeepWatchingCard(
     val shape = RoundedCornerShape(cornerRadius)
     val cardWidth = if (wideBackdrop) 224.dp else 146.dp
     val ratio = if (wideBackdrop) 16f / 9f else 2f / 3f
+    val imageUrl = when (keepWatchingStyle) {
+        "Episode Image" -> item.episodePosterUrl ?: item.backgroundUrl ?: item.posterUrl
+        "Portrait" -> item.posterUrl ?: item.backgroundUrl
+        else -> item.backgroundUrl ?: item.posterUrl
+    }
     Column(
         modifier = Modifier
             .width(cardWidth)
@@ -1818,7 +1826,7 @@ private fun ReferenceKeepWatchingCard(
                 .adaptiveGlassSheen(cornerRadius = cornerRadius, topAlpha = 0.14f)
         ) {
             ScoldImage(
-                url = if (wideBackdrop) (item.backgroundUrl ?: item.posterUrl) else (item.posterUrl ?: item.backgroundUrl),
+                url = imageUrl,
                 contentDescription = item.title,
                 sizePx = if (wideBackdrop) 640 else 460,
                 modifier = Modifier.fillMaxSize()
@@ -2880,12 +2888,13 @@ private fun ShowcaseHeroCarousel(
                     .clickable { onItemClick(item) }
             ) {
                 // Full-bleed portrait artwork filling entire card with top alignment (prevents head cropping & bottom seam!)
+                val usePortraitShowcase = settings.homeHeroPosterStyle == "Portrait"
                 ScoldImage(
-                    url = item.posterUrl ?: item.backgroundUrl,
+                    url = if (usePortraitShowcase) (item.posterUrl ?: item.backgroundUrl) else (item.backgroundUrl ?: item.posterUrl),
                     headers = item.posterHeaders,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    alignment = if (usePortraitShowcase || item.backgroundUrl.isNullOrBlank()) Alignment.TopCenter else Alignment.Center,
                     sizePx = 800,
                     modifier = Modifier
                         .fillMaxSize()

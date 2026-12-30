@@ -128,6 +128,8 @@ object PlayerActionRegistry {
 
     val seekBarStyles = listOf(
         "Auto",
+        "ColorOS Fluid",
+        "ColorOS Pill",
         "Capsule White",
         "Accent Glow",
         "Thin Line",
@@ -135,12 +137,23 @@ object PlayerActionRegistry {
         "YouTube Red",
         "Netflix Red",
         "Prime Blue",
-        "Stremio Violet"
+        "Stremio Violet",
+        "Neon Pulse",
+        "Frosted Glass"
     )
 
     val buttonShapes = listOf("Circle", "Rounded", "Square", "Minimal")
+    val centerButtonStyles = listOf(
+        "Classic Solid",
+        "Glass Ring",
+        "Minimal Icon",
+        "Capsule Split",
+        "Halo Glow",
+        "Soft Square",
+        "Outlined Pro",
+        "Cinema Filled"
+    )
     val controlBarStyles = listOf("Auto", "Floating Pills", "Docked Bar", "Borderless")
-    val edgeSides = listOf("Left", "Right", "Both")
     val loadingDesigns = listOf(
         "Horizontal Dock",
         "Centered Cinema",
@@ -155,6 +168,7 @@ object PlayerActionRegistry {
     data class PlayerDesignSpec(
         val id: String,
         val displayAccent: Color,
+        val seekStyleName: String,
         val seekFillColors: List<Color>,
         val seekThumbColor: Color,
         val trackHeightDp: Float,
@@ -209,6 +223,10 @@ object PlayerActionRegistry {
             else -> "Capsule White"
         }
         val seekColors = when (resolvedSeekStyle) {
+            "ColorOS Fluid" -> listOf(Color(0xFF4ADE80), Color(0xFF38BDF8))
+            "ColorOS Pill" -> listOf(Color.White, Color(0xFFE2E8F0))
+            "Neon Pulse" -> listOf(Color(0xFF22D3EE), Color(0xFFA855F7), Color(0xFFEC4899))
+            "Frosted Glass" -> listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.58f))
             "YouTube Red" -> listOf(Color(0xFFFF0000), Color(0xFFFF2E2E))
             "Netflix Red" -> listOf(Color(0xFFE50914), Color(0xFFFF3838))
             "Prime Blue" -> listOf(Color(0xFF00A8E1), Color(0xFF4CD3FF))
@@ -217,6 +235,10 @@ object PlayerActionRegistry {
             else -> listOf(Color.White, Color.White)
         }
         val seekThumb = when (resolvedSeekStyle) {
+            "ColorOS Fluid" -> Color.White
+            "ColorOS Pill" -> Color.White
+            "Neon Pulse" -> Color(0xFF22D3EE)
+            "Frosted Glass" -> Color.White
             "YouTube Red" -> Color(0xFFFF0000)
             "Netflix Red" -> Color(0xFFE50914)
             "Prime Blue" -> Color(0xFF00A8E1)
@@ -225,6 +247,10 @@ object PlayerActionRegistry {
             else -> Color.White
         }
         val defaultTrackH = when (resolvedSeekStyle) {
+            "ColorOS Fluid" -> 6f
+            "ColorOS Pill" -> 8f
+            "Frosted Glass" -> 7f
+            "Neon Pulse" -> 4.5f
             "Thin Line" -> 2.5f
             "Segmented" -> 6f
             "YouTube Red" -> 3.5f
@@ -233,13 +259,22 @@ object PlayerActionRegistry {
             "Stremio Violet" -> 4.5f
             else -> 4f
         }
-        val trackH = if (seekBarHeightOverride > 0.5f) seekBarHeightOverride.coerceIn(2f, 8f) else defaultTrackH
-        val thumbS = (trackH * 3.1f).coerceIn(10f, 19f)
+        val trackH = if (seekBarHeightOverride > 0.5f && resolvedSeekStyle !in setOf("ColorOS Pill", "ColorOS Fluid")) {
+            seekBarHeightOverride.coerceIn(2f, 8f)
+        } else if (seekBarHeightOverride > 0.5f) {
+            maxOf(seekBarHeightOverride.coerceIn(3f, 9f), defaultTrackH * 0.75f)
+        } else defaultTrackH
+        val thumbS = when (resolvedSeekStyle) {
+            "ColorOS Pill" -> 0f
+            "ColorOS Fluid" -> (trackH * 2.2f).coerceIn(11f, 16f)
+            else -> (trackH * 3.0f).coerceIn(10f, 18f)
+        }
 
         val baseSpec = when (normalizedLayout) {
             "YouTube" -> PlayerDesignSpec(
                 id = "YouTube",
                 displayAccent = Color(0xFFFF0000),
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -262,6 +297,7 @@ object PlayerActionRegistry {
             "Netflix" -> PlayerDesignSpec(
                 id = "Netflix",
                 displayAccent = Color(0xFFE50914),
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -284,6 +320,7 @@ object PlayerActionRegistry {
             "Prime Video" -> PlayerDesignSpec(
                 id = "Prime Video",
                 displayAccent = Color(0xFF00A8E1),
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -306,6 +343,7 @@ object PlayerActionRegistry {
             "Stremio" -> PlayerDesignSpec(
                 id = "Stremio",
                 displayAccent = Color(0xFF7B5BF5),
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -328,6 +366,7 @@ object PlayerActionRegistry {
             "Nuvio" -> PlayerDesignSpec(
                 id = "Nuvio",
                 displayAccent = ScoldColors.CrimsonBright,
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -350,6 +389,7 @@ object PlayerActionRegistry {
             "Minimal Clean" -> PlayerDesignSpec(
                 id = "Minimal Clean",
                 displayAccent = baseAccent,
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -372,6 +412,7 @@ object PlayerActionRegistry {
             "Apple TV" -> PlayerDesignSpec(
                 id = "Apple TV",
                 displayAccent = Color.White,
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -394,6 +435,7 @@ object PlayerActionRegistry {
             else -> PlayerDesignSpec( // Cinema Glass
                 id = "Cinema Glass",
                 displayAccent = ScoldColors.CrimsonBright,
+                seekStyleName = resolvedSeekStyle,
                 seekFillColors = seekColors,
                 seekThumbColor = seekThumb,
                 trackHeightDp = trackH,
@@ -446,41 +488,31 @@ object PlayerActionRegistry {
         else -> CircleShape
     }
 
-    fun presetPlacement(name: String): Triple<List<String>, List<String>, List<String>> = when (name) {
-        "Cinema" -> Triple(
+    fun presetPlacement(name: String): Pair<List<String>, List<String>> = when (name) {
+        "Cinema" -> Pair(
             listOf("lock", "rotate"),
-            emptyList(),
             listOf("episodes", "subtitles", "audio", "speed", "aspect", "next")
         )
-        "All Bottom" -> Triple(
-            emptyList(),
+        "All Bottom" -> Pair(
             emptyList(),
             listOf("episodes", "subtitles", "audio", "quality", "sources", "speed", "aspect", "pip", "lock", "next")
         )
-        "All Top" -> Triple(
+        "All Top" -> Pair(
             listOf("pip", "aspect", "rotate", "lock", "subtitles", "audio", "quality", "speed", "next"),
-            emptyList(),
             listOf("episodes")
         )
-        "Minimal" -> Triple(
+        "Minimal" -> Pair(
             listOf("lock"),
-            emptyList(),
             listOf("subtitles", "audio", "next")
         )
-        "Edge Pro" -> Triple(
-            listOf("lock"),
-            listOf("pip", "aspect", "rotate", "quality"),
-            listOf("episodes", "subtitles", "audio", "speed", "next")
-        )
-        else -> Triple( // Default
+        else -> Pair( // Default
             listOf("pip", "aspect", "rotate", "lock", "next"),
-            emptyList(),
             listOf("episodes", "subtitles", "speed", "audio")
         )
     }
 
-    fun hiddenIcons(settings: ScoldSettings): List<String> {
-        val used = (settings.playerTopIcons + settings.playerBottomIcons + settings.playerEdgeIcons).toSet()
+    fun unusedIcons(settings: ScoldSettings): List<String> {
+        val used = (settings.playerTopIcons + settings.playerBottomIcons).toSet()
         return all.map { it.id }.filter { it !in used }
     }
 }
@@ -553,33 +585,39 @@ fun PlayerVerticalSlider(
                 if (!isMinimal) mod.adaptiveGlassSheen(cornerRadius = if (buttonShape == "Circle") 26.dp else 16.dp, topAlpha = 0.22f, isLight = false)
                 else mod
             }
-            .pointerInput(isVolume) {
-                detectTapGestures { offset ->
-                    val frac = (1f - (offset.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
-                    latestOnValueChange.value(frac)
-                }
-            }
-            .pointerInput(isVolume) {
+            .pointerInput(isVolume, compact) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         latestOnDragActiveChange.value(true)
-                        val frac = (1f - (offset.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
+                        val padV = containerPadV.toPx() + iconSize.toPx()
+                        val usable = (size.height - padV * 2f).coerceAtLeast(1f)
+                        val frac = (1f - ((offset.y - padV) / usable)).coerceIn(0f, 1f)
                         latestOnValueChange.value(frac)
                     },
                     onDragEnd = { latestOnDragActiveChange.value(false) },
                     onDragCancel = { latestOnDragActiveChange.value(false) },
                     onVerticalDrag = { change, _ ->
                         change.consume()
-                        val frac = (1f - (change.position.y / size.height.coerceAtLeast(1))).coerceIn(0f, 1f)
+                        val padV = containerPadV.toPx() + iconSize.toPx()
+                        val usable = (size.height - padV * 2f).coerceAtLeast(1f)
+                        val frac = (1f - ((change.position.y - padV) / usable)).coerceIn(0f, 1f)
                         latestOnValueChange.value(frac)
                     }
                 )
+            }
+            .pointerInput(isVolume, compact) {
+                detectTapGestures { offset ->
+                    val padV = containerPadV.toPx() + iconSize.toPx()
+                    val usable = (size.height - padV * 2f).coerceAtLeast(1f)
+                    val frac = (1f - ((offset.y - padV) / usable)).coerceIn(0f, 1f)
+                    latestOnValueChange.value(frac)
+                }
             }
     ) {
         Column(
             modifier = Modifier.padding(horizontal = containerPadH, vertical = containerPadV),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 7.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -606,64 +644,473 @@ fun PlayerVerticalSlider(
             Text(
                 text = "${(clamped * 100f).roundToInt()}%",
                 color = Color.White.copy(alpha = 0.94f),
-                fontSize = if (compact) 7.sp else 10.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = if (compact) 7.sp else 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
     }
 }
 
 /**
- * Vertical quick-access player icon rail positioned along the Left, Right, or Both screen edges.
+ * Shared Pause/Play & Skip button suite supporting 8 distinct designs,
+ * rendered identically in both PlayerScreen and Settings Live Player Preview.
  */
 @Composable
-fun PlayerEdgeIconRail(
-    iconIds: List<String>,
-    design: PlayerActionRegistry.PlayerDesignSpec,
+fun PlayerCenterTransportButtons(
+    isPlaying: Boolean,
+    showSeekButtons: Boolean,
+    centerButtonStyle: String,
     buttonShape: String,
-    iconSizeScale: Float = 1.0f,
-    compact: Boolean = false,
-    tintProvider: (String) -> Color = { Color.White },
-    onActionClick: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    design: PlayerActionRegistry.PlayerDesignSpec,
+    scale: Float,
+    seekStepSeconds: Int,
+    onRewind: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onForward: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
-    if (iconIds.isEmpty()) return
-    val shape = PlayerActionRegistry.resolveShape(buttonShape, if (compact) 10.dp else 16.dp)
-    val isMinimal = buttonShape == "Minimal" || design.isFlatControls
-    val iconDp = ((if (compact) 11f else 20f) * iconSizeScale.coerceIn(0.8f, 1.3f)).dp
-    val padH = if (compact) 4.dp else 7.dp
-    val padV = if (compact) 5.dp else 10.dp
-    val gap = if (compact) 5.dp else 8.dp
-    val bg = if (isMinimal) Color.Black.copy(alpha = 0.34f) else design.panelBg
-    val border = if (isMinimal) null else design.panelBorder
+    val unit = if (compact) 0.48f else 1.0f
+    val m = scale.coerceIn(0.80f, 1.25f) * unit
+    val btnShape: Shape = when (centerButtonStyle) {
+        "Soft Square" -> RoundedCornerShape((18f * m).dp)
+        "Glass Ring", "Halo Glow" -> CircleShape
+        "Capsule Split" -> CircleShape
+        else -> PlayerActionRegistry.resolveShape(buttonShape, (16f * m).dp)
+    }
+    val playSize = (if (design.id == "Netflix") 74f else 72f) * m
+    val skipSize = 52f * m
+    val playIconSize = (if (design.id == "Netflix") 46f else 38f) * m
+    val skipIconSize = 25f * m
+    val gap = (if (design.id == "Netflix") 30f else 18f) * m
+    val isMinimal = centerButtonStyle == "Minimal Icon" || buttonShape == "Minimal" || design.isFlatControls
 
-    Surface(
-        shape = shape,
-        color = bg,
-        border = border,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = padH, vertical = padV),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(gap)
+    val renderPlayBg: Color
+    val renderPlayBorder: BorderStroke?
+    val renderSkipBg: Color
+    val renderSkipBorder: BorderStroke?
+    when (centerButtonStyle) {
+        "Glass Ring" -> {
+            renderPlayBg = Color.White.copy(alpha = 0.14f)
+            renderPlayBorder = BorderStroke((2.0f * unit).coerceAtLeast(1f).dp, Color.White.copy(alpha = 0.85f))
+            renderSkipBg = Color.White.copy(alpha = 0.10f)
+            renderSkipBorder = BorderStroke((1.1f * unit).coerceAtLeast(0.7f).dp, Color.White.copy(alpha = 0.45f))
+        }
+        "Minimal Icon" -> {
+            renderPlayBg = Color.Transparent
+            renderPlayBorder = null
+            renderSkipBg = Color.Transparent
+            renderSkipBorder = null
+        }
+        "Halo Glow" -> {
+            renderPlayBg = design.displayAccent.copy(alpha = 0.28f)
+            renderPlayBorder = BorderStroke((1.6f * unit).coerceAtLeast(0.9f).dp, design.displayAccent.copy(alpha = 0.90f))
+            renderSkipBg = Color.Black.copy(alpha = 0.42f)
+            renderSkipBorder = BorderStroke((0.9f * unit).coerceAtLeast(0.6f).dp, design.displayAccent.copy(alpha = 0.45f))
+        }
+        "Soft Square" -> {
+            renderPlayBg = Color(0xCC16181D)
+            renderPlayBorder = BorderStroke((1.1f * unit).coerceAtLeast(0.7f).dp, Color.White.copy(alpha = 0.34f))
+            renderSkipBg = Color(0xAA16181D)
+            renderSkipBorder = BorderStroke((0.9f * unit).coerceAtLeast(0.6f).dp, Color.White.copy(alpha = 0.22f))
+        }
+        "Outlined Pro" -> {
+            renderPlayBg = Color.Black.copy(alpha = 0.26f)
+            renderPlayBorder = BorderStroke((1.8f * unit).coerceAtLeast(1f).dp, Color.White.copy(alpha = 0.92f))
+            renderSkipBg = Color.Black.copy(alpha = 0.18f)
+            renderSkipBorder = BorderStroke((1.2f * unit).coerceAtLeast(0.8f).dp, Color.White.copy(alpha = 0.58f))
+        }
+        "Cinema Filled" -> {
+            renderPlayBg = Color.White
+            renderPlayBorder = null
+            renderSkipBg = Color.White.copy(alpha = 0.20f)
+            renderSkipBorder = BorderStroke((0.9f * unit).coerceAtLeast(0.6f).dp, Color.White.copy(alpha = 0.34f))
+        }
+        else -> { // Classic Solid, Capsule Split
+            renderPlayBg = design.playBtnBg
+            renderPlayBorder = if (isMinimal) null else BorderStroke((1.05f * unit).coerceAtLeast(0.6f).dp, design.displayAccent.copy(alpha = 0.55f))
+            renderSkipBg = design.centerBtnBg
+            renderSkipBorder = if (isMinimal) null else BorderStroke((0.9f * unit).coerceAtLeast(0.6f).dp, Color.White.copy(alpha = 0.28f))
+        }
+    }
+    val playIconTint = if (centerButtonStyle == "Cinema Filled") Color(0xFF0A0C10) else Color.White
+
+    if (centerButtonStyle == "Capsule Split") {
+        Surface(
+            shape = CircleShape,
+            color = design.panelBg.takeIf { it != Color.Transparent } ?: Color(0xAA16181D),
+            border = BorderStroke((1.0f * unit).coerceAtLeast(0.7f).dp, Color.White.copy(alpha = 0.28f)),
+            modifier = modifier
         ) {
-            iconIds.take(if (compact) 5 else 8).forEach { id ->
-                PlayerActionRegistry.get(id)?.let { spec ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((10f * m).dp),
+                modifier = Modifier.padding(horizontal = (16f * m).dp, vertical = (9f * m).dp)
+            ) {
+                if (showSeekButtons && design.id != "Minimal Clean") {
                     Box(
                         modifier = Modifier
-                            .size(if (compact) 16.dp else 34.dp)
+                            .size((42f * m).dp)
                             .clip(CircleShape)
-                            .let { m -> if (!compact) m.liquidClickable(pressedScale = 0.88f, haptic = true) { onActionClick(id) } else m },
+                            .liquidClickable(pressedScale = 0.88f, haptic = !compact, onClick = onRewind),
                         contentAlignment = Alignment.Center
                     ) {
+                        Icon(Icons.Rounded.Replay10, "-${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width((1f * unit).coerceAtLeast(0.6f).dp)
+                            .height((22f * m).dp)
+                            .background(Color.White.copy(alpha = 0.22f))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size((54f * m).dp)
+                        .clip(CircleShape)
+                        .background(design.displayAccent.copy(alpha = 0.88f))
+                        .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        "Play/Pause",
+                        tint = Color.White,
+                        modifier = Modifier.size((32f * m).dp)
+                    )
+                }
+                if (showSeekButtons && design.id != "Minimal Clean") {
+                    Box(
+                        modifier = Modifier
+                            .width((1f * unit).coerceAtLeast(0.6f).dp)
+                            .height((22f * m).dp)
+                            .background(Color.White.copy(alpha = 0.22f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size((42f * m).dp)
+                            .clip(CircleShape)
+                            .liquidClickable(pressedScale = 0.88f, haptic = !compact, onClick = onForward),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Forward10, "+${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                    }
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(gap.dp)
+        ) {
+            if (showSeekButtons && design.id != "Minimal Clean") {
+                Surface(
+                    shape = btnShape,
+                    color = renderSkipBg,
+                    border = renderSkipBorder,
+                    modifier = Modifier
+                        .size(skipSize.dp)
+                        .let { mod -> if (!isMinimal && centerButtonStyle != "Minimal Icon") mod.adaptiveShadow(elevation = (8f * unit).dp, shape = btnShape, ambientAlpha = 0.55f) else mod }
+                        .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onRewind)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Replay10, "-${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                    }
+                }
+            }
+            Box(contentAlignment = Alignment.Center) {
+                if (centerButtonStyle == "Halo Glow") {
+                    Box(
+                        modifier = Modifier
+                            .size((playSize * 1.24f).dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(design.displayAccent.copy(alpha = 0.42f), Color.Transparent)
+                                )
+                            )
+                    )
+                }
+                Surface(
+                    shape = btnShape,
+                    color = renderPlayBg,
+                    border = renderPlayBorder,
+                    modifier = Modifier
+                        .size(playSize.dp)
+                        .let { mod -> if (!isMinimal && centerButtonStyle != "Minimal Icon") mod.adaptiveShadow(elevation = (12f * unit).dp, shape = btnShape, ambientAlpha = 0.65f) else mod }
+                        .let { mod -> if (!isMinimal && design.useGlassSheen && centerButtonStyle != "Cinema Filled") mod.adaptiveGlassSheen(cornerRadius = (playSize / 2f).dp, topAlpha = 0.24f, isLight = false) else mod }
+                        .liquidClickable(pressedScale = 0.91f, haptic = !compact, onClick = onTogglePlay)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = spec.icon,
-                            contentDescription = spec.label,
-                            tint = tintProvider(id),
-                            modifier = Modifier.size(iconDp)
+                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            "Play/Pause",
+                            tint = playIconTint,
+                            modifier = Modifier.size(playIconSize.dp)
                         )
                     }
+                }
+            }
+            if (showSeekButtons && design.id != "Minimal Clean") {
+                Surface(
+                    shape = btnShape,
+                    color = renderSkipBg,
+                    border = renderSkipBorder,
+                    modifier = Modifier
+                        .size(skipSize.dp)
+                        .let { mod -> if (!isMinimal && centerButtonStyle != "Minimal Icon") mod.adaptiveShadow(elevation = (8f * unit).dp, shape = btnShape, ambientAlpha = 0.55f) else mod }
+                        .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onForward)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Forward10, "+${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shared visual renderer for all player seek bar styles including latest ColorOS-like
+ * ColorOS Fluid & ColorOS Pill styles, Segmented, Frosted Glass, and Neon Pulse.
+ */
+@Composable
+fun PlayerSeekTrackVisual(
+    activeFraction: Float,
+    bufferedFraction: Float,
+    design: PlayerActionRegistry.PlayerDesignSpec,
+    isDragging: Boolean,
+    showThumb: Boolean,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val active = activeFraction.coerceIn(0f, 1f)
+    val buffered = bufferedFraction.coerceIn(0f, 1f)
+    val scale = if (compact) 0.62f else 1.0f
+    val style = design.seekStyleName
+    val baseH = (design.trackHeightDp * scale).coerceAtLeast(2f)
+    val trackHeight = (if (isDragging) baseH + 2.2f * scale else baseH).dp
+    val thumbSize = (if (isDragging) design.thumbSizeDp * scale + 3.5f * scale else design.thumbSizeDp * scale).dp
+    val fillBrush = if (design.seekFillColors.size >= 2) {
+        ScoldColors.buildGradientBrush(design.seekFillColors, "Horizontal")
+    } else {
+        Brush.horizontalGradient(listOf(design.seekFillColors.first(), design.seekFillColors.first()))
+    }
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.CenterStart
+    ) {
+        when (style) {
+            "ColorOS Pill" -> {
+                // Latest ColorOS-style thick frameless pill progress bar that expands gracefully on drag
+                val pillH = ((if (isDragging) 12f else 8.5f) * scale).dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(pillH)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .border((0.6f * scale).dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                ) {
+                    if (buffered > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(buffered)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                        )
+                    }
+                    if (active > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(active.coerceAtLeast(0.03f))
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.White.copy(alpha = 0.92f), Color.White)
+                                    )
+                                ),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            // Subtle vertical notch inside head of pill (ColorOS signature touch)
+                            if (isDragging || !compact) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = (3f * scale).dp)
+                                        .width((2.5f * scale).dp)
+                                        .height((pillH.value * 0.48f).dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.28f))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            "ColorOS Fluid" -> {
+                // ColorOS 15/16 fluid glowing bar with luminous rounded pill-capsule thumb
+                val fluidH = ((if (isDragging) 8.5f else 6.0f) * scale).dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(fluidH)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.20f))
+                )
+                if (buffered > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(buffered)
+                            .height(fluidH)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.34f))
+                    )
+                }
+                if (active > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(active)
+                            .height(fluidH)
+                            .clip(CircleShape)
+                            .background(fillBrush)
+                    )
+                }
+                if (showThumb) {
+                    val capW = ((if (isDragging) 14f else 10f) * scale).dp
+                    val capH = ((if (isDragging) 18f else 14f) * scale).dp
+                    val usableW = (maxWidth - capW).coerceAtLeast(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = usableW * active)
+                            .width(capW)
+                            .height(capH)
+                            .adaptiveShadow(elevation = (8f * scale).dp, shape = CircleShape, ambientAlpha = 0.6f)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border((0.8f * scale).dp, Color(0xFF38BDF8).copy(alpha = 0.6f), CircleShape)
+                    )
+                }
+            }
+            "Segmented" -> {
+                val segCount = if (compact) 14 else 22
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy((2.2f * scale).dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(segCount) { i ->
+                        val frac = (i + 1) / segCount.toFloat()
+                        val segColor = when {
+                            frac <= active -> design.seekFillColors.first()
+                            frac <= buffered -> Color.White.copy(alpha = 0.44f)
+                            else -> Color.White.copy(alpha = 0.22f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(trackHeight)
+                                .clip(CircleShape)
+                                .background(segColor)
+                        )
+                    }
+                }
+                if (showThumb && thumbSize > 0.dp) {
+                    val usableW = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = usableW * active)
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(design.seekThumbColor)
+                    )
+                }
+            }
+            "Frosted Glass" -> {
+                val frostH = ((if (isDragging) 9.5f else 7.2f) * scale).dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(frostH)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border((0.7f * scale).dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                )
+                if (buffered > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(buffered)
+                            .height(frostH)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.26f))
+                    )
+                }
+                if (active > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(active)
+                            .height(frostH)
+                            .clip(CircleShape)
+                            .background(fillBrush)
+                    )
+                }
+                if (showThumb && thumbSize > 0.dp) {
+                    val usableW = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = usableW * active)
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border((0.8f * scale).dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                    )
+                }
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(trackHeight)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.25f))
+                )
+                if (buffered > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(buffered)
+                            .height(trackHeight)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.44f))
+                    )
+                }
+                if (active > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(active)
+                            .height(trackHeight)
+                            .clip(CircleShape)
+                            .background(fillBrush)
+                    )
+                }
+                if (showThumb && thumbSize > 0.dp) {
+                    val usableW = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = usableW * active)
+                            .size(thumbSize)
+                            .adaptiveShadow(elevation = (5f * scale).dp, shape = CircleShape, ambientAlpha = 0.55f)
+                            .clip(CircleShape)
+                            .background(design.seekThumbColor)
+                            .then(
+                                if (style == "Neon Pulse" || style == "Accent Glow") {
+                                    Modifier.border((1.1f * scale).dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                } else Modifier
+                            )
+                    )
                 }
             }
         }
@@ -955,32 +1402,7 @@ fun PlayerPreviewCard(
             Text(design.id.uppercase(), color = Color.White, fontSize = 5.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
         }
 
-        // ===== SIDE SLIDERS (offset gracefully if edge icons are enabled) =====
-        val edgeOn = settings.playerEdgeIconsEnabled && settings.playerEdgeIcons.isNotEmpty()
-        val edgeLeft = edgeOn && (settings.playerEdgeIconsSide == "Left" || settings.playerEdgeIconsSide == "Both")
-        val edgeRight = edgeOn && (settings.playerEdgeIconsSide == "Right" || settings.playerEdgeIconsSide == "Both")
-
-        if (edgeLeft) {
-            PlayerEdgeIconRail(
-                iconIds = settings.playerEdgeIcons,
-                design = design,
-                buttonShape = settings.playerButtonShape,
-                iconSizeScale = settings.playerIconSizeScale,
-                compact = true,
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
-            )
-        }
-        if (edgeRight) {
-            PlayerEdgeIconRail(
-                iconIds = settings.playerEdgeIcons,
-                design = design,
-                buttonShape = settings.playerButtonShape,
-                iconSizeScale = settings.playerIconSizeScale,
-                compact = true,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)
-            )
-        }
-
+        // ===== SIDE SLIDERS (cleanly bounded between top and bottom bars) =====
         if (settings.playerShowSideSliders && settings.playerBrightnessGesture) {
             PlayerVerticalSlider(
                 value = previewBrightness,
@@ -992,7 +1414,7 @@ fun PlayerPreviewCard(
                 compact = true,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = if (edgeLeft) 30.dp else 7.dp)
+                    .padding(start = 7.dp, top = 26.dp, bottom = 30.dp)
             )
         }
         if (settings.playerShowSideSliders && settings.playerVolumeGesture) {
@@ -1006,82 +1428,40 @@ fun PlayerPreviewCard(
                 compact = true,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = if (edgeRight) 30.dp else 7.dp)
+                    .padding(end = 7.dp, top = 26.dp, bottom = 30.dp)
             )
         }
 
-        // ===== CENTER CONTROLS (Stremio moves Play/Pause into bottom bar!) =====
+        // ===== CENTER CONTROLS (exact shared component — Stremio moves Play/Pause into bottom bar!) =====
         if (design.id != "Stremio") {
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((if (design.id == "Netflix") 18 else 10).dp * centerScale)
-            ) {
-                if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
-                    Surface(shape = btnShape, color = design.centerBtnBg, border = glassBorder) {
-                        Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Replay10, null, tint = Color.White, modifier = Modifier.size((14 * centerScale).dp))
-                        }
-                    }
-                }
-                Box(contentAlignment = Alignment.Center) {
-                    if (settings.playerShowBufferSpinner) {
-                        CircularProgressIndicator(
-                            color = design.spinnerColor,
-                            strokeWidth = 1.6.dp,
-                            modifier = Modifier.size((40 * centerScale).dp)
-                        )
-                    }
-                    Surface(
-                        shape = btnShape,
-                        color = design.playBtnBg,
-                        border = if (design.id == "Netflix" || design.id == "YouTube" || isMinimalBtn) null
-                        else BorderStroke(0.95.dp, design.displayAccent.copy(alpha = 0.55f)),
-                        modifier = Modifier.liquidClickable(pressedScale = 0.9f) { previewPlaying = !previewPlaying }
-                    ) {
-                        Box(modifier = Modifier.size((34 * centerScale).dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                null,
-                                tint = Color.White,
-                                modifier = Modifier.size((if (design.id == "Netflix") 26 else 20).dp * centerScale)
-                            )
-                        }
-                    }
-                }
-                if (settings.playerShowCenterSeekButtons && design.id != "Minimal Clean") {
-                    Surface(shape = btnShape, color = design.centerBtnBg, border = glassBorder) {
-                        Box(modifier = Modifier.size((24 * centerScale).dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Forward10, null, tint = Color.White, modifier = Modifier.size((14 * centerScale).dp))
-                        }
-                    }
-                }
-            }
+            PlayerCenterTransportButtons(
+                isPlaying = previewPlaying,
+                showSeekButtons = settings.playerShowCenterSeekButtons,
+                centerButtonStyle = settings.playerCenterButtonStyle,
+                buttonShape = settings.playerButtonShape,
+                design = design,
+                scale = centerScale,
+                seekStepSeconds = settings.seekStepSeconds,
+                onRewind = {},
+                onTogglePlay = { previewPlaying = !previewPlaying },
+                onForward = {},
+                compact = true,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
 
         // ===== BOTTOM CONTROLS (Truly Distinct Layouts Per Design!) =====
-        val barBrush = if (design.seekFillColors.size >= 2) {
-            ScoldColors.buildGradientBrush(design.seekFillColors, "Horizontal")
-        } else {
-            Brush.horizontalGradient(listOf(Color.White, Color.White))
-        }
-        val trackH = (design.trackHeightDp * 0.72f).coerceIn(2f, 6f).dp
-        val thumbSize = (design.thumbSizeDp * 0.52f).coerceIn(6f, 12f).dp
-
         @Composable
         fun MiniSeekTrack(modifier: Modifier = Modifier) {
-            BoxWithConstraints(modifier = modifier.height(10.dp), contentAlignment = Alignment.CenterStart) {
-                Box(modifier = Modifier.fillMaxWidth().height(trackH).clip(CircleShape).background(Color.White.copy(0.24f)))
-                Box(modifier = Modifier.fillMaxWidth(0.62f).height(trackH).clip(CircleShape).background(Color.White.copy(0.40f)))
-                Box(modifier = Modifier.fillMaxWidth(0.38f).height(trackH).clip(CircleShape).background(barBrush))
-                Box(
-                    modifier = Modifier
-                        .offset(x = (maxWidth - thumbSize) * 0.38f)
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(design.seekThumbColor)
-                )
-            }
+            PlayerSeekTrackVisual(
+                activeFraction = 0.38f,
+                bufferedFraction = 0.62f,
+                design = design,
+                isDragging = false,
+                showThumb = true,
+                compact = true,
+                modifier = modifier.height(12.dp)
+            )
         }
 
         @Composable
