@@ -2403,11 +2403,6 @@ private fun VideoPlayerSectionContent(
                 s.playerShowCenterSeekButtons
             ) { v -> onUpdate { it.copy(playerShowCenterSeekButtons = v) } }
             ToggleRow(
-                "Show Icon Labels",
-                "Display mini text labels below bottom bar icons",
-                s.playerUseIconLabels
-            ) { v -> onUpdate { it.copy(playerUseIconLabels = v) } }
-            ToggleRow(
                 "Show Buffering Spinner",
                 "Display circular ring around Play button while buffering",
                 s.playerShowBufferSpinner

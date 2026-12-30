@@ -355,12 +355,23 @@ class ScoldApp : Application(), ImageLoaderFactory {
             }
             .addNetworkInterceptor { chain ->
                 val req = chain.request()
+                val reqUrl = req.url.toString()
+                val reqHost = req.url.host.lowercase()
+                val isPresigned = com.scold.app.data.provider.StreamUrlHelper.isPresignedCloudStorageUrl(reqUrl)
+                val isStrictCdn = com.scold.app.data.provider.StreamUrlHelper.isStrictCdnHost(reqHost)
                 val priorHost = req.header("Referer")?.let {
                     runCatching { java.net.URI(it).host?.lowercase() }.getOrNull()
                 }
-                val reqHost = req.url.host.lowercase()
-                val isStrictCdn = com.scold.app.data.provider.StreamUrlHelper.isStrictCdnHost(reqHost)
-                if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
+                if (isPresigned) {
+                    chain.proceed(
+                        req.newBuilder()
+                            .removeHeader("Referer")
+                            .removeHeader("Origin")
+                            .removeHeader("Cookie")
+                            .removeHeader("Authorization")
+                            .build()
+                    )
+                } else if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
                     chain.proceed(
                         req.newBuilder()
                             .removeHeader("Referer")
@@ -378,7 +389,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
     private fun buildPlayerFallbackHttpClient(settings: ScoldSettings): OkHttpClient {
         val timeout = settings.requestTimeoutSeconds.coerceIn(10, 60).toLong()
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
-        // Cookie-free HTTP/1.1 client for strict Cloudflare/Pixeldrain/workers.dev 403 recovery
+        // Cookie-free HTTP/1.1 client for strict Cloudflare/R2/Pixeldrain/workers.dev 401/403 recovery
         return OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
             .cookieJar(CookieJar.NO_COOKIES)
@@ -389,6 +400,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
             .followSslRedirects(true)
             .addInterceptor { chain ->
                 val req = chain.request()
+                val isPresigned = com.scold.app.data.provider.StreamUrlHelper.isPresignedCloudStorageUrl(req.url.toString())
                 val builder = req.newBuilder()
                 if (req.header("User-Agent").isNullOrBlank()) {
                     builder.header("User-Agent", ua)
@@ -396,10 +408,31 @@ class ScoldApp : Application(), ImageLoaderFactory {
                 if (req.header("Accept").isNullOrBlank()) {
                     builder.header("Accept", "*/*")
                 }
-                if (req.header("Accept-Language").isNullOrBlank()) {
+                if (isPresigned) {
+                    builder.removeHeader("Referer")
+                        .removeHeader("Origin")
+                        .removeHeader("Cookie")
+                        .removeHeader("Authorization")
+                        .removeHeader("Accept-Language")
+                } else if (req.header("Accept-Language").isNullOrBlank()) {
                     builder.header("Accept-Language", "en-US,en;q=0.9")
                 }
                 chain.proceed(builder.build())
+            }
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (com.scold.app.data.provider.StreamUrlHelper.isPresignedCloudStorageUrl(req.url.toString())) {
+                    chain.proceed(
+                        req.newBuilder()
+                            .removeHeader("Referer")
+                            .removeHeader("Origin")
+                            .removeHeader("Cookie")
+                            .removeHeader("Authorization")
+                            .build()
+                    )
+                } else {
+                    chain.proceed(req)
+                }
             }
             .build()
     }

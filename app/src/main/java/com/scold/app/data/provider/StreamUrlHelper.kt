@@ -41,8 +41,36 @@ object StreamUrlHelper {
             h == "pixeldra.in" ||
             h.endsWith(".workers.dev") ||
             h.endsWith(".r2.dev") ||
+            h.endsWith(".r2.cloudflarestorage.com") ||
+            h.endsWith(".cloudflarestorage.com") ||
+            h.endsWith(".amazonaws.com") ||
+            h.endsWith(".backblazeb2.com") ||
+            h.endsWith(".wasabisys.com") ||
+            h.endsWith(".b-cdn.net") ||
+            h.endsWith(".bunnycdn.com") ||
             h.endsWith(".googleapis.com") ||
             h.endsWith(".googleusercontent.com")
+    }
+
+    /**
+     * Detects presigned object-storage links (Cloudflare R2, AWS S3, GCS, B2, etc.) where
+     * extra Referer/Origin/Cookie/Authorization headers cause HTTP 401/403 signature failures.
+     */
+    fun isPresignedCloudStorageUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+        val isCloudStorageHost = host.endsWith(".r2.cloudflarestorage.com") ||
+            host.endsWith(".cloudflarestorage.com") ||
+            host.endsWith(".amazonaws.com") ||
+            host.endsWith(".storage.googleapis.com") ||
+            host.endsWith(".backblazeb2.com") ||
+            host.endsWith(".wasabisys.com")
+        val hasSignatureQuery = lower.contains("x-amz-signature=") ||
+            lower.contains("x-amz-algorithm=") ||
+            lower.contains("x-amz-credential=") ||
+            lower.contains("x-goog-signature=") ||
+            lower.contains("signature=")
+        return isCloudStorageHost || hasSignatureQuery
     }
 
     fun isPixeldrainUrl(url: String): Boolean {
@@ -162,6 +190,19 @@ object StreamUrlHelper {
                         isCloudflareChallenge = true,
                         isHotlinkBlocked = false,
                         humanReason = "Cloudflare protection blocked direct player (403)"
+                    )
+                }
+
+                // Presigned object storage (Cloudflare R2 / S3) expired or rejected signature
+                if (resp.code == 401) {
+                    return@use Http403Diagnosis(
+                        isRateLimitedOrCaptcha = true,
+                        isHotlinkBlocked = false,
+                        humanReason = if (isPresignedCloudStorageUrl(probeUrl)) {
+                            "Stream link expired or unauthorized (401)"
+                        } else {
+                            "Server rejected request (Response code: 401)"
+                        }
                     )
                 }
 

@@ -96,6 +96,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -249,9 +250,13 @@ fun PlayerOverlay(
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
     val seekMs = (settings.seekStepSeconds.coerceIn(5, 60) * 1000L)
-    var activeStreamIndex by remember(request.episodeData, request.preloadedStreams) { mutableIntStateOf(0) }
-    var autoQualityMode by remember(request.episodeData, request.preloadedStreams) { mutableStateOf(true) }
-    val activeStream = request.preloadedStreams.getOrNull(activeStreamIndex)
+    var activeStreamIndex by remember(request.episodeData) { mutableIntStateOf(0) }
+    var autoQualityMode by remember(request.episodeData) { mutableStateOf(true) }
+    val safeStreamIndex = if (request.preloadedStreams.isNotEmpty()) {
+        activeStreamIndex.coerceIn(0, request.preloadedStreams.lastIndex)
+    } else 0
+    val activeStream = request.preloadedStreams.getOrNull(safeStreamIndex)
+    val failedStreamUrls = remember(request.episodeData) { mutableStateListOf<String>() }
 
     var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
         val savedLang = request.savedSubtitleLang?.takeIf { it.isNotBlank() }
@@ -696,7 +701,24 @@ fun PlayerOverlay(
             }
 
             private fun switchToNextServerOrFail(reasonText: String, error: PlaybackException) {
-                if (request.preloadedStreams.size > 1 && triedServersCount < request.preloadedStreams.size) {
+                val curUrl = streamUrlOverride ?: activeStream?.url.orEmpty()
+                if (curUrl.isNotBlank() && curUrl !in failedStreamUrls) {
+                    failedStreamUrls.add(curUrl)
+                }
+                val failedHosts = failedStreamUrls.mapNotNull { u ->
+                    runCatching { URI(u).host?.lowercase() }.getOrNull()
+                }.toSet()
+                val candidates = request.preloadedStreams.indices.filter { idx ->
+                    val u = request.preloadedStreams[idx].url
+                    idx != safeStreamIndex && u !in failedStreamUrls
+                }
+                // Prefer a server on a DIFFERENT host first so two dead HubCloud R2 mirrors don't loop
+                val nextIdx = candidates.firstOrNull { idx ->
+                    val h = runCatching { URI(request.preloadedStreams[idx].url).host?.lowercase() }.getOrNull()
+                    h != null && h !in failedHosts
+                } ?: candidates.firstOrNull()
+
+                if (nextIdx != null && triedServersCount < request.preloadedStreams.size) {
                     autoSwitchedFromError = true
                     triedServersCount++
                     headerFallbackMode = 0
@@ -704,17 +726,16 @@ fun PlayerOverlay(
                     mirrorAttemptIndex = 0
                     diagnosed403Reason = null
                     audioTrackFallbackAttempted = false
-                    val nextIdx = (activeStreamIndex + 1) % request.preloadedStreams.size
                     activeStreamIndex = nextIdx
                     val nextName = request.preloadedStreams.getOrNull(nextIdx)?.name?.ifBlank { "Server ${nextIdx + 1}" }
                         ?: "Server ${nextIdx + 1}"
-                    recoveryNote = "$reasonText — trying $nextName (${nextIdx + 1}/${request.preloadedStreams.size})…"
+                    recoveryNote = "$reasonText — trying $nextName (${triedServersCount}/${request.preloadedStreams.size})…"
                     return
                 }
                 isBuffering = false
                 bufferingStalled = false
                 recoveryNote = null
-                val host = (streamUrlOverride ?: activeStream?.url)?.let { runCatching { URI(it).host }.getOrNull() }.orEmpty()
+                val host = curUrl.let { runCatching { URI(it).host }.getOrNull() }.orEmpty()
                 val detail = if (host.isNotBlank()) "$reasonText (Host: $host)" else reasonText
                 playerError = if (!request.selectedSourceKey.isNullOrBlank()) {
                     "Source \"${request.selectedSourceKey}\" is not available right now. $detail"
@@ -738,14 +759,47 @@ fun PlayerOverlay(
                     return
                 }
 
-                // Smart HTTP 403 handling: diagnose rate-limits/Cloudflare immediately,
-                // try clean headers / media-player UA / official Pixeldrain mirrors,
-                // then auto-switch to the next working server (and remember it!).
+                // Smart HTTP 401/403 handling:
+                // - Presigned Cloudflare R2 / S3 links return 401 when extra headers/cookies are sent
+                //   or when the signed token has expired: do ONE ultra-clean cookie-free HTTP/1.1 retry,
+                //   then immediately fail over without looping through pointless Referer/UA retries.
                 val statusCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val isHttp401 = statusCode == 401 ||
+                    (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 401"))
                 val isHttp403 = statusCode == 403 ||
                     (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 403"))
+                val currentUrl = streamUrlOverride ?: activeStream?.url.orEmpty()
+                val isPresignedUrl = currentUrl.isNotBlank() && StreamUrlHelper.isPresignedCloudStorageUrl(currentUrl)
+
+                if (isHttp401 && !request.isOfflineLocal) {
+                    if (isPresignedUrl) {
+                        if (headerFallbackMode == 0) {
+                            recoveryNote = "Retrying cleanly without extra headers…"
+                            headerFallbackMode = 1
+                            return
+                        }
+                        switchToNextServerOrFail("Stream link expired or unauthorized (401)", error)
+                        return
+                    }
+                    if (headerFallbackMode == 0) {
+                        recoveryNote = "Retrying cleanly without cookies…"
+                        headerFallbackMode = 1
+                        return
+                    }
+                    switchToNextServerOrFail("Server rejected request (Response code: 401)", error)
+                    return
+                }
+
                 if (isHttp403 && !request.isOfflineLocal) {
-                    val currentUrl = streamUrlOverride ?: activeStream?.url.orEmpty()
+                    if (isPresignedUrl) {
+                        if (headerFallbackMode == 0) {
+                            recoveryNote = "Retrying cleanly without extra headers…"
+                            headerFallbackMode = 1
+                            return
+                        }
+                        switchToNextServerOrFail("Cloud storage link rejected request (403)", error)
+                        return
+                    }
                     if (headerFallbackMode == 0 && !isDiagnosing403 && currentUrl.isNotBlank()) {
                         isDiagnosing403 = true
                         recoveryNote = "Checking source availability…"
@@ -1256,8 +1310,16 @@ fun PlayerOverlay(
                                 onClick = {
                                     triedServersCount = 1
                                     headerFallbackMode = 0
+                                    streamUrlOverride = null
+                                    mirrorAttemptIndex = 0
+                                    diagnosed403Reason = null
+                                    isDiagnosing403 = false
                                     audioTrackFallbackAttempted = false
-                                    activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
+                                    recoveryNote = null
+                                    playerError = null
+                                    bufferingStalled = false
+                                    autoSwitchedFromError = false
+                                    activeStreamIndex = (safeStreamIndex + 1) % request.preloadedStreams.size
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
@@ -1267,8 +1329,16 @@ fun PlayerOverlay(
                         }
                         OutlinedButton(
                             onClick = {
+                                failedStreamUrls.clear()
                                 headerFallbackMode = 0
+                                streamUrlOverride = null
+                                mirrorAttemptIndex = 0
+                                diagnosed403Reason = null
+                                isDiagnosing403 = false
                                 audioTrackFallbackAttempted = false
+                                recoveryNote = null
+                                playerError = null
+                                bufferingStalled = false
                                 retryCounter++
                             },
                             shape = CircleShape,
@@ -1330,7 +1400,7 @@ fun PlayerOverlay(
             val barHeight = 46.dp
             val cScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
             val iScale = settings.playerIconSizeScale.coerceIn(0.80f, 1.30f)
-            val showLabels = settings.playerUseIconLabels || design.useIconLabelsByDefault
+            val showLabels = false
 
             val dispatchPlayerAction: (String) -> Unit = { id ->
                 when (id) {
@@ -1371,16 +1441,14 @@ fun PlayerOverlay(
             } else "--:--"
 
             @Composable
-            fun ActionIconWithOptionalLabel(id: String, forceLabel: Boolean = false) {
+            fun ActionIconWithOptionalLabel(id: String, @Suppress("UNUSED_PARAMETER") forceLabel: Boolean = false) {
                 PlayerActionRegistry.get(id)?.let { spec ->
-                    val withLbl = forceLabel || showLabels
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .liquidClickable(pressedScale = 0.90f, haptic = true) { dispatchPlayerAction(id) }
-                            .padding(horizontal = if (withLbl) 8.dp else 6.dp, vertical = if (withLbl) 4.dp else 6.dp)
+                            .size((36f * iScale.coerceAtMost(1.15f)).dp)
+                            .clip(CircleShape)
+                            .liquidClickable(pressedScale = 0.88f, haptic = true) { dispatchPlayerAction(id) }
                     ) {
                         Icon(
                             imageVector = spec.icon,
@@ -1388,15 +1456,6 @@ fun PlayerOverlay(
                             tint = iconTintFor(id),
                             modifier = Modifier.size((20f * iScale).dp)
                         )
-                        if (withLbl) {
-                            Text(
-                                text = spec.label,
-                                color = Color.White.copy(alpha = 0.88f),
-                                fontSize = (9.5f * iScale.coerceAtMost(1.15f)).sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
                     }
                 }
             }
@@ -2253,21 +2312,54 @@ fun PlayerOverlay(
             onClose = { activeMenuTab = null },
             onSelectAutoQuality = {
                 autoQualityMode = true
+                failedStreamUrls.clear()
                 triedServersCount = 1
+                headerFallbackMode = 0
+                streamUrlOverride = null
+                mirrorAttemptIndex = 0
+                diagnosed403Reason = null
+                isDiagnosing403 = false
+                audioTrackFallbackAttempted = false
+                autoSwitchedFromError = false
+                recoveryNote = null
+                playerError = null
+                bufferingStalled = false
                 activeStreamIndex = 0
                 request.preloadedStreams.firstOrNull()?.let { onSourceSelected(request, it) }
                 activeMenuTab = null
             },
             onSelectQualityGroup = { firstIdx, stream ->
                 autoQualityMode = false
+                failedStreamUrls.clear()
                 triedServersCount = 1
+                headerFallbackMode = 0
+                streamUrlOverride = null
+                mirrorAttemptIndex = 0
+                diagnosed403Reason = null
+                isDiagnosing403 = false
+                audioTrackFallbackAttempted = false
+                autoSwitchedFromError = false
+                recoveryNote = null
+                playerError = null
+                bufferingStalled = false
                 activeStreamIndex = firstIdx
                 onSourceSelected(request, stream)
                 activeMenuTab = null
             },
             onSelectSource = { idx, stream ->
                 autoQualityMode = false
+                failedStreamUrls.clear()
                 triedServersCount = 1
+                headerFallbackMode = 0
+                streamUrlOverride = null
+                mirrorAttemptIndex = 0
+                diagnosed403Reason = null
+                isDiagnosing403 = false
+                audioTrackFallbackAttempted = false
+                autoSwitchedFromError = false
+                recoveryNote = null
+                playerError = null
+                bufferingStalled = false
                 activeStreamIndex = idx
                 onSourceSelected(request, stream)
                 activeMenuTab = null
@@ -2496,9 +2588,22 @@ private fun buildVideoHeaders(
         "${streamUri.scheme}://${streamUri.host}$portSuffix"
     } else ""
 
-    val isCdnDirectHost = StreamUrlHelper.isStrictCdnHost(streamHost)
+    val isPresigned = StreamUrlHelper.isPresignedCloudStorageUrl(stream.url)
+    val isCdnDirectHost = isPresigned || StreamUrlHelper.isStrictCdnHost(streamHost)
 
     val out = linkedMapOf<String, String>()
+    if (isPresigned) {
+        // Presigned S3/Cloudflare R2 URLs validate signature in query string and reject
+        // requests carrying extra Referer/Origin/Cookie/Authorization headers with HTTP 401/403.
+        out["User-Agent"] = if (fallbackMode == 2 || fallbackMode == 4) {
+            StreamUrlHelper.ALT_MEDIA_USER_AGENT
+        } else {
+            defaultUa
+        }
+        out["Accept"] = "*/*"
+        return out
+    }
+
     when (fallbackMode) {
         1 -> {
             // Mode 1: strip foreign Referer/Origin that trigger hotlink/CDN 403 errors
@@ -2513,11 +2618,11 @@ private fun buildVideoHeaders(
             return out
         }
         3 -> {
-            // Mode 3: send self-origin Referer + Origin matching the stream host
+            // Mode 3: send self-origin Referer + Origin matching the stream host (never on strict CDNs)
             out["User-Agent"] = defaultUa
             out["Accept"] = "*/*"
             out["Accept-Language"] = "en-US,en;q=0.9"
-            if (streamOrigin.isNotBlank()) {
+            if (!isCdnDirectHost && streamOrigin.isNotBlank()) {
                 out["Referer"] = "$streamOrigin/"
                 out["Origin"] = streamOrigin
             }

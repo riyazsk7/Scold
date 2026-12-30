@@ -312,7 +312,7 @@ object PlayerActionRegistry {
                 centerTitleTop = true,
                 showXRayTag = false,
                 useDockedBar = false,
-                useIconLabelsByDefault = true,
+                useIconLabelsByDefault = false,
                 inlineSeekTimestamps = true,
                 topScrimAlpha = 0.78f * scrimMul,
                 bottomScrimAlpha = 0.88f * scrimMul
@@ -335,7 +335,7 @@ object PlayerActionRegistry {
                 centerTitleTop = false,
                 showXRayTag = true,
                 useDockedBar = false,
-                useIconLabelsByDefault = true,
+                useIconLabelsByDefault = false,
                 inlineSeekTimestamps = true,
                 topScrimAlpha = 0.76f * scrimMul,
                 bottomScrimAlpha = 0.86f * scrimMul
@@ -1147,7 +1147,7 @@ fun PlayerPreviewCard(
     val iconSize = (12.5f * iScale).dp
     val centerScale = settings.playerCenterButtonScale.coerceIn(0.80f, 1.25f)
     val hasAccentBar = design.seekFillColors.first() != Color.White
-    val showLabels = settings.playerUseIconLabels || design.useIconLabelsByDefault
+    val showLabels = false
     val timeLeftText = "14:22"
     val timeRightText = if (settings.playerShowTimeRemaining) "-26:02" else "40:24"
 

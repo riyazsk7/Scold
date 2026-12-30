@@ -1,12 +1,8 @@
-- Player fixes: true fullscreen edge-to-edge with display cutout support, hide Pause & Skip buttons while buffering/loading, eliminate overlapping spinner & status pill, and fix layout glitches across all 8 player designs
-- Slider & gesture fixes: stopped notification shade swipes from changing brightness/volume, fixed vertical slider drag math & seekbar overlap
-- Player customization: added ColorOS Fluid, ColorOS Pill, Neon Pulse & Frosted Glass seek bars; added 8 Pause/Play & Skip button designs; removed Edge Icons Rail & Hidden Icons tab
-- Player Sources tab: added Size & Quality sorting inside the Sources panel
-- Home categories fix: fixed TV Shows / Series not loading and stopped series from appearing in Movies
-- Home Screen customization: removed Highlight Badge Text & Badge Color and 7 extra Hero styles; added Hero Banner Poster Style (Wide Backdrop / Portrait) and Keep Watching Episode Image option
-- Details screen: opens directly on the Episodes tab when episodes exist; tapping the active source chip opens a Switch Source popup
-- Navigation & state: preserves page scroll and tab positions across switches (resets only on app close)
-- Dock & Toast customization: added 4 new dock styles, 3 indicator styles, Jelly Indicator Animation toggle, and 10 Popup Pill / Toast designs with live preview
-- Settings upgrades: upgraded search to index every setting with live suggestions, fixed live previews, added Auto-clear cache on limit in Storage & Performance, and added What's New dialog inside About
-- Account & Sync: removed Google login and restored Email cloud sync setup using Firebase Auth + Cloud Firestore (cloud-only, no local email fallback)
+- Fixed Cloudflare R2 / presigned cloud storage HTTP 401 & 403 playback failures: stripped Referer, Origin, Cookie, and Authorization headers across requests and cross-origin redirects so presigned signatures stay valid
+- Stopped pointless retry loops ("direct host headers", "media-player agent", "alternate network stack") on expired/unauthorized presigned 401 links; now performs a single clean cookie-free retry and fails over immediately to a different working host
+- Fixed switching sources inside the player: resets all retry/error/fallback state cleanly and preserves the selected stream index without resetting when the stream list updates
+- Removed all player icon text labels across every player layout and live preview so bottom controls never clip
+- Removed text labels from the player sidebar top tab icons for a cleaner icon-only bar
+- Moved Sources sorting options (Default, Quality ↑/↓, Size ↑/↓) right next to the Close icon in the player sidebar header
+- Auto-scrolls the Sources list straight to the top whenever a sort or filter option is clicked
 - Signed with the same persistent release keystore for seamless in-place updates

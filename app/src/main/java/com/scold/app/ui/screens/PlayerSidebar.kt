@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,10 +64,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sd
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -77,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +108,7 @@ import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 internal enum class PlayerMenuTab(val label: String, val icon: ImageVector) {
     Quality("Quality", Icons.Rounded.Hd),
@@ -271,6 +277,22 @@ internal fun PlayerSidebarOverlay(
     }
     var probingSizes by remember(request.episodeData, request.preloadedStreams) { mutableStateOf(false) }
 
+    // Hoisted Sources sort/filter/scroll state so Sort sits right next to Close and always jumps to top
+    var selectedCategory by remember(request.episodeData, request.preloadedStreams) {
+        mutableStateOf("All")
+    }
+    var sourceSortField by remember(request.episodeData) { mutableStateOf("Default") } // Default, Quality, Size
+    var sourceSortDesc by remember(request.episodeData) { mutableStateOf(true) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val sourcesListState = rememberLazyListState()
+    val sidebarScope = rememberCoroutineScope()
+
+    LaunchedEffect(sourceSortField, sourceSortDesc, selectedCategory, activeTab) {
+        if (activeTab == PlayerMenuTab.Sources) {
+            sourcesListState.scrollToItem(0)
+        }
+    }
+
     LaunchedEffect(activeTab, request.preloadedStreams) {
         if (activeTab == PlayerMenuTab.Sources) {
             val needProbe = request.preloadedStreams.filter {
@@ -349,7 +371,7 @@ internal fun PlayerSidebarOverlay(
                     ) {},
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Floating Theme-Adaptive Glass Tab Bar with iOS Finger-Slide Capsule
+                // 1. Floating Icon-Only Theme-Adaptive Glass Tab Bar with iOS Finger-Slide Capsule
                 val selectedIdx = visibleTabs.indexOf(tab).coerceAtLeast(0)
                 var isDraggingTab by remember { mutableStateOf(false) }
                 var dragTabPos by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
@@ -373,8 +395,8 @@ internal fun PlayerSidebarOverlay(
                 }
 
                 LiquidGlassPanel(
-                    shape = RoundedCornerShape(24.dp),
-                    cornerRadiusForSheen = 24.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    cornerRadiusForSheen = 22.dp,
                     elevated = true,
                     borderWidth = 1.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -382,7 +404,7 @@ internal fun PlayerSidebarOverlay(
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(46.dp)
                             .padding(5.dp)
                             .pointerInput(visibleTabs) {
                                 if (visibleTabs.isEmpty()) return@pointerInput
@@ -422,12 +444,12 @@ internal fun PlayerSidebarOverlay(
                                     scaleX = pillScaleX
                                     scaleY = pillScaleY
                                 }
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(activeBrush, RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(activeBrush, RoundedCornerShape(16.dp))
                                 .border(
                                     0.75.dp,
                                     Color.White.copy(alpha = if (gradOn) 0.44f else 0.18f),
-                                    RoundedCornerShape(18.dp)
+                                    RoundedCornerShape(16.dp)
                                 )
                         )
                         Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -446,29 +468,16 @@ internal fun PlayerSidebarOverlay(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .liquidClickable(pressedScale = 0.93f, haptic = true) { onSelectTab(item) },
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true) { onSelectTab(item) },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = item.icon,
-                                            contentDescription = item.label,
-                                            tint = tabTint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = item.label,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = if (visualSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                            color = tabTint,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.label,
+                                        tint = tabTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
@@ -486,17 +495,18 @@ internal fun PlayerSidebarOverlay(
                         .weight(1f)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Sleek Panel Header Row
+                        // Sleek Panel Header Row (Sort options pinned beside Close icon on Sources tab)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 10.dp),
+                                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -512,7 +522,9 @@ internal fun PlayerSidebarOverlay(
                                     text = tab.label,
                                     fontSize = 15.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = textPrimary
+                                    color = textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Surface(
                                     shape = CircleShape,
@@ -529,29 +541,125 @@ internal fun PlayerSidebarOverlay(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (surfaceStyle == "Solid") textSecondary else accentBright,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
+                                        maxLines = 1
                                     )
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isLight) Color.Black.copy(alpha = 0.06f)
-                                        else Color.White.copy(alpha = 0.10f)
-                                    )
-                                    .border(0.6.dp, ScoldColors.Border, CircleShape)
-                                    .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onClose),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Close sidebar",
-                                    tint = textPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                if (tab == PlayerMenuTab.Sources) {
+                                    val activeSortLabel = when (sourceSortField) {
+                                        "Quality" -> if (sourceSortDesc) "Quality ↓" else "Quality ↑"
+                                        "Size" -> if (sourceSortDesc) "Size ↓" else "Size ↑"
+                                        else -> "Sort"
+                                    }
+                                    Box {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .height(30.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (sourceSortField != "Default") accent.copy(alpha = 0.24f)
+                                                    else if (isLight) Color.Black.copy(alpha = 0.06f)
+                                                    else Color.White.copy(alpha = 0.10f),
+                                                    CircleShape
+                                                )
+                                                .border(
+                                                    0.65.dp,
+                                                    if (sourceSortField != "Default") accent.copy(alpha = 0.65f) else ScoldColors.Border,
+                                                    CircleShape
+                                                )
+                                                .liquidClickable(pressedScale = 0.92f, haptic = true) {
+                                                    showSortMenu = true
+                                                }
+                                                .padding(horizontal = 10.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.SwapVert,
+                                                contentDescription = "Sort sources",
+                                                tint = if (sourceSortField != "Default") accentBright else textPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = activeSortLabel,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (sourceSortField != "Default") accentBright else textPrimary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSortMenu,
+                                            onDismissRequest = { showSortMenu = false },
+                                            containerColor = ScoldColors.SurfaceElevated
+                                        ) {
+                                            val sortOptions = listOf(
+                                                Triple("Default", true, "Default Order"),
+                                                Triple("Quality", true, "Quality (High → Low)"),
+                                                Triple("Quality", false, "Quality (Low → High)"),
+                                                Triple("Size", true, "Size (Large → Small)"),
+                                                Triple("Size", false, "Size (Small → Large)")
+                                            )
+                                            sortOptions.forEach { (field, desc, optLabel) ->
+                                                val isSel = sourceSortField == field && (field == "Default" || sourceSortDesc == desc)
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            optLabel,
+                                                            color = if (isSel) accentBright else textPrimary,
+                                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                            fontSize = 12.5.sp
+                                                        )
+                                                    },
+                                                    trailingIcon = if (isSel) {
+                                                        {
+                                                            Icon(
+                                                                Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = accentBright,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    } else null,
+                                                    onClick = {
+                                                        sourceSortField = field
+                                                        sourceSortDesc = desc
+                                                        showSortMenu = false
+                                                        sidebarScope.launch {
+                                                            sourcesListState.scrollToItem(0)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isLight) Color.Black.copy(alpha = 0.06f)
+                                            else Color.White.copy(alpha = 0.10f)
+                                        )
+                                        .border(0.6.dp, ScoldColors.Border, CircleShape)
+                                        .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onClose),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Close sidebar",
+                                        tint = textPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -604,12 +712,6 @@ internal fun PlayerSidebarOverlay(
                             }
 
                             PlayerMenuTab.Sources -> {
-                                var selectedCategory by remember(request.episodeData, request.preloadedStreams) {
-                                    mutableStateOf("All")
-                                }
-                                var sourceSortField by remember(request.episodeData) { mutableStateOf("Default") } // Default, Quality, Size
-                                var sourceSortDesc by remember(request.episodeData) { mutableStateOf(true) }
-
                                 fun parseSizeToBytes(stream: StreamSource): Long {
                                     if (stream.sizeBytes > 0L) return stream.sizeBytes
                                     val label = stream.sizeLabel?.takeIf { it.isNotBlank() } ?: probedSizes[stream.url] ?: return -1L
@@ -669,58 +771,6 @@ internal fun PlayerSidebarOverlay(
                                 }
 
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    // Sort Controls Row (Default / Quality / Size with ↑/↓ direction)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "SORT",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.7.sp,
-                                            color = textMuted
-                                        )
-                                        listOf("Default", "Quality", "Size").forEach { field ->
-                                            val sel = sourceSortField == field
-                                            val label = if (sel && field != "Default") {
-                                                "$field ${if (sourceSortDesc) "↓" else "↑"}"
-                                            } else field
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (sel) accent.copy(alpha = 0.24f)
-                                                        else if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
-                                                        CircleShape
-                                                    )
-                                                    .border(
-                                                        0.7.dp,
-                                                        if (sel) accent.copy(alpha = 0.65f) else ScoldColors.Border,
-                                                        CircleShape
-                                                    )
-                                                    .liquidClickable(pressedScale = 0.94f, haptic = true) {
-                                                        if (sourceSortField == field && field != "Default") {
-                                                            sourceSortDesc = !sourceSortDesc
-                                                        } else {
-                                                            sourceSortField = field
-                                                            sourceSortDesc = true
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (sel) accentBright else textPrimary
-                                                )
-                                            }
-                                        }
-                                    }
                                     // Source Category Filter Chips
                                     if (categories.size > 1) {
                                         LazyRow(
@@ -763,6 +813,7 @@ internal fun PlayerSidebarOverlay(
                                                         )
                                                         .liquidClickable(pressedScale = 0.94f, haptic = true) {
                                                             selectedCategory = cat
+                                                            sidebarScope.launch { sourcesListState.scrollToItem(0) }
                                                         }
                                                         .padding(horizontal = 11.dp, vertical = 5.5.dp)
                                                 ) {
@@ -798,6 +849,7 @@ internal fun PlayerSidebarOverlay(
                                         SidebarEmptyState("No sources match \"$selectedCategory\".")
                                     } else {
                                         LazyColumn(
+                                            state = sourcesListState,
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxSize()
