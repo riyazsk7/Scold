@@ -3533,11 +3533,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         app.rebuildHttpClient(fresh)
     }
 
-    private fun resolveHeroLogos(items: List<MediaItem>) {
+    fun resolveHeroLogos(items: List<MediaItem>) {
         if (items.isEmpty()) return
         val targets = items.take(7)
         val existing = _uiState.value.heroLogoUrls
-        val missing = targets.filter { it.id !in existing }
+        val missing = targets.filter { existing[it.id].isNullOrBlank() }
         if (missing.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             missing.forEach { item ->

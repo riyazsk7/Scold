@@ -445,7 +445,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                             downloadMode = false,
                             forcePicker = true
                         )
-                    }
+                    },
+                    onResolveHeroLogos = viewModel::resolveHeroLogos
                 )
 
                 ScoldTab.Search -> SearchScreen(

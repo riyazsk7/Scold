@@ -215,6 +215,7 @@ fun ScoldImage(
     modifier: Modifier = Modifier,
     headers: Map<String, String> = emptyMap(),
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     sizePx: Int? = null
 ) {
     val context = LocalContext.current
@@ -254,6 +255,7 @@ fun ScoldImage(
             model = request,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            alignment = alignment,
             modifier = modifier.background(ScoldColors.SurfaceElevated)
         )
     }
@@ -341,17 +343,40 @@ fun ScoldLogoImage(
     fallback: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    if (url.isNullOrBlank()) {
+    val normalizedPrimary = remember(url) {
+        val trimmed = url?.trim().orEmpty()
+        when {
+            trimmed.isBlank() -> null
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("http://images.metahub.space", ignoreCase = true) ->
+                "https://" + trimmed.removePrefix("http://")
+            else -> trimmed
+        }
+    }
+    var triedFallback by remember(normalizedPrimary) { mutableStateOf(false) }
+    val activeUrl = remember(normalizedPrimary, triedFallback) {
+        when {
+            normalizedPrimary == null -> null
+            !triedFallback -> normalizedPrimary
+            normalizedPrimary.contains("/logo/medium/") ->
+                normalizedPrimary.replace("/logo/medium/", "/logo/large/")
+            normalizedPrimary.contains("/logo/large/") ->
+                normalizedPrimary.replace("/logo/large/", "/logo/medium/")
+            else -> null
+        }
+    }
+    if (activeUrl.isNullOrBlank()) {
         Box(modifier = modifier, contentAlignment = alignment) {
             fallback()
         }
         return
     }
-    val request = remember(url, headers) {
+    val request = remember(activeUrl, headers) {
         ImageRequest.Builder(context)
-            .data(url)
+            .data(activeUrl)
             .crossfade(true)
-            .allowHardware(true)
+            .allowHardware(false)
+            .addHeader("Accept", "image/png,image/webp,image/*;q=0.8")
             .apply {
                 if (headers.isNotEmpty()) {
                     headers.forEach { (k, v) ->
@@ -367,6 +392,14 @@ fun ScoldLogoImage(
         contentScale = ContentScale.Fit,
         alignment = alignment,
         modifier = modifier,
+        onError = {
+            if (!triedFallback &&
+                normalizedPrimary != null &&
+                (normalizedPrimary.contains("/logo/medium/") || normalizedPrimary.contains("/logo/large/"))
+            ) {
+                triedFallback = true
+            }
+        },
         loading = {
             Box(contentAlignment = alignment) {
                 fallback()

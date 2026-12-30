@@ -154,7 +154,8 @@ fun HomeScreen(
     onAddOfficialRepo: () -> Unit,
     onRemoveContinueWatching: (String) -> Unit,
     onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
-    onChooseStream: (MediaItem) -> Unit = onItemClick
+    onChooseStream: (MediaItem) -> Unit = onItemClick,
+    onResolveHeroLogos: (List<MediaItem>) -> Unit = {}
 ) {
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var pendingRemoveCw by remember { mutableStateOf<ContinueWatchingItem?>(null) }
@@ -183,6 +184,12 @@ fun HomeScreen(
             .filter { !it.backgroundUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
             .distinctBy { it.id }
             .take(7)
+    }
+
+    LaunchedEffect(heroSlides) {
+        if (heroSlides.isNotEmpty()) {
+            onResolveHeroLogos(heroSlides)
+        }
     }
 
     // Avatar thumbnail in top-right pill: use first continue watching poster, else first hero poster
@@ -689,45 +696,30 @@ fun HomeScreen(
                     }
                 }
 
+                val flatPillBg = if (isLight && !isDarkTone) {
+                    Color(0xE6FFFFFF)
+                } else {
+                    Color(0xD914161B)
+                }
+                val flatPillBorder = if (isLight && !isDarkTone) {
+                    Color(0x260E1117)
+                } else {
+                    Color.White.copy(alpha = 0.22f)
+                }
+
                 val sourcePillComposable: @Composable () -> Unit = {
                     if (s.homeShowTopSourcePill) {
                         Box(
                             modifier = Modifier
                                 .height(pillHeight)
                                 .widthIn(max = (228f * pScale.coerceAtMost(1.22f)).dp)
-                                .adaptiveShadow(
-                                    elevation = pillElev,
-                                    shape = CircleShape,
-                                    ambientAlpha = 0.56f,
-                                    spotAlpha = 0.72f
-                                )
                                 .clip(CircleShape)
+                                .background(flatPillBg, CircleShape)
+                                .border(1.dp, flatPillBorder, CircleShape)
                                 .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Layer 1: Real blurred hero backdrop behind the translucent pill (Android 12+ RenderEffect)
-                            if (useBlurBackdrop) {
-                                ScoldImage(
-                                    url = heroBackdropForBlur,
-                                    contentDescription = null,
-                                    sizePx = 240,
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .graphicsLayer {
-                                            alpha = 0.78f * heroBlurVisibility
-                                            scaleX = 1.45f
-                                            scaleY = 1.45f
-                                        }
-                                        .liquidBlur(26.dp)
-                                )
-                            }
-                            // Layer 2: Pure outline ONLY (themed by Settings Appearance) — zero fill color!
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .border(1.25.dp, pillBorderBrush, CircleShape)
-                            )
-                            // Layer 3: Foreground icon + label + chevron
+                            // Foreground icon + label + chevron (flat surface, zero gradient)
                             Row(
                                 modifier = Modifier.padding(start = pillPadStart, end = pillPadEnd),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1184,6 +1176,7 @@ private fun ReferenceHeroCarousel(
                     headers = item.posterHeaders,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
+                    alignment = if (item.backgroundUrl.isNullOrBlank()) Alignment.TopCenter else Alignment.Center,
                     sizePx = 1440,
                     modifier = Modifier
                         .fillMaxSize()
@@ -1232,13 +1225,12 @@ private fun ReferenceHeroCarousel(
                 if (ScoldColors.gradientsEnabled && !isMinimal) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(heroHeight * 0.45f)
-                            .align(Alignment.BottomCenter)
+                            .fillMaxSize()
                             .background(
-                                Brush.radialGradient(
-                                    colors = listOf(ScoldColors.Crimson.copy(alpha = 0.14f), Color.Transparent),
-                                    radius = 650f
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1.0f to ScoldColors.Crimson.copy(alpha = 0.12f)
                                 )
                             )
                     )
@@ -1285,20 +1277,38 @@ private fun ReferenceHeroCarousel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (!heroLogoUrl.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = heroLogoUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Fit,
-                            loading = { fallbackTitleComposable() },
-                            error = { fallbackTitleComposable() },
-                            modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .heightIn(min = 44.dp, max = if (isEditorial) 74.dp else 94.dp)
-                                .padding(horizontal = 4.dp)
-                        )
-                    } else {
-                        fallbackTitleComposable()
+                    when (settings.homeHeroTitleMode) {
+                        "Text Only" -> fallbackTitleComposable()
+                        "Logo Only" -> {
+                            if (!heroLogoUrl.isNullOrBlank()) {
+                                com.scold.app.ui.components.ScoldLogoImage(
+                                    url = heroLogoUrl,
+                                    title = item.title,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.76f)
+                                        .heightIn(min = 44.dp, max = if (isEditorial) 74.dp else 94.dp)
+                                        .padding(horizontal = 4.dp),
+                                    fallback = {}
+                                )
+                            }
+                        }
+                        else -> {
+                            if (!heroLogoUrl.isNullOrBlank()) {
+                                com.scold.app.ui.components.ScoldLogoImage(
+                                    url = heroLogoUrl,
+                                    title = item.title,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.72f)
+                                        .heightIn(min = 38.dp, max = if (isEditorial) 68.dp else 86.dp)
+                                        .padding(horizontal = 4.dp),
+                                    fallback = {}
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            fallbackTitleComposable()
+                        }
                     }
 
                     if (subtitleText.isNotBlank()) {
@@ -2666,53 +2676,41 @@ private fun ShowcaseHeroCarousel(
                     )
                     .clickable { onItemClick(item) }
             ) {
-                // Upper artwork image filling top ~74% with smooth fade into deep bottom panel
+                // Full-bleed portrait artwork filling entire card with top alignment (prevents head cropping & bottom seam!)
                 ScoldImage(
-                    url = item.backgroundUrl ?: item.posterUrl,
+                    url = item.posterUrl ?: item.backgroundUrl,
                     headers = item.posterHeaders,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     sizePx = 1440,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.76f)
-                        .align(Alignment.TopCenter)
+                        .fillMaxSize()
                         .graphicsLayer {
-                            translationY = scrollParallaxPx * 0.22f
+                            val ty = scrollParallaxPx * 0.16f
+                            val overscan = if (size.height > 0f && kotlin.math.abs(ty) > 0.5f) {
+                                1f + (kotlin.math.abs(ty) * 2f / size.height) + 0.01f
+                            } else 1f
+                            translationY = ty
+                            scaleX = overscan
+                            scaleY = overscan
                         }
                 )
 
-                // Smooth dark gradient melting artwork into lower card region (zero visible seam!)
+                // Smooth full-height dark gradient melting artwork into lower card region (zero seam or line glitch)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.00f to Color.Transparent,
-                                0.42f to Color.Transparent,
-                                0.58f to bottomPanelBase.copy(alpha = (0.72f * vig).coerceAtMost(0.92f)),
-                                0.70f to bottomPanelBase.copy(alpha = (0.96f * vig).coerceAtMost(1f)),
-                                1.00f to bottomPanelBase
+                                0.48f to Color.Transparent,
+                                0.68f to bottomPanelBase.copy(alpha = (0.58f * vig).coerceAtMost(0.84f)),
+                                0.84f to bottomPanelBase.copy(alpha = (0.88f * vig).coerceAtMost(0.96f)),
+                                1.00f to bottomPanelBase.copy(alpha = if (settings.homeHeroBottomAreaSolid) 1f else 0.94f)
                             )
                         )
                 )
-
-                // Subtle rim accent along lower gradient
-                if (ScoldColors.glowEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(cardHeight * 0.50f)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(badgeAccent.copy(alpha = 0.07f), Color.Transparent),
-                                    center = Offset(540f, 0f),
-                                    radius = 580f
-                                )
-                            )
-                    )
-                }
 
                 // Centered Bottom Content Stack (exact match to screenshot)
                 Column(
@@ -2771,32 +2769,29 @@ private fun ShowcaseHeroCarousel(
                     when (settings.homeHeroTitleMode) {
                         "Text Only" -> titleHeadline()
                         "Logo Only" -> {
+                            // Never show text fallback when Logo Only is explicitly selected in Settings
                             if (!heroLogoUrl.isNullOrBlank()) {
-                                SubcomposeAsyncImage(
-                                    model = heroLogoUrl,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Fit,
-                                    loading = { titleHeadline() },
-                                    error = { titleHeadline() },
+                                com.scold.app.ui.components.ScoldLogoImage(
+                                    url = heroLogoUrl,
+                                    title = item.title,
+                                    alignment = Alignment.Center,
                                     modifier = Modifier
-                                        .fillMaxWidth(0.68f)
-                                        .heightIn(min = 36.dp, max = 64.dp)
+                                        .fillMaxWidth(0.72f)
+                                        .heightIn(min = 38.dp, max = 72.dp),
+                                    fallback = {}
                                 )
-                            } else {
-                                titleHeadline()
                             }
                         }
                         else -> { // "Logo + Text"
                             if (!heroLogoUrl.isNullOrBlank()) {
-                                SubcomposeAsyncImage(
-                                    model = heroLogoUrl,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Fit,
-                                    loading = {},
-                                    error = {},
+                                com.scold.app.ui.components.ScoldLogoImage(
+                                    url = heroLogoUrl,
+                                    title = item.title,
+                                    alignment = Alignment.Center,
                                     modifier = Modifier
-                                        .fillMaxWidth(0.56f)
-                                        .heightIn(min = 24.dp, max = 46.dp)
+                                        .fillMaxWidth(0.62f)
+                                        .heightIn(min = 28.dp, max = 52.dp),
+                                    fallback = {}
                                 )
                                 Spacer(Modifier.height(6.dp))
                             }

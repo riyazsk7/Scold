@@ -45,10 +45,11 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     private val metaCache = ConcurrentHashMap<String, EnrichedMeta>()
     private val metaMissCache = ConcurrentHashMap<String, Long>()
     private val logoCache = ConcurrentHashMap<String, String>()
+    private val logoMissCache = ConcurrentHashMap<String, Long>()
     private val profileCache = ConcurrentHashMap<String, CastProfileState>()
     private val clientCache = ConcurrentHashMap<Long, OkHttpClient>()
 
-    private val userAgent = "Scold/3.15 (Android; https://github.com/riyazsk7/Scold)"
+    private val userAgent = "Scold/3.16 (Android; https://github.com/riyazsk7/Scold)"
 
     private fun client(timeoutSec: Long = 5L): OkHttpClient =
         clientCache.getOrPut(timeoutSec) {
@@ -83,7 +84,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
             .replace(Regex("""\((?:19|20)\d{2}\)"""), " ")
             .replace(
                 Regex(
-                    """(?i)\b(4k|2160p|1080p|720p|480p|hdrip|web-?dl|webrip|bluray|blu-ray|dual\s*audio|hindi|english|tamil|telugu|dubbed|subbed|season\s*\d+|s\d+|complete|extended|unrated|remastered)\b"""
+                    """(?i)\b(4k|2160p|1080p|720p|480p|hdrip|web-?dl|webrip|bluray|blu-ray|dual\s*audio|multi\s*audio|hindi|english|tamil|telugu|dubbed|subbed|season\s*\d+|s\d+|complete|director'?s?\s*cut|final\s*cut|extended\s*cut|special\s*edition|ultimate\s*edition|collector'?s?\s*edition|theatrical|imax|uncut|extended|unrated|remastered|cut|repack|proper|hdts|hdtc|telesync|cam|esub|msub|nf|amzn|dsnp|hmax)\b"""
                 ),
                 " "
             )
@@ -112,30 +113,55 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         val otherKind = if (kind == "series") "movie" else "series"
         val keyTitle = normalizeKey(cleanTitle).ifBlank { cleanTitle.trim().lowercase(Locale.US) }
         val cacheKey = "$kind::$keyTitle::${item.year ?: 0}"
-        logoCache[cacheKey]?.let { return@withContext it.takeIf { s -> s.isNotBlank() } }
-
-        val match = coroutineScope {
-            val primary = async { resolveImdbCandidate(cleanTitle, kind, item.year) }
-            val secondary = async { resolveImdbCandidate(cleanTitle, otherKind, item.year) }
-            val p = primary.await()
-            val sec = secondary.await()
-            when {
-                p == null -> sec
-                sec == null -> p
-                sec.score > p.score + 10 -> sec
-                else -> p
-            }
+        logoCache[cacheKey]?.takeIf { it.isNotBlank() }?.let { return@withContext it }
+        val now = System.currentTimeMillis()
+        logoMissCache[cacheKey]?.let { missedAt ->
+            if (now - missedAt < 60_000L) return@withContext null
         }
+
+        // Build query candidates: full cleaned title first, then base title before " - " / " : " / " | "
+        val candidates = buildList {
+            add(cleanTitle)
+            val baseSplit = item.title
+                .split(Regex("""\s+[-–—|]\s+|:\s+"""), limit = 2)
+                .firstOrNull()
+                ?.let { cleanSearchTitle(it) }
+                ?.takeIf { it.isNotBlank() && !it.equals(cleanTitle, ignoreCase = true) }
+            if (baseSplit != null) add(baseSplit)
+        }
+
+        var match: ImdbMatch? = null
+        for (queryTitle in candidates) {
+            match = coroutineScope {
+                val primary = async { resolveImdbCandidate(queryTitle, kind, item.year) }
+                val secondary = async { resolveImdbCandidate(queryTitle, otherKind, item.year) }
+                val p = primary.await()
+                val sec = secondary.await()
+                when {
+                    p == null -> sec
+                    sec == null -> p
+                    sec.score > p.score + 10 -> sec
+                    else -> p
+                }
+            }
+            if (match != null) break
+        }
+
         val imdb = match?.id
         if (imdb.isNullOrBlank()) {
-            logoCache[cacheKey] = ""
+            // Short TTL negative cache so transient network timeouts retry automatically
+            logoMissCache[cacheKey] = now
             return@withContext null
         }
         val resolvedKind = match.kind
+        val altKind = if (resolvedKind == "series") "movie" else "series"
         val logoUrl = fetchCinemetaMeta(imdb, resolvedKind)?.logoUrl?.takeIf { it.isNotBlank() }
+            ?: fetchCinemetaMeta(imdb, altKind)?.logoUrl?.takeIf { it.isNotBlank() }
             ?: "https://images.metahub.space/logo/medium/$imdb/img"
-        logoCache[cacheKey] = logoUrl
-        logoUrl
+        val normalizedLogo = normalizeImageUrl(logoUrl) ?: logoUrl
+        logoCache[cacheKey] = normalizedLogo
+        logoMissCache.remove(cacheKey)
+        normalizedLogo
     }
 
     /**
@@ -271,7 +297,7 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     private fun resolveImdbCandidate(cleanTitle: String, kind: String, targetYear: Int?): ImdbMatch? {
         val encodedQuery = encode(cleanTitle).replace("+", "%20")
         val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=$encodedQuery.json"
-        val json = getJson(url, timeoutSec = 4L)?.asJsonObjectOrNull() ?: return null
+        val json = getJson(url, timeoutSec = 6L)?.asJsonObjectOrNull() ?: return null
         val metas = json.getAsJsonArray("metas") ?: return null
         if (metas.size() == 0) return null
 
