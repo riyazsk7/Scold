@@ -134,7 +134,7 @@ class ScoldStore(context: Context) {
         val hasAutoUpdateKey = rawText?.contains("\"autoCheckAppUpdates\"") == true
         val hasNotifyUpdatesKey = rawText?.contains("\"notifyUpdates\"") == true
         val removedWarmTones = setOf("Smoked Amber", "Bronze Dusk", "Champagne Gold")
-        val resolvedTone = parsed.glassColorTone?.takeIf { it.isNotBlank() && it !in removedWarmTones } ?: "Dark Translucent"
+        val resolvedTone = parsed.glassColorTone?.takeIf { it.isNotBlank() && it !in removedWarmTones } ?: "Crystal Clear"
         return sanitizeSettings(
             parsed.copy(
                 glowEnabled = if (hasGlowKey) parsed.glowEnabled else true,

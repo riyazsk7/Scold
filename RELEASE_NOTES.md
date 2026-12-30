@@ -1,4 +1,4 @@
-- Fixed series playback progress leaking between episodes (switching from Episode 1 to Episode 2 now starts Episode 2 at 0:00 if unwatched or at Episode 2's own saved position)
-- Added independent per-episode playback progress storage keyed by show, season, episode, and episode link — watching Episode 2 no longer overwrites Episode 1's progress, and finishing one episode only clears that episode
-- Details screen now displays each episode's own saved progress bar independently
+- Updated app default settings (Appearance, Glass, Dock, Toast, Home, Search, Library, Player, Streaming, Downloads, Subtitles, Performance, and Storage) to match the provided backup configuration
+- Updated Settings "Reset Defaults" buttons (Dock, Player Layout, Home, Search, Library) to read directly from the new ScoldSettings defaults so resets always stay in sync
+- Excluded device-local custom background image path and personal TMDB API key from the public repository defaults
 - Signed with the same persistent release keystore for seamless in-place updates
