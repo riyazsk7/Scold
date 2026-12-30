@@ -91,6 +91,16 @@ class ScoldStore(context: Context) {
     fun saveContinueWatching(items: List<ContinueWatchingItem>) =
         writeJsonFile(file("continue_watching.json"), items.sortedByDescending { it.updatedAt }.take(80))
 
+    fun loadEpisodeProgress(): Map<String, com.scold.app.data.model.EpisodeProgressEntry> =
+        readJsonFile(file("episode_progress.json"), emptyMap())
+
+    fun saveEpisodeProgress(entries: Map<String, com.scold.app.data.model.EpisodeProgressEntry>) {
+        val trimmed = if (entries.size > 500) {
+            entries.entries.sortedByDescending { it.value.updatedAt }.take(500).associate { it.toPair() }
+        } else entries
+        writeJsonFile(file("episode_progress.json"), trimmed)
+    }
+
     fun loadRecentSearches(): List<String> =
         readJsonFile(file("recent_searches.json"), emptyList())
 
@@ -406,6 +416,7 @@ class ScoldStore(context: Context) {
             parsed.copy(
                 myList = parsed.myList ?: emptyList(),
                 continueWatching = parsed.continueWatching ?: emptyList(),
+                episodeProgress = parsed.episodeProgress ?: emptyMap(),
                 recentSearches = parsed.recentSearches ?: emptyList(),
                 settings = sanitizeSettings(parsed.settings ?: ScoldSettings()),
                 repos = parsed.repos ?: emptyList(),
@@ -454,6 +465,7 @@ class ScoldStore(context: Context) {
         return parsed.copy(
             myList = parsed.myList ?: emptyList(),
             continueWatching = parsed.continueWatching ?: emptyList(),
+            episodeProgress = parsed.episodeProgress ?: emptyMap(),
             recentSearches = parsed.recentSearches ?: emptyList(),
             settings = sanitizeSettings(parsed.settings ?: ScoldSettings()),
             repos = parsed.repos ?: emptyList(),

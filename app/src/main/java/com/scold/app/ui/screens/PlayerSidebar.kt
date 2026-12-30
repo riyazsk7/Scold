@@ -946,7 +946,9 @@ internal fun PlayerSidebarOverlay(
                                         modifier = Modifier.fillMaxSize()
                                     ) {
                                         itemsIndexed(request.allEpisodes) { _, ep ->
-                                            val selected = ep.data == request.episodeData
+                                            val selected = ep.season == request.season &&
+                                                ep.episode == request.episode &&
+                                                ep.data == request.episodeData
                                             SidebarOptionCard(
                                                 title = "S${ep.season} E${ep.episode} · ${ep.name}",
                                                 subtitle = ep.description?.take(72) ?: "Tap to play episode",

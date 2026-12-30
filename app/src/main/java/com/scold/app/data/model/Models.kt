@@ -247,6 +247,30 @@ data class ContinueWatchingItem(
         }
 }
 
+data class EpisodeProgressEntry(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val progress: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+/**
+ * Stable unique key for saving and restoring playback progress independently per episode
+ * (or per movie when both season and episode are null).
+ */
+fun episodeProgressKey(
+    mediaId: String,
+    episodeData: String?,
+    season: Int?,
+    episode: Int?
+): String {
+    if (season == null && episode == null) return "$mediaId::movie"
+    val data = episodeData?.trim().orEmpty()
+    return "$mediaId::S${season ?: -1}_E${episode ?: -1}::$data"
+}
+
 // --- Offline Downloads ---
 
 enum class DownloadStatus {
@@ -329,6 +353,7 @@ data class LocalAccountRecord(
 data class SyncPayload(
     val myList: List<MediaItem> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val episodeProgress: Map<String, EpisodeProgressEntry> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
     val settings: ScoldSettings = ScoldSettings(),
     val repos: List<RepoEntry> = emptyList(),

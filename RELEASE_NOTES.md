@@ -1,12 +1,4 @@
-- Switch Source inside the Details page now searches and switches directly on the Detail page with an inline spinner (no jump to Search)
-- Home "ALL SOURCES" pill (and search button) now match the bottom Categories bar Liquid Glass capsule style identically across every Appearance theme
-- Fixed Search Sort & Filter bottom dock overlap, added smooth full-height slide animation, fixed Reset & stale cross-provider filter bugs, and auto-scrolls to top on sort/filter changes
-- Fixed Home Hero Banner multi-layer parallax depth scrolling across all category bar positions
-- Home Hero Banner now removes the "Movie" text, places "LATEST RELEASE" below the title PNG, and shows bold text only when the title PNG is unavailable on both Home and Details
-- Removed "Hero Banner Poster Style" from Settings → Home Screen
-- Removed circular background from the Search bar submit arrow icon (matches the clean close icon style)
-- Removed "1080p" pill beside player title PNG and removed the "Buffering slowly… Switch Server" banner; all player designs now show a clean plain-text label below the title PNG (Movies: quality · source; Series: quality · source · S/E)
-- Upgraded Details "Related" tab with actual genre/type-matched movies & series and unlimited lazy scrolling without page counts
-- Added Settings → Appearance → Background Image (Popular Movie Art & Custom Gallery Image) with opacity, blur, and dim sliders
-- Added full Search Screen & Library Screen customization sections with live previews, plus Home header auto-hide and brand logo toggles
+- Fixed series playback progress leaking between episodes (switching from Episode 1 to Episode 2 now starts Episode 2 at 0:00 if unwatched or at Episode 2's own saved position)
+- Added independent per-episode playback progress storage keyed by show, season, episode, and episode link — watching Episode 2 no longer overwrites Episode 1's progress, and finishing one episode only clears that episode
+- Details screen now displays each episode's own saved progress bar independently
 - Signed with the same persistent release keystore for seamless in-place updates

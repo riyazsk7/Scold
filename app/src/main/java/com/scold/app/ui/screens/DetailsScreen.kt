@@ -1470,7 +1470,18 @@ fun DetailsOverlay(
                                 visibleEpisodes,
                                 key = { idx, it -> "${idx}_${it.season}_${it.episode}_${it.data}" }
                             ) { _, ep ->
-                                val epProgress = if (cwItem?.episodeData == ep.data) cwItem.progress else 0f
+                                val epKey = com.scold.app.data.model.episodeProgressKey(
+                                    mediaId = mediaId,
+                                    episodeData = ep.data,
+                                    season = ep.season,
+                                    episode = ep.episode
+                                )
+                                val epProgress = state.episodeProgress[epKey]?.progress
+                                    ?: if (cwItem != null &&
+                                        cwItem.season == ep.season &&
+                                        cwItem.episode == ep.episode &&
+                                        cwItem.episodeData == ep.data
+                                    ) cwItem.progress else 0f
                                 EpisodeCard(
                                     episode = ep,
                                     fallbackPoster = details.backgroundUrl ?: details.posterUrl,

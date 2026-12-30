@@ -94,6 +94,7 @@ data class ScoldUiState(
     val recentSearches: List<String> = emptyList(),
     val myList: List<MediaItem> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val episodeProgress: Map<String, com.scold.app.data.model.EpisodeProgressEntry> = emptyMap(),
     val mediaSources: Map<String, String> = emptyMap(),
     val downloads: List<DownloadItem> = emptyList(),
     val downloadStorageBytes: Long = 0L,
@@ -213,6 +214,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
             val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
+            val savedEpisodeProgress = withContext(Dispatchers.IO) { store.loadEpisodeProgress() }
             val savedMediaSources = withContext(Dispatchers.IO) {
                 store.loadMediaSources() + tempStore.getAllSourceKeys()
             }
@@ -237,6 +239,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     heroItem = initialHeroes.firstOrNull(),
                     myList = savedList,
                     continueWatching = savedCw,
+                    episodeProgress = savedEpisodeProgress,
                     mediaSources = savedMediaSources,
                     recentSearches = savedSearches,
                     activeAccount = savedAccount,
@@ -309,6 +312,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         return SyncPayload(
             myList = st.myList,
             continueWatching = st.continueWatching,
+            episodeProgress = st.episodeProgress,
             recentSearches = st.recentSearches,
             settings = st.settings,
             repos = st.repos,
@@ -333,6 +337,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             putAll(payload.mediaSources)
             putAll(_uiState.value.mediaSources)
         }
+        val mergedEpisodeProgress = buildMap {
+            putAll(_uiState.value.episodeProgress)
+            payload.episodeProgress.forEach { (k, v) ->
+                val cur = this[k]
+                if (cur == null || v.updatedAt >= cur.updatedAt) put(k, v)
+            }
+        }
 
         if (payload.settingsUpdatedAt > lastSettingsUpdatedAt) {
             lastSettingsUpdatedAt = payload.settingsUpdatedAt
@@ -345,6 +356,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             store.saveMyList(payload.myList)
             store.saveContinueWatching(payload.continueWatching)
+            store.saveEpisodeProgress(mergedEpisodeProgress)
             store.saveRecentSearches(payload.recentSearches)
             store.saveSettings(mergedSettings)
             if (mergedRepos.isNotEmpty()) store.saveRepos(mergedRepos)
@@ -355,6 +367,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 myList = payload.myList,
                 continueWatching = payload.continueWatching,
+                episodeProgress = mergedEpisodeProgress,
                 recentSearches = payload.recentSearches,
                 settings = mergedSettings,
                 repos = mergedRepos.ifEmpty { it.repos },
@@ -2604,11 +2617,24 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         directPlayJob?.cancel()
         val mediaId = "${details.providerName}::${details.url}"
+        val resumeProgress = if (_uiState.value.settings.resumePlayback) {
+            getSavedEpisodeProgress(
+                mediaId = mediaId,
+                episodeData = episode?.data ?: data,
+                season = episode?.season,
+                episode = episode?.episode
+            )
+        } else null
         val resumeItem = if (_uiState.value.settings.resumePlayback) {
             _uiState.value.continueWatching.firstOrNull {
-                it.id == mediaId && (episode == null || it.episodeData == episode.data)
+                it.id == mediaId &&
+                    it.season == episode?.season &&
+                    it.episode == episode?.episode &&
+                    (episode == null || it.episodeData == episode.data)
             }
         } else null
+        val startPosMs = resumeProgress?.first ?: 0L
+        val knownDurMs = resumeProgress?.second ?: 0L
         val tempRec = tempStore.get(mediaId)
         val stickyKey = resolveStickySourceKey(
             mediaId = mediaId,
@@ -2639,7 +2665,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 episodeData = data,
                 season = episode?.season,
                 episode = episode?.episode,
-                startPositionMs = resumeItem?.positionMs ?: 0L,
+                startPositionMs = startPosMs,
                 preloadedStreams = emptyList(),
                 preloadedSubtitles = emptyList(),
                 nextEpisode = nextEp,
@@ -2684,8 +2710,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                             season = episode?.season,
                             episodeNum = episode?.episode,
                             episodeLabel = label,
-                            resumePositionMs = resumeItem?.positionMs ?: 0L,
-                            durationMs = resumeItem?.durationMs ?: 0L
+                            resumePositionMs = startPosMs,
+                            durationMs = knownDurMs
                         )
                     }
                 },
@@ -2707,7 +2733,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                             allStreams = sorted,
                             subtitles = subs,
                             episode = episode,
-                            resumePositionMs = resumeItem?.positionMs ?: 0L,
+                            resumePositionMs = startPosMs,
                             lockedSourceKey = stickyKey ?: canonicalSourceKey(chosen),
                             saveSourceToTemp = stickyKey == null
                         )
@@ -3150,10 +3176,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val mediaId = "${details.providerName}::${details.url}"
         rememberSourceChoice(mediaId, selectedStream)
-        val resumeItem = if (_uiState.value.settings.resumePlayback) {
-            _uiState.value.continueWatching.firstOrNull {
-                it.id == mediaId && (episode == null || it.episodeData == episode.data)
-            }
+        val resumeProgress = if (_uiState.value.settings.resumePlayback) {
+            getSavedEpisodeProgress(
+                mediaId = mediaId,
+                episodeData = episode?.data ?: details.movieDataUrl,
+                season = episode?.season,
+                episode = episode?.episode
+            )
         } else null
         launchPlayerWithStream(
             details = details,
@@ -3161,7 +3190,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             allStreams = _uiState.value.foundStreams,
             subtitles = _uiState.value.foundSubtitles,
             episode = episode,
-            resumePositionMs = resumeItem?.positionMs ?: 0L,
+            resumePositionMs = resumeProgress?.first ?: 0L,
             lockedSourceKey = canonicalSourceKey(selectedStream)
         )
     }
@@ -3287,12 +3316,20 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 val idx = eps.indexOfFirst { it.data == target.data }
                 val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
                 val nextEpLabel = "S${target.season} E${target.episode} • ${target.name}"
+                val targetResume = if (_uiState.value.settings.resumePlayback) {
+                    getSavedEpisodeProgress(
+                        mediaId = currentRequest.mediaId,
+                        episodeData = target.data,
+                        season = target.season,
+                        episode = target.episode
+                    )
+                } else null
                 val nextReqBase = currentRequest.copy(
                     subtitle = nextEpLabel,
                     episodeData = target.data,
                     season = target.season,
                     episode = target.episode,
-                    startPositionMs = 0L,
+                    startPositionMs = targetResume?.first ?: 0L,
                     nextEpisode = afterNext,
                     savedSubtitleLang = tempRec?.subtitleLang ?: currentRequest.savedSubtitleLang,
                     savedPlaybackSpeed = tempRec?.playbackSpeed ?: currentRequest.savedPlaybackSpeed,
@@ -3429,6 +3466,42 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Looks up saved playback progress strictly for the requested episode (or movie when season/episode are null).
+     * Never returns another episode's position from the same series.
+     */
+    private fun getSavedEpisodeProgress(
+        mediaId: String,
+        episodeData: String?,
+        season: Int?,
+        episode: Int?
+    ): Pair<Long, Long>? {
+        val epKey = com.scold.app.data.model.episodeProgressKey(
+            mediaId = mediaId,
+            episodeData = episodeData,
+            season = season,
+            episode = episode
+        )
+        val saved = _uiState.value.episodeProgress[epKey]
+        if (saved != null && saved.durationMs > 0L && saved.positionMs >= 3_000L) {
+            return saved.positionMs to saved.durationMs
+        }
+        // Strict fallback for entries saved before per-episode progress store existed
+        val cwMatch = _uiState.value.continueWatching.firstOrNull { cw ->
+            if (cw.id != mediaId) return@firstOrNull false
+            if (season == null && episode == null) {
+                cw.season == null && cw.episode == null
+            } else {
+                cw.season == season &&
+                    cw.episode == episode &&
+                    (episodeData.isNullOrBlank() || cw.episodeData == episodeData)
+            }
+        }
+        return if (cwMatch != null && cwMatch.durationMs > 0L && cwMatch.positionMs >= 3_000L) {
+            cwMatch.positionMs to cwMatch.durationMs
+        } else null
+    }
+
     fun savePlaybackProgress(
         request: PlayerLaunchRequest,
         positionMs: Long,
@@ -3436,15 +3509,53 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (durationMs <= 0L || positionMs < 3_000L) return
         val progress = positionMs.toFloat() / durationMs.toFloat()
-        // If essentially finished (>= 92%), remove from Continue Watching cleanly
+        val epKey = com.scold.app.data.model.episodeProgressKey(
+            mediaId = request.mediaId,
+            episodeData = request.episodeData,
+            season = request.season,
+            episode = request.episode
+        )
+        // If essentially finished (>= 92%), clear ONLY this episode's saved progress
         if (progress >= 0.92f) {
-            val remaining = _uiState.value.continueWatching.filterNot { it.id == request.mediaId }
-            if (remaining.size != _uiState.value.continueWatching.size) {
-                _uiState.update { it.copy(continueWatching = remaining) }
-                viewModelScope.launch(Dispatchers.IO) { store.saveContinueWatching(remaining) }
+            val currentEpMap = _uiState.value.episodeProgress
+            val nextEpMap = currentEpMap - epKey
+            val remainingCw = _uiState.value.continueWatching.filterNot { cw ->
+                cw.id == request.mediaId &&
+                    com.scold.app.data.model.episodeProgressKey(
+                        mediaId = cw.id,
+                        episodeData = cw.episodeData,
+                        season = cw.season,
+                        episode = cw.episode
+                    ) == epKey
+            }
+            val epChanged = nextEpMap.size != currentEpMap.size
+            val cwChanged = remainingCw.size != _uiState.value.continueWatching.size
+            if (epChanged || cwChanged) {
+                _uiState.update {
+                    it.copy(
+                        episodeProgress = nextEpMap,
+                        continueWatching = remainingCw
+                    )
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    if (epChanged) store.saveEpisodeProgress(nextEpMap)
+                    if (cwChanged) store.saveContinueWatching(remainingCw)
+                }
                 scheduleAutoSync()
             }
             return
+        }
+        val now = System.currentTimeMillis()
+        val updatedEpMap = (_uiState.value.episodeProgress + (
+            epKey to com.scold.app.data.model.EpisodeProgressEntry(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAt = now
+            )
+        )).let { map ->
+            if (map.size > 500) {
+                map.entries.sortedByDescending { it.value.updatedAt }.take(500).associate { it.toPair() }
+            } else map
         }
         val persistedSourceKey = tempStore.get(request.mediaId)?.canonicalSourceKey?.takeIf { it.isNotBlank() }
             ?: _uiState.value.mediaSources[request.mediaId]?.takeIf { it.isNotBlank() }
@@ -3457,7 +3568,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             posterUrl = request.posterUrl,
             backgroundUrl = request.backgroundUrl,
             episodePosterUrl = request.episodePosterUrl
-                ?: request.allEpisodes.firstOrNull { it.data == request.episodeData }?.posterUrl,
+                ?: request.allEpisodes.firstOrNull {
+                    it.season == request.season && it.episode == request.episode && it.data == request.episodeData
+                }?.posterUrl,
             type = request.type,
             episodeData = request.episodeData,
             episodeLabel = request.subtitle.ifBlank { null },
@@ -3465,14 +3578,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             episode = request.episode,
             positionMs = positionMs,
             durationMs = durationMs,
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = now,
             lastSourceKey = persistedSourceKey
         )
         val updated = (listOf(cwItem) + _uiState.value.continueWatching.filterNot { it.id == cwItem.id })
             .take(80)
-        _uiState.update { it.copy(continueWatching = updated) }
+        _uiState.update { it.copy(continueWatching = updated, episodeProgress = updatedEpMap) }
         viewModelScope.launch(Dispatchers.IO) {
             store.saveContinueWatching(updated)
+            store.saveEpisodeProgress(updatedEpMap)
             tempStore.updateProgress(
                 mediaId = request.mediaId,
                 title = request.title,
@@ -3492,16 +3606,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun removeContinueWatching(id: String) {
         viewModelScope.launch {
             val updated = _uiState.value.continueWatching.filterNot { it.id == id }
-            withContext(Dispatchers.IO) { store.saveContinueWatching(updated) }
-            _uiState.update { it.copy(continueWatching = updated) }
+            val updatedEpMap = _uiState.value.episodeProgress.filterKeys { !it.startsWith("$id::") }
+            withContext(Dispatchers.IO) {
+                store.saveContinueWatching(updated)
+                store.saveEpisodeProgress(updatedEpMap)
+            }
+            _uiState.update { it.copy(continueWatching = updated, episodeProgress = updatedEpMap) }
             scheduleAutoSync()
         }
     }
 
     fun clearWatchHistory() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.saveContinueWatching(emptyList()) }
-            _uiState.update { it.copy(continueWatching = emptyList(), statusMessage = "Watch history cleared") }
+            withContext(Dispatchers.IO) {
+                store.saveContinueWatching(emptyList())
+                store.saveEpisodeProgress(emptyMap())
+            }
+            _uiState.update {
+                it.copy(
+                    continueWatching = emptyList(),
+                    episodeProgress = emptyMap(),
+                    statusMessage = "Watch history cleared"
+                )
+            }
             scheduleAutoSync()
         }
     }

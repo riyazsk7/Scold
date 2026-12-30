@@ -250,15 +250,23 @@ fun PlayerOverlay(
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
     val seekMs = (settings.seekStepSeconds.coerceIn(5, 60) * 1000L)
-    var activeStreamIndex by remember(request.episodeData) { mutableIntStateOf(0) }
-    var autoQualityMode by remember(request.episodeData) { mutableStateOf(true) }
+    val currentEpisodeKey = remember(request.mediaId, request.episodeData, request.season, request.episode) {
+        com.scold.app.data.model.episodeProgressKey(
+            mediaId = request.mediaId,
+            episodeData = request.episodeData,
+            season = request.season,
+            episode = request.episode
+        )
+    }
+    var activeStreamIndex by remember(currentEpisodeKey) { mutableIntStateOf(0) }
+    var autoQualityMode by remember(currentEpisodeKey) { mutableStateOf(true) }
     val safeStreamIndex = if (request.preloadedStreams.isNotEmpty()) {
         activeStreamIndex.coerceIn(0, request.preloadedStreams.lastIndex)
     } else 0
     val activeStream = request.preloadedStreams.getOrNull(safeStreamIndex)
-    val failedStreamUrls = remember(request.episodeData) { mutableStateListOf<String>() }
+    val failedStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
 
-    var selectedSubtitleUrl by remember(request.episodeData, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
+    var selectedSubtitleUrl by remember(currentEpisodeKey, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
         val savedLang = request.savedSubtitleLang?.takeIf { it.isNotBlank() }
         val match = when {
             savedLang != null -> request.preloadedSubtitles.firstOrNull { matchesPreferredLanguage(it.lang, savedLang) }?.url
@@ -271,26 +279,26 @@ fun PlayerOverlay(
     }
 
     val scope = rememberCoroutineScope()
-    var forceAutoMime by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
-    var headerFallbackMode by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
-    var streamUrlOverride by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
-    var mirrorAttemptIndex by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
-    var isDiagnosing403 by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
-    var diagnosed403Reason by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
-    var autoSwitchedFromError by remember(request.episodeData) { mutableStateOf(false) }
-    var audioTrackFallbackAttempted by remember(request.episodeData, activeStreamIndex) { mutableStateOf(false) }
-    var retryCounter by remember(request.episodeData, activeStreamIndex) { mutableIntStateOf(0) }
-    var triedServersCount by remember(request.episodeData) { mutableIntStateOf(1) }
-    var recoveryNote by remember(request.episodeData, activeStreamIndex) { mutableStateOf<String?>(null) }
+    var forceAutoMime by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf(false) }
+    var headerFallbackMode by remember(currentEpisodeKey, activeStreamIndex) { mutableIntStateOf(0) }
+    var streamUrlOverride by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf<String?>(null) }
+    var mirrorAttemptIndex by remember(currentEpisodeKey, activeStreamIndex) { mutableIntStateOf(0) }
+    var isDiagnosing403 by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf(false) }
+    var diagnosed403Reason by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf<String?>(null) }
+    var autoSwitchedFromError by remember(currentEpisodeKey) { mutableStateOf(false) }
+    var audioTrackFallbackAttempted by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf(false) }
+    var retryCounter by remember(currentEpisodeKey, activeStreamIndex) { mutableIntStateOf(0) }
+    var triedServersCount by remember(currentEpisodeKey) { mutableIntStateOf(1) }
+    var recoveryNote by remember(currentEpisodeKey, activeStreamIndex) { mutableStateOf<String?>(null) }
 
     var isPlaying by remember { mutableStateOf(true) }
     var isPlayWhenReady by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
-    var positionMs by remember(request.episodeData) { mutableLongStateOf(0L) }
-    var bufferedMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(0L) }
+    var positionMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
+    var bufferedMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
+    var durationMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
     var playbackSpeed by remember(request.mediaId) {
         mutableFloatStateOf(
             request.savedPlaybackSpeed?.takeIf { it in 0.25f..3.0f } ?: settings.defaultPlaybackSpeed
@@ -322,14 +330,14 @@ fun PlayerOverlay(
     var activeMenuTab by remember { mutableStateOf<PlayerMenuTab?>(null) }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var textTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
-    var pendingResumeSeekMs by remember(request.episodeData) {
+    var pendingResumeSeekMs by remember(currentEpisodeKey) {
         mutableStateOf(
             if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
                 request.startPositionMs
             } else null
         )
     }
-    var bufferingStalled by remember(request.episodeData, activeStreamIndex, retryCounter) { mutableStateOf(false) }
+    var bufferingStalled by remember(currentEpisodeKey, activeStreamIndex, retryCounter) { mutableStateOf(false) }
 
     // Gesture feedback & interactive slider state
     var seekBadgeText by remember { mutableStateOf<String?>(null) }
@@ -430,12 +438,26 @@ fun PlayerOverlay(
 
     val latestRequest by rememberUpdatedState(request)
     val latestPlayer by rememberUpdatedState(exoPlayer)
+    var lastPreparedEpisodeKey by remember(exoPlayer) { mutableStateOf(currentEpisodeKey) }
+    var readyEpisodeKey by remember(exoPlayer) { mutableStateOf<String?>(null) }
+
+    val saveCurrentProgressSafe: (PlayerLaunchRequest, Long, Long) -> Unit = { req, pos, dur ->
+        val reqKey = com.scold.app.data.model.episodeProgressKey(
+            mediaId = req.mediaId,
+            episodeData = req.episodeData,
+            season = req.season,
+            episode = req.episode
+        )
+        if (readyEpisodeKey == reqKey && lastPreparedEpisodeKey == reqKey && dur > 0L) {
+            onSaveProgress(req, pos.coerceAtLeast(0L), dur.coerceAtLeast(0L))
+        }
+    }
 
     DisposableEffect(exoPlayer) {
         onDispose {
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration.coerceAtLeast(0L)
-            onSaveProgress(latestRequest, pos, dur)
+            saveCurrentProgressSafe(latestRequest, pos, dur)
             exoPlayer.release()
         }
     }
@@ -483,8 +505,23 @@ fun PlayerOverlay(
         }
     }
 
-    // Build and prepare media source whenever stream/subtitle/retry/header mode/mirror changes
-    LaunchedEffect(exoPlayer, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter, request.isLoadingStreams, request.streamLoadError) {
+    // Build and prepare media source whenever episode/stream/subtitle/retry/header mode/mirror changes
+    LaunchedEffect(exoPlayer, currentEpisodeKey, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter, request.isLoadingStreams, request.streamLoadError) {
+        val episodeChanged = currentEpisodeKey != lastPreparedEpisodeKey
+        if (episodeChanged) {
+            // Episode switched: clear old player state so Ep 1's position NEVER leaks into Ep 2
+            lastPreparedEpisodeKey = currentEpisodeKey
+            readyEpisodeKey = null
+            positionMs = 0L
+            bufferedMs = 0L
+            durationMs = 0L
+            pendingResumeSeekMs = if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+                request.startPositionMs
+            } else null
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
+
         val rawStream = activeStream
         if (rawStream == null) {
             if (request.isLoadingStreams) {
@@ -501,10 +538,12 @@ fun PlayerOverlay(
         val effectiveUrl = streamUrlOverride ?: StreamUrlHelper.normalizeStreamUrl(rawStream.url)
         val stream = if (effectiveUrl != rawStream.url) rawStream.copy(url = effectiveUrl) else rawStream
 
-        // Preserve current playback position before swapping stream/subtitles/fallback headers
-        val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-        if (livePos > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
-            pendingResumeSeekMs = livePos
+        // Preserve current playback position ONLY when swapping stream/subtitles/headers for the SAME episode
+        if (!episodeChanged && readyEpisodeKey == currentEpisodeKey) {
+            val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (livePos > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+                pendingResumeSeekMs = livePos
+            }
         }
 
         playerError = null
@@ -567,7 +606,8 @@ fun PlayerOverlay(
         exoPlayer.setMediaSource(
             mediaSourceFactory.createMediaSource(
                 buildMediaItem(stream, selectedSubtitleUrl, request, forceAutoMime)
-            )
+            ),
+            true
         )
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
@@ -692,8 +732,14 @@ fun PlayerOverlay(
                             positionMs = resumeTarget
                         }
                     }
+                    if (currentEpisodeKey == lastPreparedEpisodeKey) {
+                        readyEpisodeKey = currentEpisodeKey
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     bufferingStalled = false
+                    if (durationMs > 0L) {
+                        saveCurrentProgressSafe(request, durationMs, durationMs)
+                    }
                     if (settings.autoPlayNext && request.nextEpisode != null) {
                         onPlayNextEpisode(request)
                     }
@@ -914,11 +960,14 @@ fun PlayerOverlay(
         onDispose { exoPlayer.removeListener(listener) }
     }
 
-    LaunchedEffect(exoPlayer, request, isPlaying, controlsVisible) {
+    LaunchedEffect(exoPlayer, currentEpisodeKey, isPlaying, controlsVisible) {
         var elapsedMs = 0L
         while (true) {
             val playing = exoPlayer.isPlaying
-            if (playing || controlsVisible) {
+            val isReadyForCurrent = readyEpisodeKey == currentEpisodeKey &&
+                lastPreparedEpisodeKey == currentEpisodeKey &&
+                exoPlayer.playbackState == Player.STATE_READY
+            if (isReadyForCurrent && (playing || controlsVisible)) {
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 if (curPos != positionMs) positionMs = curPos
                 val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
@@ -931,11 +980,11 @@ fun PlayerOverlay(
                 playing -> 1000L
                 else -> 1500L
             }
-            if (playing && durationMs > 0L) {
+            if (isReadyForCurrent && playing && durationMs > 0L) {
                 elapsedMs += stepMs
                 if (elapsedMs >= 5000L) {
                     elapsedMs = 0L
-                    onSaveProgress(request, positionMs, durationMs)
+                    saveCurrentProgressSafe(latestRequest, positionMs, durationMs)
                 }
             }
             delay(stepMs)
@@ -968,7 +1017,7 @@ fun PlayerOverlay(
         if (activeMenuTab != null) {
             activeMenuTab = null
         } else {
-            onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+            saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
             onClose()
         }
     }
@@ -1386,7 +1435,7 @@ fun PlayerOverlay(
                         }
                         OutlinedButton(
                             onClick = {
-                                onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
                                 onClose()
                             },
                             shape = CircleShape,
@@ -1434,8 +1483,10 @@ fun PlayerOverlay(
                     "rotate" -> cycleOrientation()
                     "lock" -> isLocked = true
                     "next" -> {
-                        if (request.nextEpisode != null) onPlayNextEpisode(request)
-                        else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
+                        if (request.nextEpisode != null) {
+                            saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                            onPlayNextEpisode(request)
+                        } else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
                     }
                     "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
                     "subtitles" -> activeMenuTab = PlayerMenuTab.Subtitles
@@ -1455,7 +1506,7 @@ fun PlayerOverlay(
             }
 
             val closePlayerNow: () -> Unit = {
-                onSaveProgress(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
                 onClose()
             }
 
@@ -2245,7 +2296,10 @@ fun PlayerOverlay(
                             )
                         }
                         Button(
-                            onClick = { onPlayNextEpisode(request) },
+                            onClick = {
+                                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                onPlayNextEpisode(request)
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = PanelActiveCream, contentColor = PanelActiveInk)
                         ) {
@@ -2325,9 +2379,14 @@ fun PlayerOverlay(
                 activeMenuTab = null
             },
             onSelectEpisode = { ep ->
-                val selected = ep.data == request.episodeData
+                val selected = ep.season == request.season &&
+                    ep.episode == request.episode &&
+                    ep.data == request.episodeData
                 activeMenuTab = null
-                if (!selected) onSelectEpisode(request, ep)
+                if (!selected) {
+                    saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                    onSelectEpisode(request, ep)
+                }
             },
             onSelectSubtitle = { url ->
                 selectedSubtitleUrl = url
