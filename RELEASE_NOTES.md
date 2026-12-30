@@ -1,8 +1,6 @@
-- Fixed Cloudflare R2 / presigned cloud storage HTTP 401 & 403 playback failures: stripped Referer, Origin, Cookie, and Authorization headers across requests and cross-origin redirects so presigned signatures stay valid
-- Stopped pointless retry loops ("direct host headers", "media-player agent", "alternate network stack") on expired/unauthorized presigned 401 links; now performs a single clean cookie-free retry and fails over immediately to a different working host
-- Fixed switching sources inside the player: resets all retry/error/fallback state cleanly and preserves the selected stream index without resetting when the stream list updates
-- Removed all player icon text labels across every player layout and live preview so bottom controls never clip
-- Removed text labels from the player sidebar top tab icons for a cleaner icon-only bar
-- Moved Sources sorting options (Default, Quality ↑/↓, Size ↑/↓) right next to the Close icon in the player sidebar header
-- Auto-scrolls the Sources list straight to the top whenever a sort or filter option is clicked
+- Added Soft Glass theme to Settings → Appearance → UI Surface Theme and applied it across panels, dock, pills, and controls
+- Upgraded Home categories bar pill (Sliding Capsule & OTT Pills) with true Liquid Glass sheen and full theme adaptation across every Appearance theme
+- Removed search suggestions from Settings search
+- Clicking any Settings search result now jumps directly to that setting's card inside its section with a brief highlight
+- About → What's New now auto-updates on every release from RELEASE_NOTES.md (and live GitHub Release notes when a newer update is available)
 - Signed with the same persistent release keystore for seamless in-place updates

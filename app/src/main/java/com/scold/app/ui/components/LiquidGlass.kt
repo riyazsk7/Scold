@@ -469,6 +469,26 @@ fun rememberGlassSpec(
                 }
                 else -> Brush.verticalGradient(listOf(baseSurface, baseSurface))
             }
+            "Soft Glass" -> when {
+                accentTinted -> Brush.verticalGradient(
+                    listOf(
+                        accentColor.copy(alpha = if (isLight) 0.14f else 0.20f),
+                        (if (isLight) Color(0xFFF6F7FB) else Color(0xFF1F232C)).copy(alpha = if (isLight) 0.86f else 0.72f)
+                    )
+                )
+                isLight -> Brush.verticalGradient(
+                    listOf(Color(0xE6FFFFFF), Color(0xD8EEF2F8))
+                )
+                isAmoled -> Brush.verticalGradient(
+                    listOf(Color(0x38FFFFFF), Color(0x1CFFFFFF))
+                )
+                else -> Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (elevated) 0.18f else 0.13f),
+                        Color(0xFFE2E8F0).copy(alpha = if (elevated) 0.10f else 0.06f)
+                    )
+                )
+            }
             "Smoky Glass" -> when {
                 accentTinted -> Brush.verticalGradient(
                     listOf(
@@ -556,6 +576,16 @@ fun rememberGlassSpec(
                 accentTinted -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.75f), accentColor.copy(alpha = 0.75f)))
                 else -> Brush.verticalGradient(listOf(borderColor, borderColor))
             }
+            "Soft Glass" -> if (isLight) {
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (elevated) 0.34f else 0.24f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                )
+            }
             "Smoky Glass" -> if (isLight) {
                 Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.14f)))
             } else {
@@ -626,6 +656,7 @@ fun rememberGlassSpec(
             borderBrush = border,
             shadowElevation = when (style) {
                 "Solid" -> if (elevated) 4.dp else 1.dp
+                "Soft Glass" -> if (elevated) 14.dp else 6.dp
                 "Smoky Glass" -> if (elevated) 20.dp else 10.dp
                 "Frosted Glass" -> if (elevated) 10.dp else 4.dp
                 else -> if (elevated) 18.dp else 8.dp
@@ -711,6 +742,11 @@ fun LiquidGlassPill(
             selected -> Brush.verticalGradient(listOf(accentColor, accentColor))
             else -> Brush.verticalGradient(listOf(surf, surf))
         }
+        "Soft Glass" -> when {
+            selected -> Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentColor.copy(alpha = 0.16f)))
+            isLight -> Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+            else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color(0xFFE2E8F0).copy(alpha = 0.08f)))
+        }
         "Smoky Glass" -> when {
             selected -> Brush.verticalGradient(
                 listOf(Color(0xD8565960), Color(0xDC3A3D43))
@@ -764,6 +800,11 @@ fun LiquidGlassPill(
     val border = when (style) {
         "Solid" -> if (selected) Brush.verticalGradient(listOf(accentColor, accentColor))
         else Brush.verticalGradient(listOf(borderCol, borderCol))
+        "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (selected) 0.42f else 0.30f), Color.White.copy(alpha = 0.08f)))
+        }
         "Smoky Glass" -> if (isLight) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
         } else {

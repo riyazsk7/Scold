@@ -210,6 +210,16 @@ fun LiquidGlassDock(
             val c = ScoldColors.SurfaceElevated.copy(alpha = if (isMinimal) 0.72f else userAlpha.coerceAtLeast(0.88f))
             Brush.verticalGradient(listOf(c, c))
         }
+        surfaceStyle == "Soft Glass" -> {
+            if (isLight) {
+                Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+            } else {
+                val baseA = if (isMinimal) userAlpha * 0.16f else (userAlpha * 0.22f).coerceIn(0.12f, 0.26f)
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = baseA), Color(0xFFE2E8F0).copy(alpha = baseA * 0.55f))
+                )
+            }
+        }
         surfaceStyle == "Smoky Glass" -> {
             if (isLight) {
                 Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
@@ -258,6 +268,11 @@ fun LiquidGlassDock(
         isSoftGlass -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.12f)))
         isFloatingTray -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), ScoldColors.Border))
         surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        surfaceStyle == "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
+        }
         surfaceStyle == "Smoky Glass" -> if (isLight) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
         } else {
@@ -291,6 +306,7 @@ fun LiquidGlassDock(
     val dockElevation = when {
         isMinimal -> 4.dp
         surfaceStyle == "Solid" -> 8.dp
+        surfaceStyle == "Soft Glass" -> 14.dp
         isFloatingTray -> 28.dp
         surfaceStyle == "Frosted Glass" -> 16.dp
         else -> 24.dp
@@ -543,6 +559,11 @@ fun LiquidGlassDock(
                                         ScoldColors.Crimson.copy(alpha = if (isLight) 0.18f else 0.30f)
                                     )
                                 )
+                                "Soft Glass" -> if (isLight) {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), Color(0xFFE2E8F0).copy(alpha = 0.68f)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color(0xFFE2E8F0).copy(alpha = 0.14f)))
+                                }
                                 "Smoky Glass" -> if (isLight) {
                                     Brush.verticalGradient(
                                         listOf(Color.White.copy(alpha = 0.90f), Color(0xFFDDE2EB).copy(alpha = 0.74f))
@@ -578,6 +599,9 @@ fun LiquidGlassDock(
                             val lensRim = when (surfaceStyle) {
                                 "Solid" -> Brush.verticalGradient(
                                     listOf(ScoldColors.Crimson.copy(alpha = 0.58f), ScoldColors.Crimson.copy(alpha = 0.42f))
+                                )
+                                "Soft Glass" -> Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = if (isLight) 0.95f else 0.36f), Color.White.copy(alpha = 0.10f))
                                 )
                                 "Smoky Glass" -> if (isLight) {
                                     Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.12f)))

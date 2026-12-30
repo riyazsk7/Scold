@@ -43,6 +43,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -117,7 +119,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,6 +155,7 @@ import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -251,79 +256,94 @@ private enum class SettingsSection(
     )
 }
 
+private data class TargetSettingsCard(
+    val cardTitle: String? = null,
+    val token: Int = 0
+)
+
+private val LocalTargetSettingsCard = compositionLocalOf { TargetSettingsCard() }
+
 private data class SettingSearchEntry(
     val label: String,
     val section: SettingsSection,
-    val keywords: String
+    val keywords: String,
+    val cardTitle: String
 )
 
 private val ALL_SETTING_ENTRIES = listOf(
     // Appearance
-    SettingSearchEntry("Theme & Mode (Dark / Light / AMOLED)", SettingsSection.Appearance, "theme mode dark light system amoled palette accent color"),
-    SettingSearchEntry("Glass Refraction & Style", SettingsSection.Appearance, "glass refraction translucent blur tone opacity surface border"),
-    SettingSearchEntry("Font Size & Density", SettingsSection.Appearance, "font size scale text density compact"),
-    SettingSearchEntry("Reload / Loading Icon Style", SettingsSection.Appearance, "reload loading spinner icon animation"),
-    SettingSearchEntry("Startup Animation Style", SettingsSection.Appearance, "startup splash intro launch animation preview"),
+    SettingSearchEntry("UI Surface Theme (Liquid Glass / Soft Glass / Smoky / Frosted / Solid)", SettingsSection.Appearance, "ui surface theme soft glass liquid smoky frosted solid translucent blur", "UI Surface Theme"),
+    SettingSearchEntry("Theme & Mode (Dark / Light / AMOLED)", SettingsSection.Appearance, "theme mode dark light system amoled palette accent color", "Theme & Palette"),
+    SettingSearchEntry("Glass Refraction & Style", SettingsSection.Appearance, "glass refraction translucent blur tone opacity surface border", "Theme & Palette"),
+    SettingSearchEntry("Font Size & Density", SettingsSection.Appearance, "font size scale text density compact typography", "Typography & Layout"),
+    SettingSearchEntry("Header Brand Logo", SettingsSection.Appearance, "header brand logo wordmark mark", "Header Brand Logo"),
+    SettingSearchEntry("Reload / Loading Icon Style", SettingsSection.Appearance, "reload loading spinner icon animation pull refresh", "Pull-to-Refresh Icon"),
+    SettingSearchEntry("Startup Animation Style", SettingsSection.Appearance, "startup splash intro launch opening animation preview", "Opening Animation"),
     // Dock & Navigation
-    SettingSearchEntry("Dock Style", SettingsSection.Dock, "dock pill bar unified minimal split capsule cyber soft glass floating tray"),
-    SettingSearchEntry("Dock Size", SettingsSection.Dock, "dock size compact standard large"),
-    SettingSearchEntry("Active Indicator Style", SettingsSection.Dock, "indicator liquid lens glow pill dot bar ring aurora underline"),
-    SettingSearchEntry("Tab Open Animation", SettingsSection.Dock, "tab animation icon expand ios 27 slide fade"),
-    SettingSearchEntry("Show Tab Labels", SettingsSection.Dock, "dock labels names text"),
-    SettingSearchEntry("Elastic Liquid Stretch", SettingsSection.Dock, "elastic liquid stretch mercury droplet"),
-    SettingSearchEntry("Jelly Indicator Animation (On/Off)", SettingsSection.Dock, "jelly wobble squish spring indicator animation"),
-    SettingSearchEntry("Popup Pill / Toast Style", SettingsSection.Dock, "popup pill toast snackbar design notification dynamic island glow neon aurora"),
-    SettingSearchEntry("Show Settings Gear", SettingsSection.Dock, "settings gear icon dock long press"),
-    SettingSearchEntry("Dock Haptic Feedback", SettingsSection.Dock, "haptic vibration tick"),
-    SettingSearchEntry("Dock Opacity, Radius, Margin & Border", SettingsSection.Dock, "opacity corner radius bottom offset horizontal margin border thickness"),
+    SettingSearchEntry("Dock Style", SettingsSection.Dock, "dock pill bar unified minimal split capsule cyber soft glass floating tray", "Style & Indicator"),
+    SettingSearchEntry("Dock Size", SettingsSection.Dock, "dock size compact standard large", "Style & Indicator"),
+    SettingSearchEntry("Active Indicator Style", SettingsSection.Dock, "indicator liquid lens glow pill dot bar ring aurora underline", "Style & Indicator"),
+    SettingSearchEntry("Tab Open Animation", SettingsSection.Dock, "tab animation icon expand ios 27 slide fade", "Style & Indicator"),
+    SettingSearchEntry("Show Tab Labels", SettingsSection.Dock, "dock labels names text", "Behavior & Elements"),
+    SettingSearchEntry("Elastic Liquid Stretch", SettingsSection.Dock, "elastic liquid stretch mercury droplet", "Behavior & Elements"),
+    SettingSearchEntry("Jelly Indicator Animation (On/Off)", SettingsSection.Dock, "jelly wobble squish spring indicator animation", "Behavior & Elements"),
+    SettingSearchEntry("Popup Pill / Toast Style", SettingsSection.Dock, "popup pill toast snackbar design notification dynamic island glow neon aurora", "Popup Pill / Toast Style"),
+    SettingSearchEntry("Show Settings Gear", SettingsSection.Dock, "settings gear icon dock long press", "Behavior & Elements"),
+    SettingSearchEntry("Dock Haptic Feedback", SettingsSection.Dock, "haptic vibration tick", "Behavior & Elements"),
+    SettingSearchEntry("Dock Opacity, Radius, Margin & Border", SettingsSection.Dock, "opacity corner radius bottom offset horizontal margin border thickness", "Glass & Geometry"),
     // Home Screen
-    SettingSearchEntry("Show Hero Banner", SettingsSection.Home, "hero banner carousel home"),
-    SettingSearchEntry("Hero Style (Showcase / Cinematic / Editorial / Minimal)", SettingsSection.Home, "hero style showcase cinematic editorial minimal"),
-    SettingSearchEntry("Hero Banner Poster Style (Wide / Portrait)", SettingsSection.Home, "hero banner poster wide backdrop portrait"),
-    SettingSearchEntry("Hero Height & Vignette", SettingsSection.Home, "hero height compact standard immersive full vignette darkness"),
-    SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval"),
-    SettingSearchEntry("Hero Title Mode & Watch Now Button", SettingsSection.Home, "title mode logo text watch now button glass outline theme accent"),
-    SettingSearchEntry("Hero Peek Side Cards & Border", SettingsSection.Home, "peek side cards border spacing corner radius"),
-    SettingSearchEntry("Keep Watching Style (Episode Image)", SettingsSection.Home, "keep watching continue episode image wide backdrop portrait"),
-    SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10"),
-    SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort"),
-    SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title"),
-    SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette"),
+    SettingSearchEntry("Show Hero Banner", SettingsSection.Home, "hero banner carousel home", "Hero Banner"),
+    SettingSearchEntry("Hero Style (Showcase / Cinematic / Editorial / Minimal)", SettingsSection.Home, "hero style showcase cinematic editorial minimal", "Hero Banner"),
+    SettingSearchEntry("Hero Banner Poster Style (Wide / Portrait)", SettingsSection.Home, "hero banner poster wide backdrop portrait", "Hero Banner"),
+    SettingSearchEntry("Hero Height & Vignette", SettingsSection.Home, "hero height compact standard immersive full vignette darkness", "Hero Banner"),
+    SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval", "Hero Banner"),
+    SettingSearchEntry("Hero Title Mode & Watch Now Button", SettingsSection.Home, "title mode logo text watch now button glass outline theme accent", "Hero Banner"),
+    SettingSearchEntry("Hero Peek Side Cards & Border", SettingsSection.Home, "peek side cards border spacing corner radius", "Hero Banner"),
+    SettingSearchEntry("Keep Watching Style (Episode Image)", SettingsSection.Home, "keep watching continue episode image wide backdrop portrait", "Headers, Top Bar & Spacing"),
+    SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10", "Card Design & Badges"),
+    SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort liquid glass", "Categories Bar & Sorting"),
+    SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title", "Categories Bar & Sorting"),
+    SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette", "Headers, Top Bar & Spacing"),
+    SettingSearchEntry("Sections & Visibility", SettingsSection.Home, "continue watching watchlist favorites row visibility", "Sections & Visibility"),
     // Video Player
-    SettingSearchEntry("Player Layout Design (8 Layouts)", SettingsSection.Player, "player layout cinema glass stremio nuvio youtube netflix prime video minimal apple tv"),
-    SettingSearchEntry("Pause/Play & Skip Button Design", SettingsSection.Player, "pause play skip button design classic solid glass ring minimal capsule split halo soft square outlined"),
-    SettingSearchEntry("Seek Bar Style (ColorOS Fluid / ColorOS Pill)", SettingsSection.Player, "seek bar style coloros fluid pill neon pulse frosted glass youtube netflix prime stremio"),
-    SettingSearchEntry("Button Shape & Control Bar Style", SettingsSection.Player, "button shape circle rounded square minimal control bar"),
-    SettingSearchEntry("Auto-Hide Controls & Opacity", SettingsSection.Player, "auto hide timeout opacity scrim darkness"),
-    SettingSearchEntry("Center Play Size & Icon Scale", SettingsSection.Player, "center play size scale icon seek bar thickness"),
-    SettingSearchEntry("Brightness & Volume Sliders / Gestures", SettingsSection.Player, "brightness volume slider gesture sensitivity notification shade"),
-    SettingSearchEntry("Icon Positions (Top / Bottom)", SettingsSection.Player, "icon positions reorder top bottom bar"),
-    SettingSearchEntry("Display Elements & Buffering Spinner", SettingsSection.Player, "title logo rating quality source pill timestamp remaining buffering spinner"),
-    SettingSearchEntry("Direct Play & Source Lock", SettingsSection.Player, "direct play movies series continue watching remember source sticky"),
-    SettingSearchEntry("Hardware Acceleration & Playback Engine", SettingsSection.Player, "hardware decoding engine speed seek step double tap orientation resume"),
+    SettingSearchEntry("Player Layout Design (8 Layouts)", SettingsSection.Player, "player layout cinema glass stremio nuvio youtube netflix prime video minimal apple tv", "Player Design & Layout"),
+    SettingSearchEntry("Pause/Play & Skip Button Design", SettingsSection.Player, "pause play skip button design classic solid glass ring minimal capsule split halo soft square outlined", "Player Design & Layout"),
+    SettingSearchEntry("Seek Bar Style (ColorOS Fluid / ColorOS Pill)", SettingsSection.Player, "seek bar style coloros fluid pill neon pulse frosted glass youtube netflix prime stremio", "Player Design & Layout"),
+    SettingSearchEntry("Button Shape & Control Bar Style", SettingsSection.Player, "button shape circle rounded square minimal control bar", "Player Design & Layout"),
+    SettingSearchEntry("Auto-Hide Controls & Opacity", SettingsSection.Player, "auto hide timeout opacity scrim darkness", "Player Design & Layout"),
+    SettingSearchEntry("Center Play Size & Icon Scale", SettingsSection.Player, "center play size scale icon seek bar thickness", "Player Design & Layout"),
+    SettingSearchEntry("Brightness & Volume Sliders / Gestures", SettingsSection.Player, "brightness volume slider gesture sensitivity notification shade", "Brightness & Volume Sliders"),
+    SettingSearchEntry("Icon Positions (Top / Bottom)", SettingsSection.Player, "icon positions reorder top bottom bar", "Icon Positions (Top · Bottom)"),
+    SettingSearchEntry("Display Elements & Buffering Spinner", SettingsSection.Player, "title logo rating quality source pill timestamp remaining buffering spinner", "Display Elements"),
+    SettingSearchEntry("Direct Play & Source Lock", SettingsSection.Player, "direct play movies series continue watching remember source sticky", "Direct Play & Source Lock"),
+    SettingSearchEntry("Hardware Acceleration & Playback Engine", SettingsSection.Player, "hardware decoding engine quality", "Engine & Quality"),
+    SettingSearchEntry("Playback Behavior & Speed", SettingsSection.Player, "speed seek step double tap orientation resume autoplay next", "Playback Behavior"),
     // Subtitles & Audio
-    SettingSearchEntry("Automatic Subtitles & Preferred Language", SettingsSection.SubtitlesAudio, "subtitle audio language auto english hindi japanese"),
-    SettingSearchEntry("Subtitle Style, Size, Color & Offset", SettingsSection.SubtitlesAudio, "subtitle font size color outline background sync offset"),
+    SettingSearchEntry("Automatic Subtitles & Preferred Language", SettingsSection.SubtitlesAudio, "subtitle audio language auto english hindi japanese", "Languages & Tracks"),
+    SettingSearchEntry("Subtitle Style, Size, Color & Offset", SettingsSection.SubtitlesAudio, "subtitle font size color outline background sync offset", "Subtitle Appearance & Sync"),
     // Streaming & Network
-    SettingSearchEntry("Wi-Fi & Mobile Streaming Quality", SettingsSection.Streaming, "wifi mobile data quality 4k 1080p 720p saver auto adjust"),
-    SettingSearchEntry("Buffering Profile, DoH DNS & Timeout", SettingsSection.Streaming, "buffer low latency dns cloudflare google timeout retries user agent"),
+    SettingSearchEntry("Wi-Fi & Mobile Streaming Quality", SettingsSection.Streaming, "wifi mobile data quality 4k 1080p 720p saver auto adjust", "Streaming Quality"),
+    SettingSearchEntry("Buffering Profile, DoH DNS & Timeout", SettingsSection.Streaming, "buffer low latency dns cloudflare google timeout retries user agent", "Buffering & Network"),
     // Downloads
-    SettingSearchEntry("Download Quality & Wi-Fi Only", SettingsSection.Downloads, "download quality wifi only notification clear storage"),
+    SettingSearchEntry("Download Quality & Wi-Fi Only", SettingsSection.Downloads, "download quality wifi only notification", "Download Preferences"),
+    SettingSearchEntry("Download Storage Location & Usage", SettingsSection.Downloads, "download storage location usage clear", "Storage Location & Usage"),
     // Privacy
-    SettingSearchEntry("Clear Search & Watch History", SettingsSection.Privacy, "privacy search history watch history cache temp diagnostics"),
+    SettingSearchEntry("Privacy Controls", SettingsSection.Privacy, "privacy analytics diagnostics", "Privacy Controls"),
+    SettingSearchEntry("Clear Search & Watch History", SettingsSection.Privacy, "clear search history watch history cache temp", "Clear Data"),
     // Notifications
-    SettingSearchEntry("Notification Preferences", SettingsSection.Notifications, "notifications alerts updates new content downloads"),
+    SettingSearchEntry("Notification Preferences", SettingsSection.Notifications, "notifications alerts updates new content downloads", "Notification Preferences"),
     // Storage & Performance
-    SettingSearchEntry("120Hz High Refresh Rate & Performance Mode", SettingsSection.StoragePerformance, "120hz refresh rate fps battery balanced performance"),
-    SettingSearchEntry("Storage Usage & Clear Cache / Temp", SettingsSection.StoragePerformance, "storage cache size temp clear"),
-    SettingSearchEntry("Auto-Clear Cache When Limit Reached", SettingsSection.StoragePerformance, "auto clear cache limit mb gb storage"),
-    SettingSearchEntry("Battery Optimization Exemption", SettingsSection.StoragePerformance, "battery optimization background"),
+    SettingSearchEntry("120Hz High Refresh Rate & Performance Mode", SettingsSection.StoragePerformance, "120hz refresh rate fps battery balanced performance", "Display & Smoothness"),
+    SettingSearchEntry("Storage Usage & Clear Cache / Temp", SettingsSection.StoragePerformance, "storage cache size temp clear", "Storage Usage"),
+    SettingSearchEntry("Auto-Clear Cache When Limit Reached", SettingsSection.StoragePerformance, "auto clear cache limit mb gb storage", "Storage Usage"),
+    SettingSearchEntry("Battery Optimization Exemption", SettingsSection.StoragePerformance, "battery optimization background", "Battery Optimization"),
     // Extensions
-    SettingSearchEntry("Manage Sources & Repositories (.cs3)", SettingsSection.Extensions, "extensions plugins cs3 repo repository reload mirror jsdelivr"),
+    SettingSearchEntry("Manage Sources & Repositories (.cs3)", SettingsSection.Extensions, "extensions plugins cs3 repo repository reload", "Manage Sources & Repositories"),
+    SettingSearchEntry("Extension Settings & Mirror Fallback", SettingsSection.Extensions, "autoload repo updates mirror jsdelivr directory url", "Extension Settings"),
     // About & Account
-    SettingSearchEntry("App Update & What's New", SettingsSection.About, "update apk version check whats new changelog release notes"),
-    SettingSearchEntry("Email Cloud Account & Firebase Sync Setup", SettingsSection.About, "account email login cloud firebase firestore sync export import backup"),
-    SettingSearchEntry("Error Logs & Reset Settings", SettingsSection.About, "error logs reset default licenses terms privacy policy about")
+    SettingSearchEntry("App Update & What's New", SettingsSection.About, "update apk version check whats new changelog release notes", "App Update"),
+    SettingSearchEntry("Email Cloud Account & Firebase Sync Setup", SettingsSection.About, "account email login cloud firebase firestore sync export import backup", "Account & Cloud Sync"),
+    SettingSearchEntry("Legal, Licenses & Credits", SettingsSection.About, "licenses terms privacy policy about credits", "Legal & Credits")
 )
 
 private data class ConfirmAction(
@@ -369,6 +389,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var targetCard by remember { mutableStateOf(TargetSettingsCard()) }
 
     var showAuthDialog by remember { mutableStateOf(false) }
     var showCloudConfigDialog by remember { mutableStateOf(false) }
@@ -439,6 +460,7 @@ fun SettingsScreen(
     // Back button inside a Settings category returns to the Settings hub first
     BackHandler(enabled = activeSection != null) {
         activeSection = null
+        targetCard = TargetSettingsCard()
     }
 
     // Confirmation dialog for all destructive actions
@@ -692,68 +714,31 @@ fun SettingsScreen(
                 }
 
                 item(key = "search", contentType = "search") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextSecondary)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = CircleShape,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = ScoldColors.GlassFillElevated,
-                                unfocusedContainerColor = ScoldColors.GlassFill,
-                                focusedBorderColor = ScoldColors.Crimson.copy(alpha = 0.7f),
-                                unfocusedBorderColor = ScoldColors.Border,
-                                focusedTextColor = ScoldColors.TextPrimary,
-                                unfocusedTextColor = ScoldColors.TextPrimary,
-                                cursorColor = ScoldColors.Crimson
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        val qTrim = searchQuery.trim().lowercase(Locale.US)
-                        val suggestions = remember(qTrim) {
-                            if (qTrim.isEmpty()) {
-                                listOf("ColorOS", "Jelly", "Popup Pill", "Episode Image", "Cache Limit", "What's New")
-                            } else {
-                                ALL_SETTING_ENTRIES.filter { e ->
-                                    e.label.lowercase(Locale.US).contains(qTrim) ||
-                                        e.keywords.contains(qTrim) ||
-                                        e.section.title.lowercase(Locale.US).contains(qTrim)
-                                }.map { it.label.substringBefore(" (").trim() }.distinct().take(6)
-                            }
-                        }
-                        if (suggestions.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                suggestions.forEach { chip ->
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ScoldColors.GlassFill,
-                                        border = BorderStroke(0.7.dp, ScoldColors.Border),
-                                        modifier = Modifier.clickable { searchQuery = chip }
-                                    ) {
-                                        Text(
-                                            text = chip,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ScoldColors.TextSecondary,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search any setting…", color = ScoldColors.TextMuted, fontSize = 13.5.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ScoldColors.TextSecondary) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ScoldColors.TextSecondary)
                                 }
                             }
-                        }
-                    }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ScoldColors.GlassFillElevated,
+                            unfocusedContainerColor = ScoldColors.GlassFill,
+                            focusedBorderColor = ScoldColors.Crimson.copy(alpha = 0.7f),
+                            unfocusedBorderColor = ScoldColors.Border,
+                            focusedTextColor = ScoldColors.TextPrimary,
+                            unfocusedTextColor = ScoldColors.TextPrimary,
+                            cursorColor = ScoldColors.Crimson
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 // Direct matching setting entries while searching
@@ -776,7 +761,11 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .clickable { activeSection = entry.section }
+                                                .clickable {
+                                                    targetCard = TargetSettingsCard(entry.cardTitle, targetCard.token + 1)
+                                                    activeSection = entry.section
+                                                    searchQuery = ""
+                                                }
                                                 .padding(horizontal = 6.dp, vertical = 8.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
@@ -959,7 +948,11 @@ fun SettingsScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable { activeSection = item }
+                                                .clickable {
+                                                    targetCard = TargetSettingsCard()
+                                                    activeSection = item
+                                                    searchQuery = ""
+                                                }
                                                 .padding(horizontal = 15.dp, vertical = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(13.dp)
@@ -1076,7 +1069,10 @@ fun SettingsScreen(
                     GlassCircleButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
-                        onClick = { activeSection = null },
+                        onClick = {
+                            activeSection = null
+                            targetCard = TargetSettingsCard()
+                        },
                         size = 38.dp,
                         iconSize = 20.dp,
                         tint = ScoldColors.TextPrimary,
@@ -1098,6 +1094,7 @@ fun SettingsScreen(
                     topOffset = 12.dp,
                     modifier = Modifier.weight(1f)
                 ) {
+                CompositionLocalProvider(LocalTargetSettingsCard provides targetCard) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
@@ -1280,6 +1277,7 @@ fun SettingsScreen(
                     }
                 }
                 }
+                }
             }
         }
     }
@@ -1309,6 +1307,11 @@ private fun AppearanceSectionContent(
                     else Brush.linearGradient(listOf(ScoldColors.GlassFillElevated, ScoldColors.GlassFill))
                 ),
                 Triple(
+                    "Soft Glass",
+                    "Velvet · soft halo",
+                    Brush.verticalGradient(listOf(Color(0x36FFFFFF), Color(0x18E2E8F0)))
+                ),
+                Triple(
                     "Smoky Glass",
                     "Charcoal · silver rim",
                     Brush.verticalGradient(listOf(Color(0xE02D3036), Color(0xE61B1D21)))
@@ -1336,6 +1339,7 @@ private fun AppearanceSectionContent(
                             val previewFill = if (ScoldColors.isLightMode) {
                                 when (name) {
                                     "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
+                                    "Soft Glass" -> Brush.verticalGradient(listOf(Color(0xEEFFFFFF), Color(0xDCEEF2F8)))
                                     "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE4E8EE)))
                                     "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEF5F6F8), Color(0xE4E8EBEF)))
                                     else -> Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0xAAE2E8F0)))
@@ -1345,6 +1349,7 @@ private fun AppearanceSectionContent(
                                 selected && name == "Smoky Glass" -> Color.White.copy(alpha = 0.65f)
                                 selected -> ScoldColors.Crimson
                                 ScoldColors.isLightMode -> Color(0x220E121B)
+                                name == "Soft Glass" -> Color.White.copy(alpha = 0.34f)
                                 name == "Smoky Glass" -> Color.White.copy(alpha = 0.36f)
                                 name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.36f)
                                 name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.18f)
@@ -1376,13 +1381,14 @@ private fun AppearanceSectionContent(
                                             .background(
                                                 when (name) {
                                                     "Liquid Glass" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.5f)))
+                                                    "Soft Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color(0xFFDDE5F0).copy(alpha = 0.22f)))
                                                     "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xFF565960), Color(0xFF282B30)))
                                                     "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.12f)))
                                                     else -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
                                                 }
                                             )
                                             .let { m ->
-                                                if (name == "Smoky Glass") m.border(0.9.dp, Color.White.copy(alpha = 0.45f), CircleShape) else m
+                                                if (name == "Smoky Glass" || name == "Soft Glass") m.border(0.9.dp, Color.White.copy(alpha = 0.45f), CircleShape) else m
                                             }
                                     )
                                     if (selected) {
@@ -1418,6 +1424,9 @@ private fun AppearanceSectionContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -4204,23 +4213,18 @@ private fun AboutSectionContent(
             val whatsNewBody = if (info != null) {
                 info.fullNotes.ifBlank { info.summaryNote.ifBlank { "Performance improvements and bug fixes." } }
             } else {
-                buildString {
-                    appendLine("• Fullscreen edge-to-edge player with display cutout support")
-                    appendLine("• Hide Pause & Skip buttons while buffering/loading; no overlapping spinners")
-                    appendLine("• Fixed notification shade bleed & vertical brightness/volume slider glitches")
-                    appendLine("• Added ColorOS Fluid, ColorOS Pill, Neon Pulse & Frosted Glass seek bars")
-                    appendLine("• Added 8 Pause/Play & Skip button designs")
-                    appendLine("• Fixed TV Shows / Series loading & stopped series from appearing in Movies")
-                    appendLine("• Tap active source chip on Details to switch sources & pick streams")
-                    appendLine("• Added Hero Banner Poster Style & Keep Watching Episode Image option")
-                    appendLine("• Added 10 Popup Pill / Toast designs with live preview")
-                    appendLine("• Added 4 new Dock styles, 3 indicators & Jelly animation toggle")
-                    appendLine("• Upgraded Settings search with live suggestions & direct jumps")
-                    appendLine("• Detail page opens directly on Episodes tab & preserves page scroll positions")
-                    appendLine("• Added Auto-clear cache on limit in Storage & Performance")
-                    appendLine("• Added Size & Quality sorting inside player Sources tab")
-                    append("• Removed Google login; Email auth now uses Firebase Cloud Sync setup")
-                }
+                BuildConfig.RELEASE_NOTES
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n") { line ->
+                        when {
+                            line.startsWith("- ") -> "• " + line.removePrefix("- ")
+                            line.startsWith("* ") -> "• " + line.removePrefix("* ")
+                            else -> line
+                        }
+                    }
+                    .ifBlank { "Installed version v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})." }
             }
             AlertDialog(
                 onDismissRequest = { showWhatsNewDialog = false },
@@ -5286,10 +5290,32 @@ private fun ChipSelector(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    val target = LocalTargetSettingsCard.current
+    val isMatch = target.token > 0 && target.cardTitle.equals(title, ignoreCase = true)
+    val requester = remember { BringIntoViewRequester() }
+    var highlighted by remember(target.token, title) { mutableStateOf(false) }
+
+    LaunchedEffect(target.token, isMatch) {
+        if (isMatch) {
+            highlighted = true
+            delay(140L)
+            runCatching { requester.bringIntoView() }
+            delay(2100L)
+            highlighted = false
+        }
+    }
+
+    val cardShape = RoundedCornerShape(24.dp)
     com.scold.app.ui.components.LiquidGlassPanel(
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         cornerRadiusForSheen = 24.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .let { m ->
+                if (highlighted) m.border(1.8.dp, ScoldColors.CrimsonBright.copy(alpha = 0.85f), cardShape)
+                else m
+            }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(

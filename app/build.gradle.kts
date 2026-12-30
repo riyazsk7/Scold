@@ -36,8 +36,22 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 46
-        versionName = "3.20.0"
+        versionCode = 47
+        versionName = "3.21.0"
+
+        val releaseNotesFile = rootProject.file("RELEASE_NOTES.md")
+        val releaseNotesRaw = if (releaseNotesFile.exists()) {
+            releaseNotesFile.readText(Charsets.UTF_8).trim()
+        } else {
+            ""
+        }
+        val escapedReleaseNotes = releaseNotesRaw
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r\n", "\\n")
+            .replace("\n", "\\n")
+            .replace("\r", "\\n")
+        buildConfigField("String", "RELEASE_NOTES", "\"$escapedReleaseNotes\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

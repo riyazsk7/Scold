@@ -757,6 +757,11 @@ fun HomeScreen(
                     } else {
                         Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
                     }
+                    "Soft Glass" -> if (isLight) {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f)))
+                    }
                     "Smoky Glass" -> if (isLight) {
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
                     } else {
@@ -2448,39 +2453,123 @@ private fun HomeCategorySlidingPill(
     val surfaceStyle = ScoldColors.surfaceStyle
     val gradOn = ScoldColors.gradientsEnabled
     val glowOn = ScoldColors.glowEnabled
+    val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2f)
+    val sheenOn = ScoldColors.opticalSheenEnabled
+    val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
     val isAmoled = ScoldColors.isAmoledMode
+    val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
+    val warmTint = ScoldColors.GlassWarmTint
 
     val trackFill = when (surfaceStyle) {
         "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-        "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
-        "Frosted Glass" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(0.84f), ScoldColors.Surface.copy(0.80f)))
-        else -> if (isAmoled) Brush.verticalGradient(listOf(Color(0xE0050507), Color(0xEB000000)))
-        else Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(0.80f), ScoldColors.GlassWarmTint.copy(0.86f)))
+        "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color(0xFFE2E8F0).copy(alpha = 0.08f)))
+        }
+        "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
+        }
+        "Frosted Glass" -> Brush.verticalGradient(
+            listOf(ScoldColors.SurfaceElevated.copy(0.86f), ScoldColors.Surface.copy(0.80f))
+        )
+        else -> when { // Liquid Glass — adapts cleanly across Light/Dark/AMOLED/Light Translucent
+            isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x20E2E8F0)))
+            isAmoled -> Brush.verticalGradient(listOf(Color(0xDF060609), Color(0xEB000000)))
+            isLight -> Brush.verticalGradient(
+                listOf(
+                    ScoldColors.GlassFillElevated.copy(alpha = 0.88f),
+                    ScoldColors.Surface.copy(alpha = 0.78f),
+                    amber.copy(alpha = if (gradOn) 0.12f else 0f)
+                )
+            )
+            else -> Brush.verticalGradient(
+                listOf(
+                    ScoldColors.GlassFillElevated.copy(alpha = 0.78f),
+                    ScoldColors.Background.copy(alpha = if (gradOn) 0.62f else 0.74f),
+                    warmTint.copy(alpha = if (gradOn) 0.56f else 0.68f)
+                )
+            )
+        }
     }
-    val trackBorder = if (gradOn && glowOn) {
-        ScoldColors.buildGradientBrush(listOf(Color.White.copy(0.32f), ScoldColors.Crimson.copy(0.28f), Color.White.copy(0.18f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(0.24f), Color.White.copy(0.10f)))
+    val trackBorder = when (surfaceStyle) {
+        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.24f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
+        }
+        "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
+        } else {
+            Brush.linearGradient(listOf(Color.White.copy(0.40f), Color.White.copy(0.14f), Color.White.copy(0.28f)))
+        }
+        "Frosted Glass" -> Brush.verticalGradient(
+            listOf(pearl.copy(alpha = if (isLight) 0.86f else 0.28f), ScoldColors.Border)
+        )
+        else -> if (gradOn || sheenOn || glowOn) {
+            Brush.linearGradient(
+                listOf(
+                    pearl.copy(alpha = ((if (isLight) 0.94f else 0.52f) * refraction).coerceAtMost(0.95f)),
+                    amber.copy(alpha = (0.28f * refraction).coerceAtMost(0.48f)),
+                    if (glowOn && glowAmt > 0.04f) ScoldColors.Crimson.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f))
+                    else Color.White.copy(alpha = 0.12f),
+                    pearl.copy(alpha = ((if (isLight) 0.72f else 0.34f) * refraction).coerceAtMost(0.76f))
+                )
+            )
+        } else {
+            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+        }
     }
 
     val activePillFill = when {
         surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+        surfaceStyle == "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xFF1A1E26), Color(0xFF0F1218)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), Color(0xFFE6EBF5).copy(alpha = 0.80f)))
+        }
+        surfaceStyle == "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xFF20232A), Color(0xFF14161A)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCDCE1EA)))
+        }
         isLight -> Brush.verticalGradient(listOf(Color(0xFF14161C), Color(0xFF0A0C10)))
-        gradOn && glowOn -> ScoldColors.buildGradientBrush(listOf(Color.White, Color(0xFFE6EAF2)))
-        else -> Brush.verticalGradient(listOf(Color.White, Color(0xFFECEFF4)))
+        gradOn && glowOn -> ScoldColors.buildGradientBrush(listOf(pearl.copy(alpha = 0.96f), Color(0xFFE6EAF2).copy(alpha = 0.90f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFECEFF4).copy(alpha = 0.88f)))
+    }
+    val activePillRim = when {
+        surfaceStyle == "Solid" -> ScoldColors.Crimson.copy(alpha = 0.55f)
+        isLight -> Color.White.copy(alpha = 0.25f)
+        else -> Color.White.copy(alpha = 0.78f)
     }
     val activeTextInk = when {
         surfaceStyle == "Solid" -> Color.White
         isLight -> Color.White
         else -> Color(0xFF111318)
     }
+    val trackElev = when (surfaceStyle) {
+        "Solid" -> 4.dp
+        "Soft Glass" -> 12.dp
+        "Frosted Glass" -> 10.dp
+        else -> 14.dp
+    }
 
     Box(
         modifier = modifier
             .height(48.dp)
-            .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.50f)
+            .adaptiveShadow(elevation = trackElev, shape = CircleShape, ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f)
             .clip(CircleShape)
             .background(trackFill, CircleShape)
+            .let { m ->
+                if (sheenOn && surfaceStyle != "Solid") {
+                    m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = if (surfaceStyle == "Soft Glass") 0.26f else 0.20f, isLight = isLight)
+                } else m
+            }
             .border(0.95.dp, trackBorder, CircleShape)
             .padding(4.dp)
     ) {
@@ -2528,13 +2617,18 @@ private fun HomeCategorySlidingPill(
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .background(activePillFill, CircleShape)
-                        .border(0.8.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                        .let { m ->
+                            if (sheenOn && surfaceStyle != "Solid") {
+                                m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.24f, isLight = true)
+                            } else m
+                        }
+                        .border(0.85.dp, activePillRim, CircleShape)
                 )
             }
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 options.forEachIndexed { idx, label ->
                     val isSelected = if (isDragging) kotlin.math.round(dragPos).toInt() == idx else idx == selectedIndex
-                    val ink = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFD0D5DD)
+                    val ink = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFDCE1EA)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -2586,39 +2680,85 @@ private fun OttCategoryPillsBar(
         categories.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("Originals", "TV Shows", "Sports", "Movies") }
     }
 
-    val pillShape = RoundedCornerShape(settings.homeCategoryPillRadius.coerceIn(6, 28).dp)
+    val pillRadiusDp = settings.homeCategoryPillRadius.coerceIn(6, 28).dp
+    val pillShape = RoundedCornerShape(pillRadiusDp)
     val pillHeight = settings.homeCategoryPillHeight.coerceIn(30, 46).dp
     val alpha = settings.homeCategoryPillAlpha.coerceIn(0f, 0.85f)
     val isLight = ScoldColors.isLightMode
+    val surfaceStyle = ScoldColors.surfaceStyle
+    val gradOn = ScoldColors.gradientsEnabled
+    val glowOn = ScoldColors.glowEnabled
+    val sheenOn = ScoldColors.opticalSheenEnabled
+    val isAmoled = ScoldColors.isAmoledMode
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
     val style = settings.homeCategoryBarStyle
 
-    val baseFillColor = when (style) {
-        "Outline Only" -> Color.Transparent
-        "Solid Pills" -> if (isLight) Color(0xFFE6E9F0) else Color(0xFF23252C)
-        else -> if (isLight) Color(0xFF0E1117).copy(alpha = (alpha * 0.45f).coerceIn(0.06f, 0.40f))
-        else Color.White.copy(alpha = alpha.coerceIn(0f, 0.30f))
-    }
-    val selectedFillColor = when (style) {
-        "Outline Only" -> ScoldColors.Crimson.copy(alpha = 0.16f)
-        "Solid Pills" -> if (isLight) Color(0xFF111318) else Color.White
-        else -> Color.White.copy(alpha = if (isLight) 0.85f else 0.92f)
-    }
-    val unselectedBorder = if (settings.homeCategoryShowBorder) {
-        BorderStroke(
-            width = if (style == "Outline Only") 1.1.dp else 0.8.dp,
-            color = if (isLight) Color(0x330E1117) else Color.White.copy(alpha = 0.22f)
+    val baseFillBrush = when {
+        style == "Outline Only" -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        style == "Solid Pills" -> {
+            val c = if (isLight) Color(0xFFE6E9F0) else Color(0xFF23252C)
+            Brush.verticalGradient(listOf(c, c))
+        }
+        surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+        surfaceStyle == "Soft Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xE0FFFFFF), Color(0xCCEDF1F7)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = (alpha * 0.72f).coerceIn(0.10f, 0.22f)), Color(0xFFE2E8F0).copy(alpha = (alpha * 0.40f).coerceIn(0.06f, 0.14f))))
+        }
+        surfaceStyle == "Smoky Glass" -> if (isLight) {
+            Brush.verticalGradient(listOf(Color(0xE4F3F5F8), Color(0xD8E6E9EF)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xCC2A2D33), Color(0xD41B1D21)))
+        }
+        surfaceStyle == "Frosted Glass" -> Brush.verticalGradient(
+            listOf(ScoldColors.SurfaceElevated.copy(alpha = (alpha + 0.56f).coerceIn(0.65f, 0.92f)), ScoldColors.Surface.copy(alpha = (alpha + 0.50f).coerceIn(0.60f, 0.88f)))
         )
+        isAmoled -> Brush.verticalGradient(listOf(Color(0xDA060609), Color(0xE6000000)))
+        isLight -> Brush.verticalGradient(listOf(ScoldColors.GlassFillElevated.copy(alpha = 0.84f), ScoldColors.Surface.copy(alpha = 0.72f)))
+        else -> Brush.verticalGradient(
+            listOf(
+                ScoldColors.GlassFillElevated.copy(alpha = (alpha + 0.42f).coerceIn(0.36f, 0.78f)),
+                ScoldColors.GlassWarmTint.copy(alpha = (alpha + 0.34f).coerceIn(0.28f, 0.72f))
+            )
+        )
+    }
+    val selectedFillBrush = when {
+        style == "Outline Only" -> Brush.verticalGradient(listOf(ScoldColors.Crimson.copy(alpha = 0.18f), ScoldColors.Crimson.copy(alpha = 0.14f)))
+        style == "Solid Pills" -> {
+            val c = if (isLight) Color(0xFF111318) else Color.White
+            Brush.verticalGradient(listOf(c, c))
+        }
+        surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+        isLight -> Brush.verticalGradient(listOf(Color(0xFF14161C), Color(0xFF0A0C10)))
+        gradOn && glowOn -> ScoldColors.buildGradientBrush(listOf(pearl.copy(alpha = 0.96f), Color(0xFFE6EAF2).copy(alpha = 0.88f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFECEFF4).copy(alpha = 0.88f)))
+    }
+    val unselectedBorderBrush = if (settings.homeCategoryShowBorder) {
+        when (surfaceStyle) {
+            "Soft Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isLight) 0.92f else 0.34f), Color.White.copy(alpha = 0.08f)))
+            "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+            else -> if (gradOn && sheenOn) {
+                Brush.linearGradient(listOf(pearl.copy(alpha = if (isLight) 0.90f else 0.44f), amber.copy(alpha = 0.22f), pearl.copy(alpha = 0.20f)))
+            } else {
+                Brush.verticalGradient(listOf(if (isLight) Color(0x330E1117) else Color.White.copy(alpha = 0.24f), if (isLight) Color(0x180E1117) else Color.White.copy(alpha = 0.10f)))
+            }
+        }
     } else null
-    val selectedBorder = if (settings.homeCategoryShowBorder) {
-        BorderStroke(
-            width = 1.dp,
-            color = if (style == "Outline Only") ScoldColors.CrimsonBright else Color.White.copy(alpha = 0.85f)
+    val selectedBorderBrush = if (settings.homeCategoryShowBorder) {
+        Brush.verticalGradient(
+            listOf(
+                if (style == "Outline Only") ScoldColors.CrimsonBright else Color.White.copy(alpha = 0.88f),
+                if (style == "Outline Only") ScoldColors.Crimson else Color.White.copy(alpha = 0.45f)
+            )
         )
     } else null
 
     val unselectedTextColor = if (isLight) ScoldColors.TextPrimary else Color.White.copy(alpha = 0.94f)
     val selectedTextColor = when {
         style == "Outline Only" -> if (isLight) ScoldColors.Crimson else Color.White
+        surfaceStyle == "Solid" -> Color.White
+        isLight -> Color.White
         else -> Color(0xFF0F1116)
     }
 
@@ -2635,30 +2775,32 @@ private fun OttCategoryPillsBar(
             ) {
                 items(visibleList, key = { it }) { label ->
                     val isSelected = selectedCategory.equals(label, ignoreCase = true)
-                    Surface(
-                        shape = pillShape,
-                        color = if (isSelected) selectedFillColor else baseFillColor,
-                        border = if (isSelected) selectedBorder else unselectedBorder,
+                    Box(
                         modifier = Modifier
                             .height(pillHeight)
                             .clip(pillShape)
+                            .background(if (isSelected) selectedFillBrush else baseFillBrush, pillShape)
+                            .let { m ->
+                                if (sheenOn && style != "Outline Only" && surfaceStyle != "Solid") {
+                                    m.adaptiveGlassSheen(cornerRadius = pillRadiusDp, topAlpha = 0.18f, isLight = isLight && !isSelected)
+                                } else m
+                            }
+                            .let { m ->
+                                val b = if (isSelected) selectedBorderBrush else unselectedBorderBrush
+                                if (b != null) m.border(if (style == "Outline Only" && !isSelected) 1.1.dp else 0.85.dp, b, pillShape) else m
+                            }
                             .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) selectedTextColor else unselectedTextColor,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = label,
+                            color = if (isSelected) selectedTextColor else unselectedTextColor,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -2670,31 +2812,33 @@ private fun OttCategoryPillsBar(
             ) {
                 visibleList.forEach { label ->
                     val isSelected = selectedCategory.equals(label, ignoreCase = true)
-                    Surface(
-                        shape = pillShape,
-                        color = if (isSelected) selectedFillColor else baseFillColor,
-                        border = if (isSelected) selectedBorder else unselectedBorder,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(pillHeight)
                             .clip(pillShape)
+                            .background(if (isSelected) selectedFillBrush else baseFillBrush, pillShape)
+                            .let { m ->
+                                if (sheenOn && style != "Outline Only" && surfaceStyle != "Solid") {
+                                    m.adaptiveGlassSheen(cornerRadius = pillRadiusDp, topAlpha = 0.18f, isLight = isLight && !isSelected)
+                                } else m
+                            }
+                            .let { m ->
+                                val b = if (isSelected) selectedBorderBrush else unselectedBorderBrush
+                                if (b != null) m.border(if (style == "Outline Only" && !isSelected) 1.1.dp else 0.85.dp, b, pillShape) else m
+                            }
                             .liquidClickable(pressedScale = 0.94f, haptic = true) { onSelectCategory(label) }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) selectedTextColor else unselectedTextColor,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = label,
+                            color = if (isSelected) selectedTextColor else unselectedTextColor,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -2702,23 +2846,30 @@ private fun OttCategoryPillsBar(
 
         if (settings.homeCategoryShowChevron) {
             Box {
-                Surface(
-                    shape = CircleShape,
-                    color = baseFillColor,
-                    border = unselectedBorder,
+                Box(
                     modifier = Modifier
                         .size(pillHeight)
                         .clip(CircleShape)
-                        .liquidClickable(pressedScale = 0.92f, haptic = true) { menuExpanded = true }
+                        .background(baseFillBrush, CircleShape)
+                        .let { m ->
+                            if (sheenOn && style != "Outline Only" && surfaceStyle != "Solid") {
+                                m.adaptiveGlassSheen(cornerRadius = pillHeight / 2f, topAlpha = 0.20f, isLight = isLight)
+                            } else m
+                        }
+                        .let { m ->
+                            if (unselectedBorderBrush != null) {
+                                m.border(if (style == "Outline Only") 1.1.dp else 0.85.dp, unselectedBorderBrush, CircleShape)
+                            } else m
+                        }
+                        .liquidClickable(pressedScale = 0.92f, haptic = true) { menuExpanded = true },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "All categories",
-                            tint = unselectedTextColor,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "All categories",
+                        tint = unselectedTextColor,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,

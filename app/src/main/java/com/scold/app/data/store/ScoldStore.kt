@@ -147,7 +147,7 @@ class ScoldStore(context: Context) {
         raw.copy(
             themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
-                it == "Liquid Glass" || it == "Smoky Glass" || it == "Frosted Glass" || it == "Solid"
+                it == "Liquid Glass" || it == "Soft Glass" || it == "Smoky Glass" || it == "Frosted Glass" || it == "Solid"
             } ?: def.uiSurfaceStyle,
             gradientPreset = raw.gradientPreset?.ifBlank { def.gradientPreset } ?: def.gradientPreset,
             glassColorTone = raw.glassColorTone?.ifBlank { def.glassColorTone } ?: def.glassColorTone,
