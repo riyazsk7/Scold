@@ -1027,6 +1027,31 @@ fun PlayerOverlay(
             else -> request.providerName
         }
     }
+    val playerMetaLabel = remember(
+        activeStream?.qualityLabel,
+        request.providerName,
+        request.type,
+        request.season,
+        request.episode
+    ) {
+        val isSeries = (request.season != null && request.episode != null) ||
+            request.type.contains("series", ignoreCase = true) ||
+            request.type.contains("tv", ignoreCase = true) ||
+            request.type.contains("anime", ignoreCase = true) ||
+            request.type.contains("ova", ignoreCase = true) ||
+            request.type.contains("drama", ignoreCase = true)
+        buildList {
+            activeStream?.qualityLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
+            request.providerName.takeIf { it.isNotBlank() }?.let { add(it) }
+            if (isSeries) {
+                when {
+                    request.season != null && request.episode != null -> add("S${request.season} E${request.episode}")
+                    request.season != null -> add("S${request.season}")
+                    request.episode != null -> add("E${request.episode}")
+                }
+            }
+        }.joinToString(" · ")
+    }
 
     Box(
         modifier = Modifier
@@ -1514,7 +1539,9 @@ fun PlayerOverlay(
                                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                                     ) {
                                         com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.Center, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                        Text(episodeSubtitle, color = Color.White.copy(alpha = 0.78f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (playerMetaLabel.isNotBlank()) {
+                                            Text(playerMetaLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 } else {
                                     Spacer(Modifier.weight(1f))
@@ -1554,7 +1581,9 @@ fun PlayerOverlay(
                                     if (settings.playerShowTitleLogo) {
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
                                             com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                            Text(episodeSubtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (playerMetaLabel.isNotBlank()) {
+                                                Text(playerMetaLabel, color = Color.White.copy(alpha = 0.75f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                     }
                                 }
@@ -1589,21 +1618,20 @@ fun PlayerOverlay(
                                     }
                                     if (settings.playerShowTitleLogo) {
                                         Surface(
-                                            shape = CircleShape,
+                                            shape = RoundedCornerShape(22.dp),
                                             color = surfaceBg,
                                             border = borderStroke,
                                             modifier = Modifier
                                                 .widthIn(max = 320.dp)
                                                 .let { m -> if (design.useGlassSheen) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = false) else m }
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
-                                                com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.weight(1f, fill = false).height(24.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                                if (settings.playerShowQualityBadge && activeStream != null) {
-                                                    Text(activeStream.qualityLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                                com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 220.dp).height(24.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                                if (playerMetaLabel.isNotBlank()) {
+                                                    Text(playerMetaLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                         }
@@ -1644,23 +1672,13 @@ fun PlayerOverlay(
                                     if (settings.playerShowTitleLogo) {
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
                                             com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 190.dp).height(26.dp)) { Text(request.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                            Text(episodeSubtitle, color = Color(0xFFA78BFA), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (playerMetaLabel.isNotBlank()) {
+                                                Text(playerMetaLabel, color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (settings.playerShowQualityBadge && activeStream != null) {
-                                        Text(
-                                            activeStream.qualityLabel,
-                                            color = Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(0xFF7B5BF5).copy(alpha = 0.55f))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
                                     settings.playerTopIcons.forEach { id ->
                                         PlayerActionRegistry.get(id)?.let { spec ->
                                             TopBarIconButton(spec.icon, spec.label, iconTintFor(id)) { dispatchPlayerAction(id) }
@@ -1683,7 +1701,12 @@ fun PlayerOverlay(
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White.copy(0.88f), modifier = Modifier.size(20.dp))
                                     }
                                     if (settings.playerShowTitleLogo) {
-                                        com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 180.dp).height(24.dp)) { Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            com.scold.app.ui.components.ScoldLogoImage(url = request.logoUrl, title = request.title, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 180.dp).height(24.dp)) { Text(request.title.uppercase(), color = Color.White.copy(0.84f), fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                            if (playerMetaLabel.isNotBlank()) {
+                                                Text(playerMetaLabel, color = Color.White.copy(0.72f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1743,38 +1766,15 @@ fun PlayerOverlay(
                                                 ) {
                                                     Text(request.title.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text(episodeSubtitle, color = Color.White.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                                    if (design.showXRayTag) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .border(0.7.dp, Color(0xFF00A8E1).copy(0.65f), RoundedCornerShape(4.dp))
-                                                                .background(Color(0xFF00A8E1).copy(0.16f), RoundedCornerShape(4.dp))
-                                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text("X-Ray", color = Color(0xFF4CD3FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                                                        }
-                                                    }
-                                                    if (settings.playerShowRatingBadge && !request.contentRating.isNullOrBlank()) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .border(0.6.dp, Color.White.copy(0.45f), RoundedCornerShape(4.dp))
-                                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text(request.contentRating, color = Color.White.copy(0.9f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                                                        }
-                                                    }
-                                                    if (settings.playerShowQualityBadge) {
-                                                        activeStream?.qualityLabel?.let { q ->
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .border(0.6.dp, Color.White.copy(0.45f), RoundedCornerShape(4.dp))
-                                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                            ) {
-                                                                Text(q, color = Color.White.copy(0.9f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                                                            }
-                                                        }
-                                                    }
+                                                if (playerMetaLabel.isNotBlank()) {
+                                                    Text(
+                                                        text = playerMetaLabel,
+                                                        color = Color.White.copy(alpha = 0.82f),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
                                         }
@@ -2205,46 +2205,6 @@ fun PlayerOverlay(
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        // Buffering stall quick-recovery chip (visible even when controls auto-hide)
-        AnimatedVisibility(
-            visible = !isInPipMode && bufferingStalled && playerError == null && isPlayWhenReady,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = 80.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = PanelSurface,
-                border = BorderStroke(0.85.dp, ScoldColors.Warning.copy(alpha = 0.55f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Buffering slowly…", color = Color.White, fontSize = 11.5.sp)
-                    if (request.preloadedStreams.size > 1) {
-                        Text(
-                            "Switch Server",
-                            color = ScoldColors.CrimsonBright,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.clickable {
-                                triedServersCount = 1
-                                headerFallbackMode = 0
-                                audioTrackFallbackAttempted = false
-                                bufferingStalled = false
-                                activeStreamIndex = (activeStreamIndex + 1) % request.preloadedStreams.size
-                            }
-                        )
                     }
                 }
             }

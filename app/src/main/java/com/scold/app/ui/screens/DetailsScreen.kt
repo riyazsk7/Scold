@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +83,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -186,6 +189,8 @@ fun DetailsOverlay(
     onBatchDownload: (MediaDetails, List<EpisodeItem>, String, String) -> Unit = { _, _, _, _ -> },
     onGenreClick: (String) -> Unit = {},
     onSwitchProviderSearch: (String, String) -> Unit = { _, _ -> },
+    onSwitchSourceDirect: (String, String, Int?, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onLoadMoreRelated: () -> Unit = {},
     onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -305,16 +310,35 @@ fun DetailsOverlay(
                 var reverseEpisodes by remember { mutableStateOf(false) }
                 var plotExpanded by remember(details.url) { mutableStateOf(false) }
 
-                val tabs = remember(hasEpisodes, details.recommendations.isNotEmpty()) {
+                val relatedPool = remember(state.relatedItems, details.recommendations) {
+                    if (state.relatedItems.isNotEmpty()) state.relatedItems else details.recommendations
+                }
+                val hasRelatedTab = relatedPool.isNotEmpty() || state.isLoadingRelated || state.hasMoreRelated
+                val tabs = remember(hasEpisodes, hasRelatedTab) {
                     buildList {
                         add("Overview")
                         if (hasEpisodes) add("Episodes")
-                        if (details.recommendations.isNotEmpty()) add("Related")
+                        if (hasRelatedTab) add("Related")
                     }
                 }
                 var userSelectedTab by remember(details.url) { mutableStateOf(false) }
                 var activeTabIndex by remember(details.url) {
                     mutableIntStateOf(if (hasEpisodes) 1 else 0)
+                }
+                LaunchedEffect(listState, activeTabIndex, tabs, state.hasMoreRelated, state.isLoadingMoreRelated, state.isLoadingRelated) {
+                    snapshotFlow {
+                        val info = listState.layoutInfo
+                        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                        lastVisible to info.totalItemsCount
+                    }
+                        .collect { (last, total) ->
+                            if (tabs.getOrNull(activeTabIndex) == "Related" &&
+                                total > 0 && last >= (total - 3).coerceAtLeast(0) &&
+                                state.hasMoreRelated && !state.isLoadingMoreRelated && !state.isLoadingRelated
+                            ) {
+                                onLoadMoreRelated()
+                            }
+                        }
                 }
                 LaunchedEffect(hasEpisodes, tabs.size) {
                     if (!userSelectedTab && hasEpisodes) {
@@ -615,19 +639,27 @@ fun DetailsOverlay(
                                         }
                                     }
 
-                                    // Transparent crisp Title PNG Logo ONLY (never show fallback text title)
-                                    if (!details.logoUrl.isNullOrBlank()) {
-                                        ScoldLogoImage(
-                                            url = details.logoUrl,
-                                            title = details.title,
-                                            headers = details.posterHeaders,
-                                            alignment = Alignment.CenterStart,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(68.dp),
-                                            fallback = {}
-                                        )
-                                    }
+                                    // Transparent crisp Title PNG Logo; bold text ONLY when PNG is unavailable
+                                    ScoldLogoImage(
+                                        url = details.logoUrl,
+                                        title = details.title,
+                                        headers = details.posterHeaders,
+                                        alignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 38.dp, max = 68.dp),
+                                        fallback = {
+                                            Text(
+                                                text = details.title,
+                                                color = ScoldColors.TextPrimary,
+                                                fontSize = 22.sp,
+                                                lineHeight = 26.sp,
+                                                fontWeight = FontWeight.Black,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -1451,27 +1483,59 @@ fun DetailsOverlay(
                         }
 
                         "Related" -> {
-                            item(key = "related_grid") {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    details.recommendations.chunked(3).forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            if (relatedPool.isEmpty() && state.isLoadingRelated) {
+                                item(key = "related_loading") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 40.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = ScoldColors.CrimsonBright,
+                                            strokeWidth = 2.4.dp,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                val relatedRows = relatedPool.chunked(3)
+                                itemsIndexed(
+                                    items = relatedRows,
+                                    key = { rIdx, row -> "rel_row_${rIdx}_${row.firstOrNull()?.id.orEmpty()}" }
+                                ) { _, rowItems ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowItems.forEach { rec ->
+                                            MediaPosterCard(
+                                                item = rec,
+                                                showRatingBadge = state.settings.showRatingBadges,
+                                                onClick = { onRecommendationClick(rec) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                                if (state.isLoadingMoreRelated) {
+                                    item(key = "related_more_spinner") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 20.dp),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            rowItems.forEach { rec ->
-                                                MediaPosterCard(
-                                                    item = rec,
-                                                    showRatingBadge = state.settings.showRatingBadges,
-                                                    onClick = { onRecommendationClick(rec) },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            repeat(3 - rowItems.size) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
+                                            CircularProgressIndicator(
+                                                color = ScoldColors.CrimsonBright,
+                                                strokeWidth = 2.2.dp,
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -1617,26 +1681,34 @@ fun DetailsOverlay(
                                     ) {
                                         state.activeProviders.forEach { provider ->
                                             val isCur = provider.equals(details.providerName, ignoreCase = true)
+                                            val isSwitchingThis = state.isSwitchingSource && provider.equals(state.switchingTargetProvider, ignoreCase = true)
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = if (isCur) ScoldColors.Crimson.copy(alpha = 0.22f) else ScoldColors.GlassFill,
                                                 border = BorderStroke(
                                                     0.8.dp,
-                                                    if (isCur) ScoldColors.CrimsonBright.copy(alpha = 0.55f) else ScoldColors.Border
+                                                    if (isCur || isSwitchingThis) ScoldColors.CrimsonBright.copy(alpha = 0.55f) else ScoldColors.Border
                                                 ),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(14.dp))
-                                                    .clickable {
-                                                        showSwitchSourcePopup = false
+                                                    .clickable(enabled = !state.isSwitchingSource) {
                                                         if (isCur) {
+                                                            showSwitchSourcePopup = false
                                                             if (!primaryData.isNullOrBlank()) {
                                                                 onPlayClicked(details, primaryData, primaryEp, false, true)
                                                             } else {
                                                                 onTriggerPrimaryAction(mediaItem, false, true)
                                                             }
                                                         } else {
-                                                            onSwitchProviderSearch(details.title, provider)
+                                                            onSwitchSourceDirect(
+                                                                details.title,
+                                                                provider,
+                                                                details.year,
+                                                                details.type
+                                                            ) { found ->
+                                                                if (found) showSwitchSourcePopup = false
+                                                            }
                                                         }
                                                     }
                                             ) {
@@ -1650,23 +1722,33 @@ fun DetailsOverlay(
                                                     Text(
                                                         text = provider,
                                                         fontSize = 13.sp,
-                                                        fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                                        fontWeight = if (isCur || isSwitchingThis) FontWeight.Bold else FontWeight.Medium,
                                                         color = ScoldColors.TextPrimary
                                                     )
-                                                    if (isCur) {
-                                                        Text(
-                                                            text = "Active",
-                                                            fontSize = 10.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = ScoldColors.CrimsonBright
-                                                        )
-                                                    } else {
-                                                        Text(
-                                                            text = "Switch ›",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = ScoldColors.TextSecondary
-                                                        )
+                                                    when {
+                                                        isSwitchingThis -> {
+                                                            CircularProgressIndicator(
+                                                                color = ScoldColors.CrimsonBright,
+                                                                strokeWidth = 2.dp,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                        isCur -> {
+                                                            Text(
+                                                                text = "Active",
+                                                                fontSize = 10.5.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = ScoldColors.CrimsonBright
+                                                            )
+                                                        }
+                                                        else -> {
+                                                            Text(
+                                                                text = "Switch ›",
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = ScoldColors.TextSecondary
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

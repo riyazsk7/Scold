@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,9 +131,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -190,6 +193,20 @@ private enum class SettingsSection(
         "Live preview, hero, cards, badges & sections",
         Icons.Rounded.Home,
         "home screen preview hero cinematic editorial minimal card poster backdrop square radius rank numbers badges view more continue watching favorites sort categories"
+    ),
+    Search(
+        "Personalize",
+        "Search Screen",
+        "Live preview, search bar, grid & badges",
+        Icons.Rounded.Search,
+        "search screen preview bar style radius grid columns corner radius provider chips recent searches sort filter badges live typing"
+    ),
+    Library(
+        "Personalize",
+        "Library Screen",
+        "Live preview, grid/list layout, tabs & badges",
+        Icons.Rounded.Bookmark,
+        "library screen saved history downloads preview grid list layout columns corner radius tab counts sort row badges"
     ),
     Player(
         "Playback & Media",
@@ -273,6 +290,7 @@ private data class SettingSearchEntry(
 private val ALL_SETTING_ENTRIES = listOf(
     // Appearance
     SettingSearchEntry("UI Surface Theme (Liquid Glass / Soft Glass / Smoky / Frosted / Solid)", SettingsSection.Appearance, "ui surface theme soft glass liquid smoky frosted solid translucent blur", "UI Surface Theme"),
+    SettingSearchEntry("Background Image (Popular Movie Art / Custom Image)", SettingsSection.Appearance, "background image wallpaper popular movie character custom photo gallery blur opacity dim", "Background Image"),
     SettingSearchEntry("Theme & Mode (Dark / Light / AMOLED)", SettingsSection.Appearance, "theme mode dark light system amoled palette accent color", "Theme & Palette"),
     SettingSearchEntry("Glass Refraction & Style", SettingsSection.Appearance, "glass refraction translucent blur tone opacity surface border", "Theme & Palette"),
     SettingSearchEntry("Font Size & Density", SettingsSection.Appearance, "font size scale text density compact typography", "Typography & Layout"),
@@ -294,7 +312,6 @@ private val ALL_SETTING_ENTRIES = listOf(
     // Home Screen
     SettingSearchEntry("Show Hero Banner", SettingsSection.Home, "hero banner carousel home", "Hero Banner"),
     SettingSearchEntry("Hero Style (Showcase / Cinematic / Editorial / Minimal)", SettingsSection.Home, "hero style showcase cinematic editorial minimal", "Hero Banner"),
-    SettingSearchEntry("Hero Banner Poster Style (Wide / Portrait)", SettingsSection.Home, "hero banner poster wide backdrop portrait", "Hero Banner"),
     SettingSearchEntry("Hero Height & Vignette", SettingsSection.Home, "hero height compact standard immersive full vignette darkness", "Hero Banner"),
     SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval", "Hero Banner"),
     SettingSearchEntry("Hero Title Mode & Watch Now Button", SettingsSection.Home, "title mode logo text watch now button glass outline theme accent", "Hero Banner"),
@@ -303,8 +320,14 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10", "Card Design & Badges"),
     SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort liquid glass", "Categories Bar & Sorting"),
     SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title", "Categories Bar & Sorting"),
-    SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette", "Headers, Top Bar & Spacing"),
+    SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette auto hide brand logo", "Headers, Top Bar & Spacing"),
     SettingSearchEntry("Sections & Visibility", SettingsSection.Home, "continue watching watchlist favorites row visibility", "Sections & Visibility"),
+    // Search Screen
+    SettingSearchEntry("Search Bar Style & Corner Radius", SettingsSection.Search, "search bar style liquid glass solid outline radius preview", "Search Bar & Header"),
+    SettingSearchEntry("Search Grid Columns & Badges", SettingsSection.Search, "search grid columns poster corner radius rating provider badges default sort", "Results Grid & Badges"),
+    // Library Screen
+    SettingSearchEntry("Library Layout (Grid / List) & Default Tab", SettingsSection.Library, "library layout grid list saved history downloads default tab preview", "Layout & Tabs"),
+    SettingSearchEntry("Library Columns, Sort Row & Badges", SettingsSection.Library, "library columns corner radius tab counts sort row rating provider badges", "Cards & Badges"),
     // Video Player
     SettingSearchEntry("Player Layout Design (8 Layouts)", SettingsSection.Player, "player layout cinema glass stremio nuvio youtube netflix prime video minimal apple tv", "Player Design & Layout"),
     SettingSearchEntry("Pause/Play & Skip Button Design", SettingsSection.Player, "pause play skip button design classic solid glass ring minimal capsule split halo soft square outlined", "Player Design & Layout"),
@@ -936,6 +959,8 @@ fun SettingsScreen(
                                             SettingsSection.Appearance -> state.settings.uiSurfaceStyle
                                             SettingsSection.Dock -> state.settings.dockStyle
                                             SettingsSection.Home -> state.settings.homeHeroStyle
+                                            SettingsSection.Search -> state.settings.searchBarStyle
+                                            SettingsSection.Library -> state.settings.libraryLayoutMode
                                             SettingsSection.Player -> state.settings.playerLayoutStyle
                                             SettingsSection.Streaming -> state.settings.bufferingProfile
                                             SettingsSection.Downloads -> state.settings.downloadQuality
@@ -1102,7 +1127,13 @@ fun SettingsScreen(
                 ) {
                     when (section) {
                         SettingsSection.Appearance -> item {
-                            AppearanceSectionContent(state.settings, onUpdateSettings, onPreviewStartupAnimation)
+                            val popularArtUrls = remember(state.heroItems, state.homeSections) {
+                                (state.heroItems + state.homeSections.flatMap { it.items })
+                                    .mapNotNull { it.backgroundUrl?.takeIf { u -> u.isNotBlank() } ?: it.posterUrl?.takeIf { u -> u.isNotBlank() } }
+                                    .distinct()
+                                    .take(20)
+                            }
+                            AppearanceSectionContent(state.settings, popularArtUrls, onUpdateSettings, onPreviewStartupAnimation)
                         }
                         SettingsSection.Dock -> item {
                             DockSectionContent(state.settings, onUpdateSettings)
@@ -1134,6 +1165,12 @@ fun SettingsScreen(
                         }
                         SettingsSection.Home -> item {
                             HomeScreenSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Search -> item {
+                            SearchScreenSectionContent(state.settings, onUpdateSettings)
+                        }
+                        SettingsSection.Library -> item {
+                            LibraryScreenSectionContent(state.settings, onUpdateSettings)
                         }
                         SettingsSection.SubtitlesAudio -> item {
                             SubtitlesAudioSectionContent(state.settings, onUpdateSettings)
@@ -1287,6 +1324,7 @@ fun SettingsScreen(
 @Composable
 private fun AppearanceSectionContent(
     s: ScoldSettings,
+    popularArtUrls: List<String>,
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onPreviewStartupAnimation: () -> Unit = {}
 ) {
@@ -1430,6 +1468,196 @@ private fun AppearanceSectionContent(
                         }
                     }
                 }
+            }
+        }
+
+        SettingsCard("Background Image") {
+            val bgContext = LocalContext.current
+            val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        val dest = java.io.File(bgContext.filesDir, "custom_bg_${System.currentTimeMillis()}.jpg")
+                        bgContext.filesDir.listFiles()?.filter { it.name.startsWith("custom_bg_") }?.forEach { it.delete() }
+                        bgContext.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        if (dest.exists() && dest.length() > 0L) {
+                            onUpdate { it.copy(appBgImageMode = "Custom Image", appBgCustomImagePath = dest.absolutePath) }
+                        }
+                    }
+                }
+            }
+            Text(
+                "Set a popular movie character/hero image or your own photo behind the app with full opacity, blur, and dim control.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Background Source",
+                listOf("None", "Popular Movie Art", "Custom Image"),
+                s.appBgImageMode
+            ) { v ->
+                onUpdate { it.copy(appBgImageMode = v) }
+            }
+
+            if (s.appBgImageMode != "None") {
+                Spacer(Modifier.height(12.dp))
+                val previewModel: Any? = when (s.appBgImageMode) {
+                    "Custom Image" -> s.appBgCustomImagePath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
+                    "Popular Movie Art" -> if (popularArtUrls.isNotEmpty()) popularArtUrls[s.appBgPopularIndex.coerceAtLeast(0) % popularArtUrls.size] else null
+                    else -> null
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ScoldColors.Background)
+                        .border(0.9.dp, ScoldColors.Border, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (previewModel != null) {
+                        coil.compose.AsyncImage(
+                            model = previewModel,
+                            contentDescription = "Background preview",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .let { m ->
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && s.appBgBlurDp > 0f) {
+                                        m.blur(s.appBgBlurDp.coerceIn(0f, 32f).dp)
+                                    } else m
+                                }
+                                .graphicsLayer { alpha = s.appBgOpacity.coerceIn(0.05f, 0.85f) }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(ScoldColors.Background.copy(alpha = s.appBgDimAlpha.coerceIn(0f, 0.90f) * 0.7f))
+                        )
+                        Text(
+                            "Live Background Preview",
+                            color = ScoldColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            if (s.appBgImageMode == "Custom Image") "No photo selected yet" else "Load Home feed to browse movie art",
+                            color = ScoldColors.TextMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+
+                if (s.appBgImageMode == "Popular Movie Art" && popularArtUrls.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = (s.appBgPopularIndex - 1 + popularArtUrls.size) % popularArtUrls.size
+                                onUpdate { it.copy(appBgPopularIndex = next) }
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, ScoldColors.Border),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Prev Art", fontSize = 11.5.sp, color = ScoldColors.TextPrimary) }
+                        Button(
+                            onClick = {
+                                val next = (s.appBgPopularIndex + 1) % popularArtUrls.size
+                                onUpdate { it.copy(appBgPopularIndex = next) }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Next Movie Art", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(popularArtUrls) { idx, artUrl ->
+                            val selected = (s.appBgPopularIndex % popularArtUrls.size) == idx
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 66.dp, height = 44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        width = if (selected) 2.dp else 0.7.dp,
+                                        color = if (selected) ScoldColors.CrimsonBright else ScoldColors.Border,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onUpdate { it.copy(appBgPopularIndex = idx) } }
+                            ) {
+                                coil.compose.AsyncImage(
+                                    model = artUrl,
+                                    contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (s.appBgImageMode == "Custom Image") {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                imagePicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Choose Own Image", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        if (s.appBgCustomImagePath.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { java.io.File(s.appBgCustomImagePath).delete() }
+                                    onUpdate { it.copy(appBgCustomImagePath = "", appBgImageMode = "None") }
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(0.8.dp, ScoldColors.Border)
+                            ) { Text("Clear", fontSize = 12.sp, color = ScoldColors.TextPrimary) }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                SliderSettingRow(
+                    title = "Image Opacity",
+                    subtitle = "Visibility of the background artwork",
+                    value = s.appBgOpacity,
+                    valueRange = 0.05f..0.85f,
+                    valueLabel = "${(s.appBgOpacity * 100).roundToInt()}%"
+                ) { v -> onUpdate { it.copy(appBgOpacity = v) } }
+                SliderSettingRow(
+                    title = "Background Blur",
+                    subtitle = "Soften image details behind glass panels (Android 12+)",
+                    value = s.appBgBlurDp,
+                    valueRange = 0f..32f,
+                    valueLabel = "${s.appBgBlurDp.roundToInt()}dp"
+                ) { v -> onUpdate { it.copy(appBgBlurDp = v) } }
+                SliderSettingRow(
+                    title = "Darkness / Dim Scrim",
+                    subtitle = "Improves text contrast over bright artwork",
+                    value = s.appBgDimAlpha,
+                    valueRange = 0f..0.90f,
+                    valueLabel = "${(s.appBgDimAlpha * 100).roundToInt()}%"
+                ) { v -> onUpdate { it.copy(appBgDimAlpha = v) } }
             }
         }
 
@@ -2886,14 +3114,6 @@ private fun HomeScreenSectionContent(
                 onUpdate { it.copy(homeHeroStyle = v) }
             }
             Spacer(Modifier.height(10.dp))
-            ChipSelector(
-                "Hero Banner Poster Style",
-                listOf("Wide Backdrop", "Portrait"),
-                s.homeHeroPosterStyle
-            ) { v ->
-                onUpdate { it.copy(homeHeroPosterStyle = v) }
-            }
-            Spacer(Modifier.height(10.dp))
             ChipSelector("Hero Height", listOf("Compact", "Standard", "Immersive", "Full"), s.homeHeroHeight) { v ->
                 onUpdate { it.copy(homeHeroHeight = v) }
             }
@@ -3070,6 +3290,12 @@ private fun HomeScreenSectionContent(
             ToggleRow("Show Quick Search Button", "Show floating Search circle on Home top bar", s.homeShowSearchShortcut) { v ->
                 onUpdate { it.copy(homeShowSearchShortcut = v) }
             }
+            ToggleRow("Header Scroll Auto-Hide", "Animate Home header sliding up when scrolling down and revealing on scroll up", s.homeHeaderAutoHide) { v ->
+                onUpdate { it.copy(homeHeaderAutoHide = v) }
+            }
+            ToggleRow("Show Brand Logo", "Display the Scold logo mark in the Home top header", s.homeShowBrandLogo) { v ->
+                onUpdate { it.copy(homeShowBrandLogo = v) }
+            }
         }
 
         // 5. Sections & Visibility
@@ -3243,6 +3469,482 @@ private fun HomeScreenSectionContent(
             Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = ScoldColors.TextPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Reset Home Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// --- 3b. Search Screen Customization + Live Preview ---
+@Composable
+private fun SearchScreenSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Live Preview") {
+            SearchPreviewCard(s)
+        }
+
+        SettingsCard("Search Bar & Header") {
+            ChipSelector("Search Bar Style", listOf("Liquid Glass", "Solid", "Outline"), s.searchBarStyle) { v ->
+                onUpdate { it.copy(searchBarStyle = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            SliderSettingRow(
+                title = "Search Bar Corner Radius",
+                subtitle = "Shape from crisp rounded box to full pill",
+                value = s.searchBarRadius.toFloat(),
+                valueRange = 8f..32f,
+                valueLabel = "${s.searchBarRadius}dp"
+            ) { v -> onUpdate { it.copy(searchBarRadius = v.roundToInt()) } }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Show Source Count Badge", "Display active source count beside Search title", s.searchShowSourceBadge) { v ->
+                onUpdate { it.copy(searchShowSourceBadge = v) }
+            }
+            ToggleRow("Show Sort & Filter Button", "Display Sort & Filter pill in Search header", s.searchShowSortButton) { v ->
+                onUpdate { it.copy(searchShowSortButton = v) }
+            }
+            ToggleRow("Show Provider Chips", "Display horizontal source switcher chips", s.searchShowProviderChips) { v ->
+                onUpdate { it.copy(searchShowProviderChips = v) }
+            }
+            ToggleRow("Show Recent Searches", "Display recent search history chips when blank", s.searchShowRecentChips) { v ->
+                onUpdate { it.copy(searchShowRecentChips = v) }
+            }
+            ToggleRow("Show Result Count", "Display title count line above results grid", s.searchShowResultCount) { v ->
+                onUpdate { it.copy(searchShowResultCount = v) }
+            }
+        }
+
+        SettingsCard("Results Grid & Badges") {
+            ChipSelector("Grid Columns", listOf("2", "3", "4"), s.searchGridColumns.toString()) { v ->
+                onUpdate { it.copy(searchGridColumns = v.toIntOrNull() ?: 3) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector(
+                "Default Sort Order",
+                listOf("Default", "Latest Year", "Highest Rated", "Title (A–Z)", "Quality (4K→SD)"),
+                s.searchDefaultSort
+            ) { v -> onUpdate { it.copy(searchDefaultSort = v) } }
+            Spacer(Modifier.height(10.dp))
+            SliderSettingRow(
+                title = "Poster Corner Radius",
+                subtitle = "Rounded corners for Search poster cards",
+                value = s.searchCardCornerRadius.toFloat(),
+                valueRange = 6f..24f,
+                valueLabel = "${s.searchCardCornerRadius}dp"
+            ) { v -> onUpdate { it.copy(searchCardCornerRadius = v.roundToInt()) } }
+            ToggleRow("Show Rating Badges", "Display star rating on Search posters", s.searchShowRatingBadges) { v ->
+                onUpdate { it.copy(searchShowRatingBadges = v) }
+            }
+            ToggleRow("Show Provider Badges", "Display source name badge on Search posters", s.searchShowProviderBadges) { v ->
+                onUpdate { it.copy(searchShowProviderBadges = v) }
+            }
+        }
+
+        OutlinedButton(
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        searchBarStyle = "Liquid Glass",
+                        searchBarRadius = 28,
+                        searchGridColumns = 3,
+                        searchCardCornerRadius = 16,
+                        searchShowSourceBadge = true,
+                        searchShowSortButton = true,
+                        searchShowProviderChips = true,
+                        searchShowRecentChips = true,
+                        searchShowResultCount = true,
+                        searchShowRatingBadges = true,
+                        searchShowProviderBadges = true,
+                        searchDefaultSort = "Default"
+                    )
+                }
+            },
+            shape = CircleShape,
+            border = BorderStroke(0.9.dp, ScoldColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Reset Search Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SearchPreviewCard(s: ScoldSettings) {
+    val barShape = RoundedCornerShape(s.searchBarRadius.coerceIn(8, 32).dp)
+    val cardCorner = (s.searchCardCornerRadius.coerceIn(6, 24) * 0.65f).dp
+    val cols = s.searchGridColumns.coerceIn(2, 4)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(ScoldColors.Background.copy(alpha = 0.85f))
+            .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Search", color = ScoldColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                if (s.searchShowSourceBadge) {
+                    Text(
+                        "3 sources",
+                        color = ScoldColors.CrimsonBright,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ScoldColors.CrimsonSoft)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (s.searchShowSortButton) {
+                Text(
+                    "Sort & Filter",
+                    color = ScoldColors.TextPrimary,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ScoldColors.GlassFillElevated)
+                        .border(0.6.dp, ScoldColors.Border, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        val barMod = when (s.searchBarStyle) {
+            "Solid" -> Modifier.fillMaxWidth().clip(barShape).background(ScoldColors.SurfaceElevated, barShape)
+            "Outline" -> Modifier.fillMaxWidth().clip(barShape).border(1.dp, ScoldColors.Border, barShape)
+            else -> Modifier.fillMaxWidth().clip(barShape).background(ScoldColors.GlassFillElevated, barShape).border(0.75.dp, Color.White.copy(alpha = 0.28f), barShape)
+        }
+        Row(
+            modifier = barMod.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = ScoldColors.TextSecondary, modifier = Modifier.size(12.dp))
+            Text("Search movies, series…", color = ScoldColors.TextMuted, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.Close, null, tint = ScoldColors.TextMuted, modifier = Modifier.size(10.dp))
+        }
+        if (s.searchShowProviderChips) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("All", "4K HDHUB", "Movies4u").forEachIndexed { idx, label ->
+                    Text(
+                        label,
+                        fontSize = 8.sp,
+                        fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
+                        color = if (idx == 0) ScoldColors.TextPrimary else ScoldColors.TextSecondary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (idx == 0) ScoldColors.Crimson.copy(alpha = 0.25f) else ScoldColors.GlassFill)
+                            .border(0.5.dp, if (idx == 0) ScoldColors.CrimsonBright.copy(alpha = 0.6f) else ScoldColors.Border, CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                    )
+                }
+            }
+        }
+        if (s.searchShowRecentChips) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf("Dark", "Inception").forEach { t ->
+                    Text(
+                        "$t ×",
+                        fontSize = 7.5.sp,
+                        color = ScoldColors.TextMuted,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ScoldColors.GlassFill)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        if (s.searchShowResultCount) {
+            Text(
+                "120+ titles${if (s.searchDefaultSort != "Default") " • ${s.searchDefaultSort}" else ""}",
+                fontSize = 8.5.sp,
+                color = ScoldColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            repeat(cols) { idx ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(cardCorner))
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFF282D38), ScoldColors.Crimson.copy(alpha = 0.28f + idx * 0.06f)))
+                        )
+                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cardCorner))
+                ) {
+                    if (s.searchShowRatingBadges) {
+                        Text(
+                            "8.${idx + 1}",
+                            fontSize = 6.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xAA000000))
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (s.searchShowProviderBadges) {
+                        Text(
+                            "SRC",
+                            fontSize = 6.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(ScoldColors.Crimson.copy(alpha = 0.75f))
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- 3c. Library Screen Customization + Live Preview ---
+@Composable
+private fun LibraryScreenSectionContent(
+    s: ScoldSettings,
+    onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Live Preview") {
+            LibraryPreviewCard(s)
+        }
+
+        SettingsCard("Layout & Tabs") {
+            ChipSelector("Layout Mode", listOf("Grid", "List"), s.libraryLayoutMode) { v ->
+                onUpdate { it.copy(libraryLayoutMode = v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            val tabNames = listOf("Saved", "History", "Downloads")
+            ChipSelector("Default Tab", tabNames, tabNames.getOrElse(s.libraryDefaultTab) { "Saved" }) { v ->
+                onUpdate { it.copy(libraryDefaultTab = tabNames.indexOf(v).coerceIn(0, 2)) }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipSelector("Saved Sort Order", listOf("Newest", "Oldest"), s.savedSortOrder) { v ->
+                onUpdate { it.copy(savedSortOrder = v) }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow("Show Library Title", "Display 'Library' heading above segmented tabs", s.libraryShowHeaderTitle) { v ->
+                onUpdate { it.copy(libraryShowHeaderTitle = v) }
+            }
+            ToggleRow("Show Tab Counts", "Show item counts inside Saved / History / Downloads tabs", s.libraryShowTabCounts) { v ->
+                onUpdate { it.copy(libraryShowTabCounts = v) }
+            }
+            ToggleRow("Show Sort Row", "Display New Saved / Old Saved quick switch row", s.libraryShowSortRow) { v ->
+                onUpdate { it.copy(libraryShowSortRow = v) }
+            }
+        }
+
+        SettingsCard("Cards & Badges") {
+            if (s.libraryLayoutMode == "Grid") {
+                ChipSelector("Grid Columns", listOf("2", "3", "4"), s.libraryGridColumns.toString()) { v ->
+                    onUpdate { it.copy(libraryGridColumns = v.toIntOrNull() ?: 3) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            SliderSettingRow(
+                title = "Card Corner Radius",
+                subtitle = "Rounded corners for Library posters and list rows",
+                value = s.libraryCardCornerRadius.toFloat(),
+                valueRange = 6f..24f,
+                valueLabel = "${s.libraryCardCornerRadius}dp"
+            ) { v -> onUpdate { it.copy(libraryCardCornerRadius = v.roundToInt()) } }
+            ToggleRow("Show Rating Badges", "Display star rating on Saved titles", s.libraryShowRatingBadges) { v ->
+                onUpdate { it.copy(libraryShowRatingBadges = v) }
+            }
+            ToggleRow("Show Provider Badges", "Display source name on Saved titles", s.libraryShowProviderBadges) { v ->
+                onUpdate { it.copy(libraryShowProviderBadges = v) }
+            }
+        }
+
+        OutlinedButton(
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        libraryDefaultTab = 0,
+                        libraryLayoutMode = "Grid",
+                        libraryGridColumns = 3,
+                        libraryCardCornerRadius = 16,
+                        libraryShowHeaderTitle = true,
+                        libraryShowSortRow = true,
+                        libraryShowTabCounts = false,
+                        libraryShowProgressBar = true,
+                        libraryShowRatingBadges = true,
+                        libraryShowProviderBadges = true,
+                        savedSortOrder = "Newest"
+                    )
+                }
+            },
+            shape = CircleShape,
+            border = BorderStroke(0.9.dp, ScoldColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Reset Library Defaults", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun LibraryPreviewCard(s: ScoldSettings) {
+    val cardCorner = (s.libraryCardCornerRadius.coerceIn(6, 24) * 0.65f).dp
+    val cols = s.libraryGridColumns.coerceIn(2, 4)
+    val tabs = if (s.libraryShowTabCounts) listOf("Saved (12)", "History (5)", "DL (2)") else listOf("Saved", "History", "Downloads")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(ScoldColors.Background.copy(alpha = 0.85f))
+            .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (s.libraryShowHeaderTitle) {
+            Text("Library", color = ScoldColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(ScoldColors.GlassFill)
+                .border(0.6.dp, ScoldColors.Border, CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val active = idx == s.libraryDefaultTab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (active) ScoldColors.TextPrimary else Color.Transparent)
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        fontSize = 8.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) ScoldColors.Background else ScoldColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        if (s.libraryShowSortRow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Hold a poster to select", color = ScoldColors.TextMuted, fontSize = 7.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Newest", "Oldest").forEach { o ->
+                        val active = s.savedSortOrder == o
+                        Text(
+                            if (o == "Newest") "New Saved" else "Old Saved",
+                            fontSize = 7.sp,
+                            color = if (active) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) ScoldColors.Crimson.copy(alpha = 0.2f) else ScoldColors.GlassFill)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (s.libraryLayoutMode == "List") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(2) { idx ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(cardCorner))
+                            .background(ScoldColors.GlassFill)
+                            .border(0.6.dp, ScoldColors.Border, RoundedCornerShape(cardCorner))
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 28.dp, height = 40.dp)
+                                .clip(RoundedCornerShape((cardCorner.value * 0.7f).dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF282D38), ScoldColors.Crimson.copy(alpha = 0.35f))))
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Saved Title ${idx + 1}", color = ScoldColors.TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            val meta = buildList {
+                                if (s.libraryShowProviderBadges) add("4K HDHUB")
+                                add("2025")
+                                if (s.libraryShowRatingBadges) add("★ 8.${idx + 4}")
+                            }.joinToString(" · ")
+                            Text(meta, color = ScoldColors.TextSecondary, fontSize = 7.5.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                repeat(cols) { idx ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(cardCorner))
+                            .background(
+                                Brush.verticalGradient(listOf(Color(0xFF282D38), ScoldColors.Crimson.copy(alpha = 0.30f + idx * 0.05f)))
+                            )
+                            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cardCorner))
+                    ) {
+                        if (s.libraryShowRatingBadges) {
+                            Text(
+                                "8.${idx + 2}",
+                                fontSize = 6.5.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(3.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xAA000000))
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                            )
+                        }
+                        if (s.libraryShowProviderBadges) {
+                            Text(
+                                "SRC",
+                                fontSize = 6.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(3.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(ScoldColors.Crimson.copy(alpha = 0.75f))
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

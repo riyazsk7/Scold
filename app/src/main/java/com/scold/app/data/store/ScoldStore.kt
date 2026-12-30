@@ -343,7 +343,28 @@ class ScoldStore(context: Context) {
                     "Cinema Slash", "Emblem Badge", "Crown Minimal", "Neon Outline",
                     "Film Ticket", "Apex Mono", "Aperture Mark", "Gold Crest"
                 )
-            } ?: def.homeBrandStyle
+            } ?: def.homeBrandStyle,
+            appBgImageMode = raw.appBgImageMode?.takeIf {
+                it in setOf("None", "Popular Movie Art", "Custom Image")
+            } ?: def.appBgImageMode,
+            appBgCustomImagePath = raw.appBgCustomImagePath ?: "",
+            appBgPopularIndex = raw.appBgPopularIndex.coerceAtLeast(0),
+            appBgOpacity = if (raw.appBgOpacity <= 0f) def.appBgOpacity else raw.appBgOpacity.coerceIn(0.05f, 0.85f),
+            appBgBlurDp = raw.appBgBlurDp.coerceIn(0f, 32f),
+            appBgDimAlpha = raw.appBgDimAlpha.coerceIn(0f, 0.90f),
+            searchBarStyle = raw.searchBarStyle?.takeIf {
+                it in setOf("Liquid Glass", "Solid", "Outline")
+            } ?: def.searchBarStyle,
+            searchBarRadius = if (raw.searchBarRadius <= 0) def.searchBarRadius else raw.searchBarRadius.coerceIn(8, 32),
+            searchGridColumns = if (raw.searchGridColumns <= 0) def.searchGridColumns else raw.searchGridColumns.coerceIn(2, 4),
+            searchCardCornerRadius = if (raw.searchCardCornerRadius <= 0) def.searchCardCornerRadius else raw.searchCardCornerRadius.coerceIn(6, 24),
+            searchDefaultSort = raw.searchDefaultSort?.ifBlank { def.searchDefaultSort } ?: def.searchDefaultSort,
+            libraryDefaultTab = raw.libraryDefaultTab.coerceIn(0, 2),
+            libraryLayoutMode = raw.libraryLayoutMode?.takeIf {
+                it in setOf("Grid", "List")
+            } ?: def.libraryLayoutMode,
+            libraryGridColumns = if (raw.libraryGridColumns <= 0) def.libraryGridColumns else raw.libraryGridColumns.coerceIn(2, 4),
+            libraryCardCornerRadius = if (raw.libraryCardCornerRadius <= 0) def.libraryCardCornerRadius else raw.libraryCardCornerRadius.coerceIn(6, 24)
         )
     }.getOrElse { ScoldSettings() }
 

@@ -863,6 +863,86 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         return out
     }
 
+    /**
+     * Fetches genuinely related movies or series matching the current title's genres & type
+     * with unlimited pagination via Cinemeta's public zero-API-key catalog.
+     */
+    suspend fun fetchRelatedCatalogPage(
+        title: String,
+        type: String,
+        tags: List<String>,
+        page: Int
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        val kind = if (isSeriesType(type)) "series" else "movie"
+        val normSelf = normalizeKey(title)
+        val cleanGenres = tags.map { it.trim() }
+            .filter { it.length in 3..24 && !it.equals("All", true) }
+            .distinct()
+        val cinemetaGenres = setOf(
+            "Action", "Adventure", "Animation", "Biography", "Comedy", "Crime",
+            "Documentary", "Drama", "Family", "Fantasy", "History", "Horror",
+            "Music", "Musical", "Mystery", "Romance", "Sci-Fi", "Science Fiction",
+            "Sport", "Thriller", "War", "Western"
+        )
+        val mappedGenres = cleanGenres.mapNotNull { g ->
+            when {
+                g.equals("Science Fiction", true) -> "Sci-Fi"
+                g.equals("SciFi", true) -> "Sci-Fi"
+                else -> cinemetaGenres.firstOrNull { it.equals(g, ignoreCase = true) }
+            }
+        }.distinct()
+
+        val skip = ((page - 1).coerceAtLeast(0)) * 20
+        val targets = if (mappedGenres.isNotEmpty()) {
+            // Cycle across title's genres so deep scrolling keeps delivering fresh related items
+            val primary = mappedGenres[(page - 1).coerceAtLeast(0) % mappedGenres.size]
+            val secondary = mappedGenres.getOrNull(page % mappedGenres.size)
+            listOfNotNull(primary, secondary.takeIf { it != primary })
+        } else {
+            listOf("")
+        }
+
+        val collected = mutableListOf<MediaItem>()
+        for (genre in targets) {
+            val url = if (genre.isNotBlank()) {
+                "https://v3-cinemeta.strem.io/catalog/$kind/top/genre=${encode(genre)}&skip=$skip.json"
+            } else {
+                "https://v3-cinemeta.strem.io/catalog/$kind/top/skip=$skip.json"
+            }
+            val metas = getJson(url, timeoutSec = 6L)?.asJsonObjectOrNull()?.getAsJsonArray("metas") ?: continue
+            for (el in metas) {
+                val obj = el.asJsonObjectOrNull() ?: continue
+                val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: continue
+                if (normSelf.isNotBlank() && normalizeKey(name) == normSelf) continue
+                val imdbId = obj.str("id")?.takeIf { it.isNotBlank() } ?: continue
+                val poster = normalizeImageUrl(obj.str("poster"))
+                    ?: "https://images.metahub.space/poster/medium/$imdbId/img"
+                val bg = normalizeImageUrl(obj.str("background"))
+                    ?: "https://images.metahub.space/background/medium/$imdbId/img"
+                val year = obj.str("releaseInfo")?.let {
+                    Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
+                }
+                val rating = obj.str("imdbRating")?.takeIf { it.isNotBlank() && it != "0" }
+                val genres = obj.getAsJsonArray("genres")?.mapNotNull { it.asStringOrNull() }.orEmpty()
+                collected.add(
+                    MediaItem(
+                        title = name,
+                        url = "cinemeta://$kind/$imdbId",
+                        providerName = "Related",
+                        type = if (kind == "series") "Series" else "Movie",
+                        posterUrl = poster,
+                        backgroundUrl = bg,
+                        year = year,
+                        rating = rating,
+                        plot = obj.str("description"),
+                        tags = genres
+                    )
+                )
+            }
+        }
+        collected.distinctBy { normalizeKey(it.title) }
+    }
+
     companion object {
         fun normalizeImageUrl(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()

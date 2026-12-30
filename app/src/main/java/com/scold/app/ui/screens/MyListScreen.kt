@@ -111,12 +111,13 @@ fun MyListScreen(
     onRefresh: () -> Unit = {},
     onTabChanged: (Int) -> Unit = {}
 ) {
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    val s = state.settings
+    var selectedTab by remember { mutableIntStateOf((if (tabRequestToken > 0) initialTab else s.libraryDefaultTab).coerceIn(0, 2)) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
     var selectedPlaylistMediaId by remember { mutableStateOf<String?>(null) }
     var selectedSavedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val isSelectingSaved = selectedTab == 0 && selectedSavedIds.isNotEmpty()
-    val savedSort = state.settings.savedSortOrder
+    val savedSort = s.savedSortOrder
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     androidx.compose.runtime.LaunchedEffect(tabRequestToken) {
@@ -171,16 +172,28 @@ fun MyListScreen(
             .fillMaxSize()
             .then(if (embeddedInProfile) Modifier else Modifier.statusBarsPadding())
     ) {
-        if (!embeddedInProfile) {
+        if (!embeddedInProfile && s.libraryShowHeaderTitle) {
             Text(
                 "Library",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
             )
+        } else if (!embeddedInProfile) {
+            Spacer(Modifier.height(10.dp))
         }
 
-        // Clean 3-section segmented pill bar (NO brackets!) with smooth sliding pill
-        val tabLabels = listOf("Saved", "History", "Downloads")
+        // Clean 3-section segmented pill bar with optional counts and smooth sliding pill
+        val tabLabels = remember(s.libraryShowTabCounts, state.myList.size, state.continueWatching.size, state.downloads.size) {
+            if (s.libraryShowTabCounts) {
+                listOf(
+                    "Saved (${state.myList.size})",
+                    "History (${state.continueWatching.size})",
+                    "Downloads (${state.downloads.size})"
+                )
+            } else {
+                listOf("Saved", "History", "Downloads")
+            }
+        }
         val animTabPos by androidx.compose.animation.core.animateFloatAsState(
             targetValue = selectedTab.toFloat(),
             animationSpec = com.scold.app.ui.components.LiquidMotion.SpringDockStretch,
@@ -221,7 +234,7 @@ fun MyListScreen(
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 12.5.sp,
+                                fontSize = if (s.libraryShowTabCounts) 11.5.sp else 12.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
                                 textAlign = TextAlign.Center,
@@ -341,76 +354,66 @@ fun MyListScreen(
                         }
                         Column(modifier = Modifier.fillMaxSize()) {
                             // New / Old saved sorting row
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (isSelectingSaved) "Tap posters to toggle" else "Hold a poster to select",
-                                    fontSize = 11.5.sp,
-                                    color = ScoldColors.TextMuted
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("Newest", "Oldest").forEach { order ->
-                                        val active = savedSort == order
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(if (active) ScoldColors.Crimson.copy(alpha = 0.24f) else ScoldColors.GlassFill)
-                                                .border(
-                                                    0.8.dp,
-                                                    if (active) ScoldColors.CrimsonBright.copy(alpha = 0.7f) else ScoldColors.Border,
-                                                    CircleShape
+                            if (s.libraryShowSortRow) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (isSelectingSaved) "Tap posters to toggle" else "Hold a poster to select",
+                                        fontSize = 11.5.sp,
+                                        color = ScoldColors.TextMuted
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("Newest", "Oldest").forEach { order ->
+                                            val active = savedSort == order
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(if (active) ScoldColors.Crimson.copy(alpha = 0.24f) else ScoldColors.GlassFill)
+                                                    .border(
+                                                        0.8.dp,
+                                                        if (active) ScoldColors.CrimsonBright.copy(alpha = 0.7f) else ScoldColors.Border,
+                                                        CircleShape
+                                                    )
+                                                    .clickable { onUpdateSortOrder(order) }
+                                                    .padding(horizontal = 11.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (order == "Newest") "New Saved" else "Old Saved",
+                                                    color = if (active) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
-                                                .clickable { onUpdateSortOrder(order) }
-                                                .padding(horizontal = 11.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = if (order == "Newest") "New Saved" else "Old Saved",
-                                                color = if (active) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            }
                                         }
                                     }
                                 }
                             }
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(state.settings.posterGridColumns.coerceIn(2, 4)),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                items(sortedSaved, key = { it.id }, contentType = { "saved_poster" }) { item ->
-                                    val isSelected = item.id in selectedSavedIds
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .border(
-                                                width = if (isSelected) 2.dp else 0.dp,
-                                                color = if (isSelected) ScoldColors.CrimsonBright else Color.Transparent,
-                                                shape = RoundedCornerShape(16.dp)
-                                            )
-                                    ) {
-                                        MediaPosterCard(
-                                            item = item,
-                                            onClick = {},
-                                            showProviderBadge = state.settings.showProviderBadges,
-                                            showRatingBadge = state.settings.showRatingBadges,
-                                            imageSizePx = 380
-                                        )
-                                        // Gesture overlay reliably handles both tap & long-press for Saved multi-select
-                                        Box(
+                            val libCorner = s.libraryCardCornerRadius.coerceIn(6, 24).dp
+                            if (s.libraryLayoutMode == "List") {
+                                androidx.compose.foundation.lazy.LazyColumn(
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    items(sortedSaved, key = { it.id }, contentType = { "saved_list" }) { item ->
+                                        val isSelected = item.id in selectedSavedIds
+                                        Row(
                                             modifier = Modifier
-                                                .matchParentSize()
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(libCorner))
+                                                .background(if (isSelected) ScoldColors.Crimson.copy(alpha = 0.16f) else ScoldColors.GlassFill)
+                                                .border(
+                                                    width = if (isSelected) 1.5.dp else 0.75.dp,
+                                                    color = if (isSelected) ScoldColors.CrimsonBright else ScoldColors.Border,
+                                                    shape = RoundedCornerShape(libCorner)
+                                                )
                                                 .combinedClickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
                                                     onClick = {
                                                         if (selectedSavedIds.isNotEmpty()) {
                                                             selectedSavedIds = if (isSelected) selectedSavedIds - item.id
@@ -425,25 +428,111 @@ fun MyListScreen(
                                                         else selectedSavedIds + item.id
                                                     }
                                                 )
-                                        )
-                                        if (isSelectingSaved) {
+                                                .padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ScoldImage(
+                                                url = item.posterUrl ?: item.backgroundUrl,
+                                                headers = item.posterHeaders,
+                                                contentDescription = item.title,
+                                                sizePx = 220,
+                                                modifier = Modifier
+                                                    .width(56.dp)
+                                                    .aspectRatio(2f / 3f)
+                                                    .clip(RoundedCornerShape((libCorner.value * 0.75f).dp))
+                                            )
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(
+                                                    text = item.title,
+                                                    color = ScoldColors.TextPrimary,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val meta = buildList {
+                                                    if (s.libraryShowProviderBadges && item.providerName.isNotBlank()) add(item.providerName)
+                                                    if (item.year != null) add(item.year.toString())
+                                                    if (s.libraryShowRatingBadges && !item.rating.isNullOrBlank()) add("★ ${item.rating}")
+                                                }.joinToString(" · ")
+                                                if (meta.isNotBlank()) {
+                                                    Text(meta, color = ScoldColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1)
+                                                }
+                                            }
+                                            if (isSelectingSaved && isSelected) {
+                                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ScoldColors.CrimsonBright, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(s.libraryGridColumns.coerceIn(2, 4)),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    items(sortedSaved, key = { it.id }, contentType = { "saved_poster" }) { item ->
+                                        val isSelected = item.id in selectedSavedIds
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(libCorner))
+                                                .border(
+                                                    width = if (isSelected) 2.dp else 0.dp,
+                                                    color = if (isSelected) ScoldColors.CrimsonBright else Color.Transparent,
+                                                    shape = RoundedCornerShape(libCorner)
+                                                )
+                                        ) {
+                                            MediaPosterCard(
+                                                item = item,
+                                                onClick = {},
+                                                showProviderBadge = s.libraryShowProviderBadges,
+                                                showRatingBadge = s.libraryShowRatingBadges,
+                                                imageSizePx = 380
+                                            )
+                                            // Gesture overlay reliably handles both tap & long-press for Saved multi-select
                                             Box(
                                                 modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(7.dp)
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) ScoldColors.CrimsonBright else Color(0x990A0C12))
-                                                    .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = Color(0xFF0A0C12),
-                                                        modifier = Modifier.size(14.dp)
+                                                    .matchParentSize()
+                                                    .combinedClickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                        onClick = {
+                                                            if (selectedSavedIds.isNotEmpty()) {
+                                                                selectedSavedIds = if (isSelected) selectedSavedIds - item.id
+                                                                else selectedSavedIds + item.id
+                                                            } else {
+                                                                onItemClick(item)
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            runCatching { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                                                            selectedSavedIds = if (isSelected) selectedSavedIds - item.id
+                                                            else selectedSavedIds + item.id
+                                                        }
                                                     )
+                                            )
+                                            if (isSelectingSaved) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(7.dp)
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isSelected) ScoldColors.CrimsonBright else Color(0x990A0C12))
+                                                        .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = Color(0xFF0A0C12),
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

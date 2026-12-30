@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -322,6 +323,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     val showDetails = state.selectedDetails != null || state.isLoadingDetails || state.detailsError != null
     val showPlayer = state.playerRequest != null
     val showSectionPage = state.activeHomeSectionPage != null
+    var isSearchSortSheetOpen by remember { mutableStateOf(false) }
 
     val hostActivity = context as? android.app.Activity
     LaunchedEffect(showPlayer, state.settings.fullscreenOrientation, state.settings.highRefreshRate120Hz) {
@@ -378,6 +380,59 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
     Box(modifier = Modifier.fillMaxSize()) {
         // Ultra-realistic adaptive Liquid Glass ambient backdrop across every page
         LiquidAtmosphereBackdrop(subtleOrbs = true)
+        // Optional Popular Movie Art / User Custom Image background layer (Appearance settings)
+        val bgMode = state.settings.appBgImageMode
+        if (bgMode != "None" && !showPlayer) {
+            val popularPool = remember(state.heroItems, state.homeSections) {
+                (state.heroItems + state.homeSections.flatMap { it.items })
+                    .mapNotNull { it.backgroundUrl?.takeIf { u -> u.isNotBlank() } ?: it.posterUrl?.takeIf { u -> u.isNotBlank() } }
+                    .distinct()
+                    .take(20)
+            }
+            val bgSource: Any? = when (bgMode) {
+                "Custom Image" -> state.settings.appBgCustomImagePath
+                    .takeIf { it.isNotBlank() }
+                    ?.let { java.io.File(it) }
+                    ?.takeIf { it.exists() }
+                "Popular Movie Art" -> if (popularPool.isNotEmpty()) {
+                    popularPool[state.settings.appBgPopularIndex.coerceAtLeast(0) % popularPool.size]
+                } else null
+                else -> null
+            }
+            if (bgSource != null) {
+                val bgBlur = state.settings.appBgBlurDp.coerceIn(0f, 32f).dp
+                val bgAlpha = state.settings.appBgOpacity.coerceIn(0.05f, 0.85f)
+                val bgDim = state.settings.appBgDimAlpha.coerceIn(0f, 0.90f)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    coil.compose.AsyncImage(
+                        model = bgSource,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .let { m ->
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && bgBlur > 0.dp) {
+                                    m.blur(bgBlur)
+                                } else m
+                            }
+                            .graphicsLayer { alpha = bgAlpha }
+                    )
+                    if (bgDim > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to ScoldColors.Background.copy(alpha = bgDim * 0.72f),
+                                        0.5f to ScoldColors.Background.copy(alpha = bgDim * 0.52f),
+                                        1f to ScoldColors.Background.copy(alpha = bgDim)
+                                    )
+                                )
+                        )
+                    }
+                }
+            }
+        }
 
         AnimatedContent(
             targetState = currentTab,
@@ -490,6 +545,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
                     initialGenre = pendingSearchGenre,
                     genreRequestToken = searchGenreToken,
+                    onSortPanelVisibilityChanged = { isSearchSortSheetOpen = it },
                     gridState = searchGridState
                 )
 
@@ -686,7 +742,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         }
 
         // Optional Bottom Black Vignette behind the floating dock
-        val showDockChrome = !showDetails && !showPlayer && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
+        val showDockChrome = !showDetails && !showPlayer && !showSectionPage && !isSearchSortSheetOpen && state.castProfile == null && subOverlay == SubOverlay.None
         AnimatedVisibility(
             visible = showDockChrome && state.settings.homeShowBottomVignette,
             enter = fadeIn(tween(200)),
@@ -778,7 +834,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onStreamSelected = viewModel::startPlayback,
                 onStreamDownload = viewModel::startDownload,
                 onDismissStreamPicker = viewModel::dismissStreamPicker,
-                onRecommendationClick = viewModel::openDetails,
+                onRecommendationClick = viewModel::openRelatedItem,
                 onCastClick = viewModel::openCastProfile,
                 onScanEpisodeStreams = viewModel::scanEpisodeStreamsForBatch,
                 onBatchDownload = viewModel::startBatchDownload,
@@ -795,6 +851,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     viewModel.performSearch()
                     currentTab = ScoldTab.Search
                 },
+                onSwitchSourceDirect = viewModel::switchDetailsToProvider,
+                onLoadMoreRelated = viewModel::loadMoreRelated,
                 onRefresh = viewModel::refreshCurrentDetails
             )
         }
@@ -926,7 +984,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         }
 
         // Translucent Liquid Glass Toast Capsule
-        val dockVisible = !showDetails && !showPlayer && !showSectionPage && state.castProfile == null && subOverlay == SubOverlay.None
+        val dockVisible = !showDetails && !showPlayer && !showSectionPage && !isSearchSortSheetOpen && state.castProfile == null && subOverlay == SubOverlay.None
         val dockHeightDp = when (state.settings.dockSize) {
             "Compact" -> if (state.settings.dockShowLabels) 56 else 50
             "Large" -> if (state.settings.dockShowLabels) 72 else 66

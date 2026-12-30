@@ -137,7 +137,16 @@ data class ScoldUiState(
     // Cast Profile overlay state (real bio + full Movies/Series filmography)
     val castProfile: CastProfileState? = null,
     // In-app APK update state
-    val appUpdate: com.scold.app.data.model.AppUpdateState = com.scold.app.data.model.AppUpdateState()
+    val appUpdate: com.scold.app.data.model.AppUpdateState = com.scold.app.data.model.AppUpdateState(),
+    // Details direct source switching state
+    val isSwitchingSource: Boolean = false,
+    val switchingTargetProvider: String? = null,
+    // Details unlimited related movies/series state
+    val relatedItems: List<MediaItem> = emptyList(),
+    val relatedPage: Int = 0,
+    val hasMoreRelated: Boolean = true,
+    val isLoadingRelated: Boolean = false,
+    val isLoadingMoreRelated: Boolean = false
 )
 
 data class HomeSectionPageState(
@@ -181,6 +190,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     private var castCreditJob: Job? = null
     private var streamPickerJob: Job? = null
     private var pendingActionJob: Job? = null
+    private var relatedJob: Job? = null
+    private var switchSourceJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -1449,7 +1460,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSearchProviderFilter(provider: String) {
-        _uiState.update { it.copy(searchProviderFilter = provider, selectedCatalogFeed = "All") }
+        _uiState.update {
+            it.copy(
+                searchProviderFilter = provider,
+                selectedCatalogFeed = "All",
+                catalogFeeds = if (it.searchProviderFilter != provider) emptyList() else it.catalogFeeds
+            )
+        }
         val q = _uiState.value.searchQuery
         if (q.trim().length >= 2) {
             performSearch(q)
@@ -1684,6 +1701,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         detailsJob?.cancel()
         detailsEnrichJob?.cancel()
         pendingActionJob?.cancel()
+        relatedJob?.cancel()
 
         val cached = getCachedDetails(item.providerName, item.url)
         if (cached != null) {
@@ -1694,9 +1712,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     isLoadingDetails = false,
                     detailsError = null,
                     streamPickerVisible = false,
-                    streamError = null
+                    streamError = null,
+                    relatedItems = emptyList(),
+                    relatedPage = 0,
+                    hasMoreRelated = true,
+                    isLoadingRelated = false,
+                    isLoadingMoreRelated = false
                 )
             }
+            loadRelatedForDetails(cached)
             val needsEnrich = cached.logoUrl.isNullOrBlank() ||
                 cached.castMembers.isEmpty() ||
                 cached.castMembers.none { !it.imageUrl.isNullOrBlank() }
@@ -1710,6 +1734,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         if (active != null && active.url == cached.url && active.providerName == cached.providerName) {
                             cur.copy(selectedDetails = mergeDetailsWithEnrichment(active, enriched))
                         } else cur
+                    }
+                    if (cached.tags.isEmpty() && enriched.tags.isNotEmpty()) {
+                        loadRelatedForDetails(merged)
                     }
                 }
             }
@@ -1737,9 +1764,15 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingDetails = true,
                 detailsError = null,
                 streamPickerVisible = false,
-                streamError = null
+                streamError = null,
+                relatedItems = emptyList(),
+                relatedPage = 0,
+                hasMoreRelated = true,
+                isLoadingRelated = false,
+                isLoadingMoreRelated = false
             )
         }
+        loadRelatedForDetails(seedDetails)
 
         // Run metadata enrichment (Title PNG + Cast portraits + IMDb ID) in PARALLEL with provider load()
         detailsEnrichJob = viewModelScope.launch {
@@ -1944,6 +1977,168 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 openDetails(best)
             } else {
                 showStatus("\"${credit.title}\" isn't available in your active extensions")
+            }
+        }
+    }
+
+    /**
+     * Switches the currently open Details page directly to another installed source
+     * without leaving Details or jumping to Search.
+     */
+    fun switchDetailsToProvider(
+        title: String,
+        targetProvider: String,
+        yearHint: Int? = null,
+        typeHint: String = "",
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val cleanTitle = title
+            .replace(Regex("""\[[^\]]*\]|\((?:19|20)\d{2}\)"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanTitle.isBlank() || targetProvider.isBlank()) {
+            onDone(false)
+            return
+        }
+        switchSourceJob?.cancel()
+        _uiState.update { it.copy(isSwitchingSource = true, switchingTargetProvider = targetProvider) }
+        switchSourceJob = viewModelScope.launch {
+            val hits = runCatching { mediaRepo.search(cleanTitle, targetProvider) }
+                .getOrDefault(emptyList())
+                .ifEmpty {
+                    val shortTitle = cleanTitle.split(":", "-", "–").firstOrNull()?.trim().orEmpty()
+                    if (shortTitle.length >= 3 && !shortTitle.equals(cleanTitle, true)) {
+                        runCatching { mediaRepo.search(shortTitle, targetProvider) }.getOrDefault(emptyList())
+                    } else emptyList()
+                }
+            val normTarget = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            val wantSeries = typeHint.contains("series", true) || typeHint.contains("tv", true) || typeHint.contains("anime", true)
+            val best = hits.maxByOrNull { candidate ->
+                val normCand = candidate.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                var score = 0
+                if (normCand == normTarget) score += 100
+                else if (normTarget.isNotEmpty() && normCand.contains(normTarget)) score += 60
+                else if (normTarget.isNotEmpty() && normTarget.contains(normCand)) score += 45
+                if (yearHint != null && candidate.year == yearHint) score += 25
+                val candSeries = candidate.type.contains("series", true) || candidate.type.contains("tv", true) || candidate.type.contains("anime", true)
+                if (typeHint.isNotBlank() && candSeries == wantSeries) score += 15
+                score
+            }
+
+            if (best != null) {
+                _uiState.update { it.copy(isSwitchingSource = false, switchingTargetProvider = null) }
+                showStatus("Switched to $targetProvider")
+                onDone(true)
+                openDetails(best)
+            } else {
+                _uiState.update { it.copy(isSwitchingSource = false, switchingTargetProvider = null) }
+                showStatus("\"$cleanTitle\" not found on $targetProvider")
+                onDone(false)
+            }
+        }
+    }
+
+    /**
+     * Loads genuinely related movies or series matching the active title's genres & type
+     * with unlimited scrolling (seeded from provider recommendations when relevant, then
+     * Cinemeta genre-matched catalog pages with zero page-count limit).
+     */
+    fun loadRelatedForDetails(details: MediaDetails) {
+        relatedJob?.cancel()
+        val keyUrl = details.url
+        val keyProv = details.providerName
+        val normSelf = details.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+        relatedJob = viewModelScope.launch {
+            _uiState.update {
+                if (it.selectedPreviewItem?.url != keyUrl && it.selectedDetails?.url != keyUrl) return@update it
+                it.copy(isLoadingRelated = true, relatedPage = 0, hasMoreRelated = true)
+            }
+            val page1 = runCatching {
+                metadataEnricher.fetchRelatedCatalogPage(
+                    title = details.title,
+                    type = details.type,
+                    tags = details.tags,
+                    page = 1
+                )
+            }.getOrDefault(emptyList())
+            val filteredPage1 = page1.filter {
+                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                n.isNotBlank() && n != normSelf
+            }
+            val fallbackRecs = if (filteredPage1.isEmpty()) details.recommendations else emptyList()
+            val initial = (filteredPage1.ifEmpty { fallbackRecs }).distinctBy {
+                it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            }
+            _uiState.update { cur ->
+                if (cur.selectedPreviewItem?.url != keyUrl && cur.selectedDetails?.url != keyUrl) return@update cur
+                cur.copy(
+                    relatedItems = initial,
+                    relatedPage = 1,
+                    hasMoreRelated = page1.isNotEmpty(),
+                    isLoadingRelated = false,
+                    isLoadingMoreRelated = false
+                )
+            }
+        }
+    }
+
+    fun loadMoreRelated() {
+        val st = _uiState.value
+        val det = st.selectedDetails ?: return
+        if (st.isLoadingRelated || st.isLoadingMoreRelated || !st.hasMoreRelated) return
+        val nextPage = (st.relatedPage + 1).coerceAtLeast(2)
+        val keyUrl = det.url
+        val normSelf = det.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+        relatedJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreRelated = true) }
+            val more = runCatching {
+                metadataEnricher.fetchRelatedCatalogPage(
+                    title = det.title,
+                    type = det.type,
+                    tags = det.tags,
+                    page = nextPage
+                )
+            }.getOrDefault(emptyList())
+            _uiState.update { cur ->
+                if (cur.selectedDetails?.url != keyUrl) return@update cur
+                val existingKeys = cur.relatedItems.map {
+                    it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                }.toSet()
+                val fresh = more.filter {
+                    val k = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                    k.isNotBlank() && k != normSelf && k !in existingKeys
+                }
+                cur.copy(
+                    relatedItems = cur.relatedItems + fresh,
+                    relatedPage = nextPage,
+                    hasMoreRelated = more.isNotEmpty(),
+                    isLoadingMoreRelated = false
+                )
+            }
+        }
+    }
+
+    fun openRelatedItem(item: MediaItem) {
+        if (!item.url.startsWith("cinemeta://")) {
+            openDetails(item)
+            return
+        }
+        castCreditJob?.cancel()
+        showStatus("Opening \"${item.title}\"…")
+        castCreditJob = viewModelScope.launch {
+            val hits = runCatching { mediaRepo.search(item.title) }.getOrDefault(emptyList())
+            val normTarget = item.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            val best = hits.firstOrNull {
+                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                n == normTarget && (item.year == null || it.year == null || it.year == item.year)
+            } ?: hits.firstOrNull {
+                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                n == normTarget || (normTarget.isNotEmpty() && (n.contains(normTarget) || normTarget.contains(n)))
+            } ?: hits.firstOrNull()
+            if (best != null) {
+                openDetails(best)
+            } else {
+                showStatus("\"${item.title}\" isn't available on your active sources")
             }
         }
     }

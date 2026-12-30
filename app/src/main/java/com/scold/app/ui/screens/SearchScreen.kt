@@ -151,8 +151,10 @@ fun SearchScreen(
     onNavigateToRepos: () -> Unit = {},
     initialGenre: String? = null,
     genreRequestToken: Int = 0,
+    onSortPanelVisibilityChanged: (Boolean) -> Unit = {},
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState()
 ) {
+    val s = state.settings
     val providers = remember(state.activeProviders) { listOf("All") + state.activeProviders }
     val feedOptions = remember(state.catalogFeeds) {
         if (state.catalogFeeds.isEmpty()) listOf("All") else listOf("All") + state.catalogFeeds
@@ -161,8 +163,15 @@ fun SearchScreen(
     var isFieldFocused by remember { mutableStateOf(false) }
     var sortPanelOpen by remember { mutableStateOf(false) }
 
-    // Detailed Sort & Filter state
-    var sortBy by remember { mutableStateOf("Default") }
+    LaunchedEffect(sortPanelOpen) {
+        onSortPanelVisibilityChanged(sortPanelOpen)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onSortPanelVisibilityChanged(false) }
+    }
+
+    // Detailed Sort & Filter state (initialized from user's Search customization default)
+    var sortBy by remember(s.searchDefaultSort) { mutableStateOf(s.searchDefaultSort.ifBlank { "Default" }) }
     var typeFilter by remember { mutableStateOf("All") }
     var qualityFilter by remember { mutableStateOf("All") }
     var ratingFilter by remember { mutableStateOf("Any") }
@@ -201,8 +210,13 @@ fun SearchScreen(
         ratingFilter = "Any"
         yearFilter = "Any"
         genreFilter = "All"
-        if (state.searchProviderFilter != "All") onSelectProvider("All")
-        else if (state.selectedCatalogFeed != "All") onSelectCatalogFeed("All")
+        // Fix: reset BOTH provider and catalog feed instead of else-if
+        if (state.searchProviderFilter != "All") {
+            onSelectProvider("All")
+        }
+        if (state.selectedCatalogFeed != "All") {
+            onSelectCatalogFeed("All")
+        }
     }
 
     BackHandler(enabled = sortPanelOpen) { sortPanelOpen = false }
@@ -230,11 +244,15 @@ fun SearchScreen(
         if (top.isEmpty()) emptyList() else listOf("All") + top
     }
 
-    // Apply all detailed filters & sorting live
+    // Apply all detailed filters & sorting live (including provider filter for stale query results)
     val displayedItems = remember(
-        rawPool, sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter
+        rawPool, sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter, state.searchProviderFilter
     ) {
         val filtered = rawPool.filter { item ->
+            val providerOk = state.searchProviderFilter == "All" ||
+                item.providerName.equals(state.searchProviderFilter, ignoreCase = true)
+            if (!providerOk) return@filter false
+
             val typeOk = when (typeFilter) {
                 "All" -> true
                 "Movies" -> item.type.contains("movie", true) || item.type.contains("film", true)
@@ -292,19 +310,26 @@ fun SearchScreen(
         }
 
         when (sortBy) {
-            "Latest Year" -> filtered.sortedByDescending { extractItemYear(it) ?: 0 }
+            "Latest Year" -> filtered.sortedWith(compareByDescending<MediaItem> { extractItemYear(it) ?: 0 }.thenBy { it.title.lowercase() })
             "Oldest Year" -> filtered.sortedWith(compareBy<MediaItem> { extractItemYear(it) ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
-            "Highest Rated" -> filtered.sortedByDescending { com.scold.app.data.model.parseRatingValue(it.rating) }
-            "Lowest Rated" -> filtered.sortedBy { com.scold.app.data.model.parseRatingValue(it.rating).let { r -> if (r <= 0.0) Double.MAX_VALUE else r } }
+            "Highest Rated" -> filtered.sortedWith(compareByDescending<MediaItem> { com.scold.app.data.model.parseRatingValue(it.rating) }.thenBy { it.title.lowercase() })
+            "Lowest Rated" -> filtered.sortedWith(compareBy<MediaItem> { com.scold.app.data.model.parseRatingValue(it.rating).let { r -> if (r <= 0.0) Double.MAX_VALUE else r } }.thenBy { it.title.lowercase() })
             "Title (A–Z)" -> filtered.sortedBy { it.title.lowercase() }
             "Title (Z–A)" -> filtered.sortedByDescending { it.title.lowercase() }
-            "Quality (4K→SD)" -> filtered.sortedByDescending { qualityRank(it.quality, it.title) }
+            "Quality (4K→SD)" -> filtered.sortedWith(compareByDescending<MediaItem> { qualityRank(it.quality, it.title) }.thenBy { it.title.lowercase() })
             "Provider (A–Z)" -> filtered.sortedWith(compareBy<MediaItem> { it.providerName.lowercase() }.thenBy { it.title.lowercase() })
             else -> filtered
         }
     }
 
-    val cols = state.settings.posterGridColumns.coerceIn(2, 4)
+    // Jump to top when user changes sort or filter so new order is immediately visible
+    LaunchedEffect(sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter) {
+        if (displayedItems.isNotEmpty() && gridState.firstVisibleItemIndex > 0) {
+            gridState.scrollToItem(0)
+        }
+    }
+
+    val cols = s.searchGridColumns.coerceIn(2, 4)
 
     // Infinite scroll trigger when user scrolls within 8 cards of the bottom
     LaunchedEffect(gridState, isQueryMode, state.hasMoreCatalog, state.isLoadingMoreCatalog, state.isLoadingCatalog) {
@@ -324,6 +349,9 @@ fun SearchScreen(
             }
     }
 
+    val searchBarRadiusDp = s.searchBarRadius.coerceIn(8, 32).dp
+    val searchBarShape = RoundedCornerShape(searchBarRadiusDp)
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -333,7 +361,7 @@ fun SearchScreen(
         ) {
             Spacer(Modifier.height(10.dp))
 
-            // Header: Title + Source Count + Detailed Sort & Filter Button (replaces Grid/List toggle)
+            // Header: Title + Source Count + Detailed Sort & Filter Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +379,7 @@ fun SearchScreen(
                         ),
                         color = ScoldColors.TextPrimary
                     )
-                    if (state.activeProviders.isNotEmpty()) {
+                    if (s.searchShowSourceBadge && state.activeProviders.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -369,54 +397,50 @@ fun SearchScreen(
                 }
 
                 // Detailed Sorting & Filtering Pill Button
-                LiquidGlassPill(
-                    selected = activeFilterCount > 0 || sortPanelOpen,
-                    accentColor = ScoldColors.Crimson,
-                    onClick = { sortPanelOpen = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                if (s.searchShowSortButton) {
+                    LiquidGlassPill(
+                        selected = activeFilterCount > 0 || sortPanelOpen,
+                        accentColor = ScoldColors.Crimson,
+                        onClick = { sortPanelOpen = true }
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Sort,
-                            contentDescription = "Sort and filter",
-                            tint = when {
-                                activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                activeFilterCount > 0 -> ScoldColors.CrimsonBright
-                                else -> ScoldColors.TextPrimary
-                            },
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = if (activeFilterCount > 0) "Sort • $activeFilterCount" else "Sort & Filter",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = when {
-                                activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                else -> ScoldColors.TextPrimary
-                            }
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                contentDescription = "Sort and filter",
+                                tint = when {
+                                    activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                    activeFilterCount > 0 -> ScoldColors.CrimsonBright
+                                    else -> ScoldColors.TextPrimary
+                                },
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = if (activeFilterCount > 0) "Sort • $activeFilterCount" else "Sort & Filter",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                    else -> ScoldColors.TextPrimary
+                                }
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // Premium Floating Search Capsule
-            LiquidGlassPanel(
-                shape = CircleShape,
-                cornerRadiusForSheen = 28.dp,
-                elevated = true,
-                accentTinted = isFieldFocused,
-                accentColor = ScoldColors.Crimson,
-                borderWidth = if (isFieldFocused) 1.25.dp else 0.9.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Customizable Floating Search Capsule
+            val searchFieldContent: @Composable () -> Unit = {
                 OutlinedTextField(
                     value = state.searchQuery,
-                    onValueChange = onQueryChange,
+                    onValueChange = { q ->
+                        onQueryChange(q)
+                    },
                     placeholder = {
                         Text(
                             "Search movies, series, anime, live…",
@@ -456,26 +480,23 @@ fun SearchScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(ScoldColors.Crimson)
-                                        .liquidClickable(pressedScale = 0.9f, haptic = true, onClick = onSubmitSearch),
-                                    contentAlignment = Alignment.Center
+                                // Clean icon-only submit arrow matching Close icon (no background circle)
+                                IconButton(
+                                    onClick = onSubmitSearch,
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Rounded.ArrowForward,
                                         contentDescription = "Search",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(17.dp)
+                                        tint = ScoldColors.TextPrimary,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
                         }
                     },
                     singleLine = true,
-                    shape = CircleShape,
+                    shape = searchBarShape,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -492,86 +513,111 @@ fun SearchScreen(
                         .onFocusChanged { isFieldFocused = it.isFocused }
                 )
             }
+            when (s.searchBarStyle) {
+                "Solid" -> Surface(
+                    shape = searchBarShape,
+                    color = ScoldColors.SurfaceElevated,
+                    border = BorderStroke(if (isFieldFocused) 1.3.dp else 0.9.dp, if (isFieldFocused) ScoldColors.Crimson else ScoldColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) { searchFieldContent() }
+                "Outline" -> Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(searchBarShape)
+                        .border(if (isFieldFocused) 1.5.dp else 1.dp, if (isFieldFocused) ScoldColors.Crimson else ScoldColors.Border, searchBarShape)
+                ) { searchFieldContent() }
+                else -> LiquidGlassPanel(
+                    shape = searchBarShape,
+                    cornerRadiusForSheen = searchBarRadiusDp,
+                    elevated = true,
+                    accentTinted = isFieldFocused,
+                    accentColor = ScoldColors.Crimson,
+                    borderWidth = if (isFieldFocused) 1.25.dp else 0.9.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) { searchFieldContent() }
+            }
 
-            Spacer(Modifier.height(10.dp))
+            if (s.searchShowProviderChips || activeFilterCount > 0) {
+                Spacer(Modifier.height(10.dp))
 
-            // Quick Horizontal Provider + Active Sort/Filter Strip
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (providers.size > 1) {
-                    items(providers, key = { "prov_$it" }) { provider ->
-                        val selected = provider == state.searchProviderFilter
-                        LiquidGlassPill(
-                            selected = selected,
-                            onClick = { onSelectProvider(provider) }
-                        ) {
-                            Text(
-                                provider,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = when {
-                                    selected && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                    selected -> ScoldColors.TextPrimary
-                                    else -> ScoldColors.TextSecondary
-                                },
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
-                            )
+                // Quick Horizontal Provider + Active Sort/Filter Strip
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (s.searchShowProviderChips && providers.size > 1) {
+                        items(providers, key = { "prov_$it" }) { provider ->
+                            val selected = provider == state.searchProviderFilter
+                            LiquidGlassPill(
+                                selected = selected,
+                                onClick = { onSelectProvider(provider) }
+                            ) {
+                                Text(
+                                    provider,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        selected && ScoldColors.surfaceStyle == "Solid" -> Color.White
+                                        selected -> ScoldColors.TextPrimary
+                                        else -> ScoldColors.TextSecondary
+                                    },
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                )
+                            }
                         }
                     }
-                }
 
-                // Active non-default sort/filter chips so users can inspect & clear inline
-                if (sortBy != "Default") {
-                    item(key = "active_sort") {
-                        ActiveFilterTag("Sort: $sortBy") { sortBy = "Default" }
+                    // Active non-default sort/filter chips so users can inspect & clear inline
+                    if (sortBy != "Default") {
+                        item(key = "active_sort") {
+                            ActiveFilterTag("Sort: $sortBy") { sortBy = "Default" }
+                        }
                     }
-                }
-                if (typeFilter != "All") {
-                    item(key = "active_type") {
-                        ActiveFilterTag(typeFilter) { typeFilter = "All" }
+                    if (typeFilter != "All") {
+                        item(key = "active_type") {
+                            ActiveFilterTag(typeFilter) { typeFilter = "All" }
+                        }
                     }
-                }
-                if (qualityFilter != "All") {
-                    item(key = "active_quality") {
-                        ActiveFilterTag(qualityFilter) { qualityFilter = "All" }
+                    if (qualityFilter != "All") {
+                        item(key = "active_quality") {
+                            ActiveFilterTag(qualityFilter) { qualityFilter = "All" }
+                        }
                     }
-                }
-                if (ratingFilter != "Any") {
-                    item(key = "active_rating") {
-                        ActiveFilterTag("★ $ratingFilter") { ratingFilter = "Any" }
+                    if (ratingFilter != "Any") {
+                        item(key = "active_rating") {
+                            ActiveFilterTag("★ $ratingFilter") { ratingFilter = "Any" }
+                        }
                     }
-                }
-                if (yearFilter != "Any") {
-                    item(key = "active_year") {
-                        ActiveFilterTag(yearFilter) { yearFilter = "Any" }
+                    if (yearFilter != "Any") {
+                        item(key = "active_year") {
+                            ActiveFilterTag(yearFilter) { yearFilter = "Any" }
+                        }
                     }
-                }
-                if (genreFilter != "All") {
-                    item(key = "active_genre") {
-                        ActiveFilterTag(genreFilter) { genreFilter = "All" }
+                    if (genreFilter != "All") {
+                        item(key = "active_genre") {
+                            ActiveFilterTag(genreFilter) { genreFilter = "All" }
+                        }
                     }
-                }
-                if (state.selectedCatalogFeed != "All") {
-                    item(key = "active_feed") {
-                        ActiveFilterTag(state.selectedCatalogFeed) { onSelectCatalogFeed("All") }
+                    if (state.selectedCatalogFeed != "All") {
+                        item(key = "active_feed") {
+                            ActiveFilterTag(state.selectedCatalogFeed) { onSelectCatalogFeed("All") }
+                        }
                     }
-                }
-                if (activeFilterCount > 0) {
-                    item(key = "clear_all_filters") {
-                        TextButton(
-                            onClick = resetAllFilters,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("Reset", color = ScoldColors.CrimsonBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    if (activeFilterCount > 0) {
+                        item(key = "clear_all_filters") {
+                            TextButton(
+                                onClick = resetAllFilters,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Reset", color = ScoldColors.CrimsonBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
             }
 
             // Compact Recent Searches Strip (when blank query & recents exist)
-            if (!isQueryMode && state.recentSearches.isNotEmpty()) {
+            if (s.searchShowRecentChips && !isQueryMode && state.recentSearches.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -633,8 +679,8 @@ fun SearchScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Concise live count header
-            if (state.activeProviders.isNotEmpty() && displayedItems.isNotEmpty()) {
+            // Concise live count header (no page count clutter)
+            if (s.searchShowResultCount && state.activeProviders.isNotEmpty() && displayedItems.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -646,7 +692,7 @@ fun SearchScreen(
                         text = if (isQueryMode) {
                             "${displayedItems.size} result${if (displayedItems.size == 1) "" else "s"} for \"${state.searchQuery.trim()}\""
                         } else {
-                            "${displayedItems.size}+ titles • Page ${state.catalogPage.coerceAtLeast(1)}${if (sortBy != "Default") " • $sortBy" else ""}"
+                            "${displayedItems.size}+ titles${if (sortBy != "Default") " • $sortBy" else ""}"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = ScoldColors.TextSecondary,
@@ -734,14 +780,14 @@ fun SearchScreen(
                     ) {
                         itemsIndexed(
                             items = displayedItems,
-                            key = { idx, it -> "${idx}_${it.id}" },
+                            key = { idx, it -> "${sortBy}_${idx}_${it.id}" },
                             contentType = { _, _ -> "search_infinite_poster" }
                         ) { _, item ->
                             MediaPosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },
-                                showProviderBadge = state.settings.showProviderBadges,
-                                showRatingBadge = state.settings.showRatingBadges,
+                                showProviderBadge = s.searchShowProviderBadges,
+                                showRatingBadge = s.searchShowRatingBadges,
                                 imageSizePx = 380
                             )
                         }
@@ -805,17 +851,18 @@ fun SearchScreen(
             }
         }
 
-        // Very Detailed Sorting & Filtering Bottom Sheet Modal
+        // Very Detailed Sorting & Filtering Bottom Sheet Modal (dock hides cleanly while open)
         AnimatedVisibility(
             visible = sortPanelOpen,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(120))
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
         ) {
             LiquidModalBackdrop(onDismiss = { sortPanelOpen = false }) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 80.dp),
+                        .statusBarsPadding()
+                        .padding(top = 48.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     LiquidGlassPanel(
@@ -824,10 +871,16 @@ fun SearchScreen(
                         cornerRadiusForSheen = 30.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 680.dp)
+                            .heightIn(max = 720.dp)
                             .animateEnterExit(
-                                enter = slideInVertically(tween(240)) { it / 2 },
-                                exit = slideOutVertically(tween(180)) { it / 2 }
+                                enter = slideInVertically(
+                                    animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    initialOffsetY = { it }
+                                ),
+                                exit = slideOutVertically(
+                                    animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    targetOffsetY = { it }
+                                )
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },

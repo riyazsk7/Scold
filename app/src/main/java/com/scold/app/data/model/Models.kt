@@ -518,7 +518,42 @@ data class ScoldSettings(
     val homeSourcePillScale: Float = 1.0f, // 0.75..1.35
     val homeShowSearchShortcut: Boolean = true,
     val homeKeepWatchingStyle: String = "Wide Backdrop", // Wide Backdrop, Portrait
+    val homeHeaderAutoHide: Boolean = true,
+    val homeShowBrandLogo: Boolean = true,
     val savedSortOrder: String = "Newest", // Newest, Oldest
+    // 5b. Appearance Background Image
+    val appBgImageMode: String = "None", // None, Popular Movie Art, Custom Image
+    val appBgCustomImagePath: String = "",
+    val appBgPopularIndex: Int = 0,
+    val appBgOpacity: Float = 0.28f, // 0.05..0.85
+    val appBgBlurDp: Float = 10f, // 0..32
+    val appBgDimAlpha: Float = 0.52f, // 0.0..0.90
+    // 5c. Search Page Customization
+    val searchBarStyle: String = "Liquid Glass", // Liquid Glass, Solid, Outline
+    val searchBarRadius: Int = 28, // 8..32
+    val searchGridColumns: Int = 3, // 2..4
+    val searchCardCornerRadius: Int = 16, // 6..24
+    val searchShowSourceBadge: Boolean = true,
+    val searchShowSortButton: Boolean = true,
+    val searchShowProviderChips: Boolean = true,
+    val searchShowRecentChips: Boolean = true,
+    val searchShowResultCount: Boolean = true,
+    val searchShowQualityBadges: Boolean = false,
+    val searchShowRatingBadges: Boolean = true,
+    val searchShowProviderBadges: Boolean = true,
+    val searchDefaultSort: String = "Default",
+    val searchLiveTyping: Boolean = true,
+    // 5d. Library Page Customization
+    val libraryDefaultTab: Int = 0, // 0 Saved, 1 History, 2 Downloads
+    val libraryLayoutMode: String = "Grid", // Grid, List
+    val libraryGridColumns: Int = 3, // 2..4
+    val libraryCardCornerRadius: Int = 16, // 6..24
+    val libraryShowHeaderTitle: Boolean = true,
+    val libraryShowSortRow: Boolean = true,
+    val libraryShowTabCounts: Boolean = false,
+    val libraryShowProgressBar: Boolean = true,
+    val libraryShowRatingBadges: Boolean = true,
+    val libraryShowProviderBadges: Boolean = true,
     // 6. Subtitles & Audio
     val autoSubtitles: Boolean = true,
     val preferredSubtitleLanguage: String = "English",

@@ -260,7 +260,7 @@ fun HomeScreen(
     }
 
     val headerProgress by animateFloatAsState(
-        targetValue = if (headerVisible || reducedMotion) 1f else 0f,
+        targetValue = if (!state.settings.homeHeaderAutoHide || headerVisible || reducedMotion) 1f else 0f,
         animationSpec = if (reducedMotion) {
             tween(durationMillis = 0)
         } else {
@@ -269,7 +269,7 @@ fun HomeScreen(
         label = "home_header_scroll_anim"
     )
     val headerScrimAlpha by animateFloatAsState(
-        targetValue = if (headerVisible && isHeaderScrolled) 1f else 0f,
+        targetValue = if ((!state.settings.homeHeaderAutoHide || headerVisible) && isHeaderScrolled) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "home_header_scrim_alpha"
     )
@@ -293,7 +293,12 @@ fun HomeScreen(
 
     val scrollParallax by remember {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f
+            val heroInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "ref_hero" }
+            if (heroInfo != null) {
+                (-heroInfo.offset).toFloat().coerceAtLeast(0f)
+            } else {
+                if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f
+            }
         }
     }
 
@@ -905,48 +910,28 @@ fun HomeScreen(
                 }
 
                 val pillBorderBrush = when (surfaceStyle) {
-                    "Solid" -> if (glowOn && glowAmt > 0.2f) {
-                        Brush.verticalGradient(listOf(accentStart.copy(alpha = (0.45f * glowAmt).coerceAtMost(0.9f)), ScoldColors.Border))
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    }
+                    "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
                     "Soft Glass" -> if (isLight) {
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.24f)))
                     } else {
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f)))
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
                     }
                     "Smoky Glass" -> if (isLight) {
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
                     } else {
+                        Brush.linearGradient(listOf(Color.White.copy(0.40f), Color.White.copy(0.14f), Color.White.copy(0.28f)))
+                    }
+                    "Frosted Glass" -> Brush.verticalGradient(
+                        listOf(pearl.copy(alpha = if (isLight) 0.86f else 0.28f), ScoldColors.Border)
+                    )
+                    else -> if (gradOn || sheenOn || glowOn) {
                         Brush.linearGradient(
                             listOf(
-                                pearl.copy(alpha = (0.42f * str).coerceAtMost(0.85f)),
-                                rim.copy(alpha = (0.18f * str).coerceAtMost(0.45f)),
-                                if (gradOn && glowOn) accentStart.copy(alpha = (0.34f * glowAmt).coerceAtMost(0.75f))
-                                else pearl.copy(alpha = 0.22f)
-                            )
-                        )
-                    }
-                    "Frosted Glass" -> if (gradOn) {
-                        ScoldColors.buildGradientBrush(
-                            listOf(
-                                pearl.copy(alpha = if (isLight) 0.84f else (0.38f * str).coerceAtMost(0.85f)),
-                                rim.copy(alpha = (0.28f * str).coerceAtMost(0.60f)),
-                                if (glowOn) accentStart.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f)) else ScoldColors.Border
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-                    }
-                    else -> if (gradOn || sheenOn || glowOn) {
-                        ScoldColors.buildGradientBrush(
-                            listOf(
-                                pearl.copy(alpha = ((if (isLight) 0.92f else 0.52f) * str).coerceAtMost(0.95f)),
-                                rim.copy(alpha = (0.30f * str).coerceAtMost(0.55f)),
-                                if (glowOn && glowAmt > 0.05f) accentStart.copy(alpha = (0.40f * glowAmt).coerceAtMost(0.82f))
-                                else pearl.copy(alpha = ((if (isLight) 0.65f else 0.30f) * str).coerceAtMost(0.75f)),
-                                if (gradOn && glowOn) accentEnd.copy(alpha = (0.28f * glowAmt).coerceAtMost(0.70f))
-                                else rim.copy(alpha = (0.24f * str).coerceAtMost(0.45f))
+                                pearl.copy(alpha = ((if (isLight) 0.94f else 0.52f) * str).coerceAtMost(0.95f)),
+                                rim.copy(alpha = (0.28f * str).coerceAtMost(0.48f)),
+                                if (glowOn && glowAmt > 0.04f) accentStart.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f))
+                                else Color.White.copy(alpha = 0.12f),
+                                pearl.copy(alpha = ((if (isLight) 0.72f else 0.34f) * str).coerceAtMost(0.76f))
                             )
                         )
                     } else {
@@ -957,10 +942,10 @@ fun HomeScreen(
                 val pillElev = when (surfaceStyle) {
                     "Solid" -> 4.dp
                     "Soft Glass" -> 12.dp
-                    "Frosted Glass" -> 8.dp
+                    "Frosted Glass" -> 10.dp
                     else -> 14.dp
                 }
-                val pillBorderWidth = if (surfaceStyle == "Solid") 0.85.dp else 0.95.dp
+                val pillBorderWidth = 0.95.dp
 
                 val activeSourceIconUrl = remember(state.selectedHomeProvider, state.installedPlugins, state.remotePlugins) {
                     com.scold.app.ui.components.resolveProviderIconUrl(
@@ -981,27 +966,31 @@ fun HomeScreen(
                 val brandAccent = ScoldColors.CrimsonBright.takeIf { s.accentTheme != "Arctic" }
                     ?: Color(0xFFF5B942)
                 val brandWordmarkComposable: @Composable () -> Unit = {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!isLight && s.homeBrandStyle in setOf("Cinema Slash", "Gold Crest")) {
-                            com.scold.app.ui.components.ScoldWordmark(
-                                height = 27.dp,
-                                primaryColor = Color.Black.copy(alpha = 0.42f),
-                                accentColor = Color.Black.copy(alpha = 0.42f),
-                                modifier = Modifier.graphicsLayer {
-                                    translationY = 2.5f
-                                    alpha = 0.85f
-                                }
+                    if (s.homeShowBrandLogo) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!isLight && s.homeBrandStyle in setOf("Cinema Slash", "Gold Crest")) {
+                                com.scold.app.ui.components.ScoldWordmark(
+                                    height = 27.dp,
+                                    primaryColor = Color.Black.copy(alpha = 0.42f),
+                                    accentColor = Color.Black.copy(alpha = 0.42f),
+                                    modifier = Modifier.graphicsLayer {
+                                        translationY = 2.5f
+                                        alpha = 0.85f
+                                    }
+                                )
+                            }
+                            com.scold.app.ui.components.ScoldHeaderBrand(
+                                style = s.homeBrandStyle,
+                                primaryColor = if (isLight) ScoldColors.TextPrimary else Color.White,
+                                accentColor = brandAccent,
+                                height = 27.dp
                             )
                         }
-                        com.scold.app.ui.components.ScoldHeaderBrand(
-                            style = s.homeBrandStyle,
-                            primaryColor = if (isLight) ScoldColors.TextPrimary else Color.White,
-                            accentColor = brandAccent,
-                            height = 27.dp
-                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
                     }
                 }
 
@@ -1014,16 +1003,15 @@ fun HomeScreen(
                                 .adaptiveShadow(
                                     elevation = pillElev,
                                     shape = CircleShape,
-                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f,
-                                    spotAlpha = if (surfaceStyle == "Soft Glass") 0.46f else 0.68f
+                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f
                                 )
                                 .clip(CircleShape)
                                 .background(pillFillBrush, CircleShape)
                                 .let { m ->
                                     if (sheenOn && surfaceStyle != "Solid") {
                                         m.adaptiveGlassSheen(
-                                            cornerRadius = pillHeight / 2,
-                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.24f else 0.20f,
+                                            cornerRadius = 24.dp,
+                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.26f else 0.20f,
                                             isLight = isLight
                                         )
                                     } else m
@@ -1032,22 +1020,6 @@ fun HomeScreen(
                                 .liquidClickable(pressedScale = 0.95f, haptic = true) { providerMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Subtle blurred hero tint inside translucent glass pill
-                            if (useBlurBackdrop && surfaceStyle == "Liquid Glass") {
-                                ScoldImage(
-                                    url = heroBackdropForBlur,
-                                    contentDescription = null,
-                                    sizePx = 64,
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .graphicsLayer {
-                                            val vis = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
-                                            alpha = if (isLight) 0.14f * vis else 0.22f * vis
-                                            scaleX = 1.4f
-                                            scaleY = 1.4f
-                                        }
-                                )
-                            }
                             Row(
                                 modifier = Modifier.padding(start = pillPadStart, end = pillPadEnd),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1109,50 +1081,30 @@ fun HomeScreen(
 
                 val searchButtonComposable: @Composable () -> Unit = {
                     if (s.homeShowSearchShortcut) {
-                        val searchSize = (42f * pScale.coerceIn(0.88f, 1.12f)).dp
+                        val searchSize = (44f * pScale.coerceIn(0.88f, 1.12f)).dp
                         Box(
                             modifier = Modifier
                                 .size(searchSize)
                                 .adaptiveShadow(
                                     elevation = pillElev,
                                     shape = CircleShape,
-                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.56f,
-                                    spotAlpha = if (surfaceStyle == "Soft Glass") 0.46f else 0.72f
+                                    ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f
                                 )
                                 .clip(CircleShape)
                                 .background(pillFillBrush, CircleShape)
                                 .let { m ->
                                     if (sheenOn && surfaceStyle != "Solid") {
                                         m.adaptiveGlassSheen(
-                                            cornerRadius = searchSize / 2,
-                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.24f else 0.20f,
+                                            cornerRadius = 24.dp,
+                                            topAlpha = if (surfaceStyle == "Soft Glass") 0.26f else 0.20f,
                                             isLight = isLight
                                         )
                                     } else m
                                 }
+                                .border(pillBorderWidth, pillBorderBrush, CircleShape)
                                 .liquidClickable(pressedScale = 0.92f, haptic = true, onClick = onNavigateToSearch),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (useBlurBackdrop) {
-                                ScoldImage(
-                                    url = heroBackdropForBlur,
-                                    contentDescription = null,
-                                    sizePx = 64,
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .graphicsLayer {
-                                            val vis = (1f - (scrollParallax / 520f)).coerceIn(0f, 1f)
-                                            alpha = if (surfaceStyle == "Liquid Glass") 0.24f * vis else 0.18f * vis
-                                            scaleX = 1.4f
-                                            scaleY = 1.4f
-                                        }
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .border(pillBorderWidth, pillBorderBrush, CircleShape)
-                            )
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Search",
@@ -1521,7 +1473,15 @@ private fun ReferenceHeroCarousel(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            translationY = scrollParallaxProvider() * 0.35f
+                            val p = scrollParallaxProvider()
+                            val ty = p * 0.34f
+                            val overscan = if (size.height > 0f && p > 0.5f) {
+                                1f + (p * 0.68f / size.height) + 0.02f
+                            } else 1f
+                            val depthZoom = (p / 1600f).coerceIn(0f, 0.08f)
+                            translationY = ty
+                            scaleX = overscan + depthZoom
+                            scaleY = overscan + depthZoom
                         }
                 )
                 if (isEdgeBlur || isPosterSplit) {
@@ -1579,16 +1539,20 @@ private fun ReferenceHeroCarousel(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = scrollParallaxProvider()
+                            translationY = -p * 0.08f
+                            alpha = (1f - (p / 950f)).coerceIn(0.65f, 1f)
+                        }
                         .padding(horizontal = if (isEditorial) 18.dp else 22.dp)
                         .padding(bottom = if (items.size > 1 && settings.homeHeroIndicator != "Hidden") 38.dp else 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (settings.homeHeroShowMeta && !isMinimal) {
+                    if (settings.homeHeroShowMeta && !isMinimal && (item.year != null || item.rating != null)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (item.type.isNotBlank()) HeroMetaChip(text = item.type)
                             item.year?.let { HeroMetaChip(text = it.toString()) }
                             item.rating?.let { r -> HeroMetaChip(text = "★ $r", gold = true) }
                         }
@@ -1618,36 +1582,38 @@ private fun ReferenceHeroCarousel(
                     }
                     when (settings.homeHeroTitleMode) {
                         "Text Only" -> fallbackTitleComposable()
-                        "Logo Only" -> {
-                            if (!heroLogoUrl.isNullOrBlank()) {
-                                com.scold.app.ui.components.ScoldLogoImage(
-                                    url = heroLogoUrl,
-                                    title = item.title,
-                                    alignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.76f)
-                                        .heightIn(min = 44.dp, max = if (isEditorial) 74.dp else 94.dp)
-                                        .padding(horizontal = 4.dp),
-                                    fallback = {}
-                                )
-                            }
-                        }
                         else -> {
-                            if (!heroLogoUrl.isNullOrBlank()) {
-                                com.scold.app.ui.components.ScoldLogoImage(
-                                    url = heroLogoUrl,
-                                    title = item.title,
-                                    alignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.72f)
-                                        .heightIn(min = 38.dp, max = if (isEditorial) 68.dp else 86.dp)
-                                        .padding(horizontal = 4.dp),
-                                    fallback = {}
-                                )
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            fallbackTitleComposable()
+                            // PNG logo when available; bold text ONLY when PNG is missing or fails to load
+                            com.scold.app.ui.components.ScoldLogoImage(
+                                url = heroLogoUrl,
+                                title = item.title,
+                                alignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .heightIn(min = 42.dp, max = if (isEditorial) 74.dp else 94.dp)
+                                    .padding(horizontal = 4.dp),
+                                fallback = fallbackTitleComposable
+                            )
                         }
+                    }
+
+                    if (settings.homeHeroShowBadge && !isMinimal) {
+                        val refBadgeText = when (settings.homeHeroBadgeText) {
+                            "Auto" -> when {
+                                item.type.contains("tv", true) || item.type.contains("series", true) -> "LATEST EPISODE"
+                                else -> "LATEST RELEASE"
+                            }
+                            else -> settings.homeHeroBadgeText.uppercase()
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = refBadgeText,
+                            color = ScoldColors.Gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.2.sp,
+                            maxLines = 1
+                        )
                     }
 
                     if (subtitleText.isNotBlank()) {
@@ -3183,13 +3149,11 @@ private fun ShowcaseHeroCarousel(
                 else -> settings.homeHeroBadgeText.uppercase()
             }
 
-            val metaText = remember(item.tags, item.type, item.year, item.rating) {
+            val metaText = remember(item.tags, item.year, item.rating) {
                 val parts = mutableListOf<String>()
                 if (item.year != null) parts.add(item.year.toString())
                 if (item.tags.isNotEmpty()) {
                     parts.add(item.tags.first())
-                } else if (item.type.isNotBlank()) {
-                    parts.add(item.type)
                 }
                 item.rating?.takeIf { it.isNotBlank() }?.let { parts.add("★ $it") }
                 parts.joinToString("  •  ")
@@ -3231,13 +3195,15 @@ private fun ShowcaseHeroCarousel(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val ty = scrollParallaxProvider() * 0.16f
-                            val overscan = if (size.height > 0f && kotlin.math.abs(ty) > 0.5f) {
-                                1f + (kotlin.math.abs(ty) * 2f / size.height) + 0.01f
+                            val p = scrollParallaxProvider()
+                            val ty = p * 0.30f
+                            val overscan = if (size.height > 0f && p > 0.5f) {
+                                1f + (p * 0.60f / size.height) + 0.02f
                             } else 1f
+                            val depthZoom = (p / 1600f).coerceIn(0f, 0.08f)
                             translationY = ty
-                            scaleX = overscan
-                            scaleY = overscan
+                            scaleX = overscan + depthZoom
+                            scaleY = overscan + depthZoom
                         }
                 )
 
@@ -3256,27 +3222,54 @@ private fun ShowcaseHeroCarousel(
                         )
                 )
 
-                // Centered Bottom Content Stack (exact match to screenshot)
+                // Centered Bottom Content Stack — Title PNG first (bold text ONLY if unavailable), LATEST RELEASE below!
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = scrollParallaxProvider()
+                            translationY = -p * 0.08f
+                            alpha = (1f - (p / 950f)).coerceIn(0.65f, 1f)
+                        }
                         .padding(horizontal = 22.dp)
                         .padding(bottom = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Eyebrow Highlight Badge + thin horizontal divider line
-                    if (settings.homeHeroShowBadge) {
+                    // Title PNG (bold text fallback ONLY if PNG is missing or fails to load)
+                    val heroLogoUrl = heroLogoUrls[item.id]
+                    val titleHeadline: @Composable () -> Unit = {
                         Text(
-                            text = badgeText,
-                            color = badgeAccent,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.2.sp,
-                            maxLines = 1
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Black,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
+                    }
+                    when (settings.homeHeroTitleMode) {
+                        "Text Only" -> titleHeadline()
+                        else -> {
+                            com.scold.app.ui.components.ScoldLogoImage(
+                                url = heroLogoUrl,
+                                title = item.title,
+                                alignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.74f)
+                                    .heightIn(min = 38.dp, max = 72.dp),
+                                fallback = titleHeadline
+                            )
+                        }
+                    }
+
+                    // Eyebrow Highlight Badge (e.g. LATEST RELEASE) + thin divider BELOW movie name PNG
+                    if (settings.homeHeroShowBadge) {
+                        Spacer(Modifier.height(8.dp))
                         if (settings.homeHeroShowBadgeDivider) {
-                            Spacer(Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
                                     .width(126.dp)
@@ -3291,56 +3284,16 @@ private fun ShowcaseHeroCarousel(
                                         )
                                     )
                             )
+                            Spacer(Modifier.height(6.dp))
                         }
-                        Spacer(Modifier.height(10.dp))
-                    }
-
-                    // Title PNG / Bold 2-line Headline / Both
-                    val heroLogoUrl = heroLogoUrls[item.id]
-                    val titleHeadline: @Composable () -> Unit = {
                         Text(
-                            text = item.title,
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            lineHeight = 23.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            text = badgeText,
+                            color = badgeAccent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.2.sp,
+                            maxLines = 1
                         )
-                    }
-                    when (settings.homeHeroTitleMode) {
-                        "Text Only" -> titleHeadline()
-                        "Logo Only" -> {
-                            // Never show text fallback when Logo Only is explicitly selected in Settings
-                            if (!heroLogoUrl.isNullOrBlank()) {
-                                com.scold.app.ui.components.ScoldLogoImage(
-                                    url = heroLogoUrl,
-                                    title = item.title,
-                                    alignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.72f)
-                                        .heightIn(min = 38.dp, max = 72.dp),
-                                    fallback = {}
-                                )
-                            }
-                        }
-                        else -> { // "Logo + Text"
-                            if (!heroLogoUrl.isNullOrBlank()) {
-                                com.scold.app.ui.components.ScoldLogoImage(
-                                    url = heroLogoUrl,
-                                    title = item.title,
-                                    alignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.62f)
-                                        .heightIn(min = 28.dp, max = 52.dp),
-                                    fallback = {}
-                                )
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            titleHeadline()
-                        }
                     }
 
                     // Optional Plot Synopsis
@@ -3358,9 +3311,9 @@ private fun ShowcaseHeroCarousel(
                         )
                     }
 
-                    // Clean Metadata Line (NO quality / FourK tag)
+                    // Clean Metadata Line (NO "Movie" type / NO quality tags)
                     if (settings.homeHeroShowMeta && metaText.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = metaText,
                             color = Color.White.copy(alpha = 0.80f),
