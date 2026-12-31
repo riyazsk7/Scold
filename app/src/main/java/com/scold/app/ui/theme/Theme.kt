@@ -189,6 +189,12 @@ object ScoldColors {
     val Verified = Color(0xFF4DA3FF)
     val Gold = Color(0xFFFCD34D)
 
+    val OnAccent: Color
+        get() {
+            val luma = 0.2126f * Crimson.red + 0.7152f * Crimson.green + 0.0722f * Crimson.blue
+            return if (luma > 0.50f) Color(0xFF111318) else Color.White
+        }
+
     val accentOptions = listOf(
         "Arctic" to Color(0xFF4DA3FF),
         "Violet" to Color(0xFF8B6CFF),

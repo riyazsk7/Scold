@@ -1,6 +1,4 @@
-- Added native Stremio Add-on Protocol (v3) support alongside CloudStream extensions
-- New Extensions → Stremio tab to install, enable/disable, sync, configure, search, and remove Stremio add-ons using manifest.json or stremio:// URLs (with quick-install presets for Cinemeta & OpenSubtitles v3)
-- Added stremio:// deep-link intent support so Stremio install links open directly in Scold
-- Unified Stremio catalogs, search, metadata, episodes, HTTP/HLS/DASH streams (with proxyHeaders, quality & size), and subtitles across Home, Search, Details, and Player
-- Included Stremio add-ons in cloud backup & restore (stremioAddons)
+- Fixed repeated HTTP 401/403 retry loop and Pixeldrain/strict CDN playback errors (start presigned and strict CDN links directly on the cookie-free HTTP/1.1 client, skip redundant header retries, and fail over immediately on 401/404/410/429/5xx)
+- Instant in-player episode switching: switches directly to the selected or next episode with no blocking loading toast/popup while resolving streams in the background and keeping the previous episode's active source
+- Fixed button text contrast on pale accent themes (e.g., Amber/Champagne) across Search, Settings, and Update dialog via adaptive OnAccent color
 - Signed with the same persistent release keystore for seamless in-place updates

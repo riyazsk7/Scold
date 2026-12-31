@@ -36,8 +36,8 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 53
-        versionName = "3.24.0"
+        versionCode = 54
+        versionName = "3.24.1"
 
         val releaseNotesFile = rootProject.file("RELEASE_NOTES.md")
         val releaseNotesRaw = if (releaseNotesFile.exists()) {

@@ -3434,92 +3434,91 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun playEpisodeFromPlayer(currentRequest: PlayerLaunchRequest, target: EpisodeItem) {
         directPlayJob?.cancel()
         val tempRec = tempStore.get(currentRequest.mediaId)
-        val stickyKey = resolveStickySourceKey(
-            mediaId = currentRequest.mediaId,
-            explicitKey = currentRequest.selectedSourceKey,
-            isEpisodeChange = true
-        )
-        val targetHost = tempRec?.hostGroup.orEmpty()
-        val targetQuality = tempRec?.quality ?: 0
-        directPlayJob = viewModelScope.launch {
-            showStatus(
-                if (stickyKey != null) "Loading S${target.season} E${target.episode} via $stickyKey…"
-                else "Loading S${target.season} E${target.episode}…"
+        val prevKey = currentRequest.selectedSourceKey?.takeIf { it.isNotBlank() }
+            ?: resolveStickySourceKey(
+                mediaId = currentRequest.mediaId,
+                explicitKey = currentRequest.selectedSourceKey,
+                isEpisodeChange = true
             )
+        val useTempHints = tempRec != null && !prevKey.isNullOrBlank() &&
+            tempRec.canonicalSourceKey.equals(prevKey, ignoreCase = true)
+        val targetHost = if (useTempHints) tempRec!!.hostGroup else ""
+        val targetQuality = if (useTempHints) tempRec!!.quality else 0
+        val eps = currentRequest.allEpisodes
+        val idx = eps.indexOfFirst {
+            it.season == target.season && it.episode == target.episode && it.data == target.data
+        }
+        val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
+        val nextEpLabel = "S${target.season} E${target.episode} • ${target.name}"
+        val targetResume = if (_uiState.value.settings.resumePlayback) {
+            getSavedEpisodeProgress(
+                mediaId = currentRequest.mediaId,
+                episodeData = target.data,
+                season = target.season,
+                episode = target.episode
+            )
+        } else null
+
+        // Switch player IMMEDIATELY to the new episode (no waiting on old episode or loading toast)
+        val immediateReq = currentRequest.copy(
+            subtitle = nextEpLabel,
+            episodeData = target.data,
+            season = target.season,
+            episode = target.episode,
+            startPositionMs = targetResume?.first ?: 0L,
+            preloadedStreams = emptyList(),
+            preloadedSubtitles = emptyList(),
+            nextEpisode = afterNext,
+            selectedSourceKey = prevKey,
+            savedSubtitleLang = tempRec?.subtitleLang ?: currentRequest.savedSubtitleLang,
+            savedPlaybackSpeed = tempRec?.playbackSpeed ?: currentRequest.savedPlaybackSpeed,
+            savedResizeMode = tempRec?.resizeMode ?: currentRequest.savedResizeMode,
+            isLoadingStreams = true,
+            streamLoadError = null,
+            loadingStatusText = ""
+        )
+        _uiState.update { st ->
+            if (st.playerRequest?.mediaId != currentRequest.mediaId) st
+            else st.copy(
+                sourceUnavailablePrompt = null,
+                playerRequest = immediateReq
+            )
+        }
+
+        directPlayJob = viewModelScope.launch {
             val res = mediaRepo.loadLinks(
                 data = target.data,
                 providerName = currentRequest.providerName,
-                fastMode = _uiState.value.settings.fastStreamSelection,
-                preferredSourceKey = stickyKey
+                fastMode = true,
+                preferredSourceKey = prevKey,
+                onSubtitleFound = { sub ->
+                    appendLivePlayerSubtitle(sub, currentRequest.mediaId)
+                }
             )
             res.onSuccess { (streams, subs) ->
                 val sorted = sortByPreferredQuality(streams)
-                val eps = currentRequest.allEpisodes
-                val idx = eps.indexOfFirst { it.data == target.data }
-                val afterNext = if (idx in 0 until eps.lastIndex) eps[idx + 1] else null
-                val nextEpLabel = "S${target.season} E${target.episode} • ${target.name}"
-                val targetResume = if (_uiState.value.settings.resumePlayback) {
-                    getSavedEpisodeProgress(
-                        mediaId = currentRequest.mediaId,
-                        episodeData = target.data,
-                        season = target.season,
-                        episode = target.episode
-                    )
-                } else null
-                val nextReqBase = currentRequest.copy(
-                    subtitle = nextEpLabel,
-                    episodeData = target.data,
-                    season = target.season,
-                    episode = target.episode,
-                    startPositionMs = targetResume?.first ?: 0L,
-                    nextEpisode = afterNext,
-                    savedSubtitleLang = tempRec?.subtitleLang ?: currentRequest.savedSubtitleLang,
-                    savedPlaybackSpeed = tempRec?.playbackSpeed ?: currentRequest.savedPlaybackSpeed,
-                    savedResizeMode = tempRec?.resizeMode ?: currentRequest.savedResizeMode
-                )
                 if (sorted.isEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            sourceUnavailablePrompt = SourceUnavailablePrompt(
-                                title = currentRequest.title,
-                                missingSource = stickyKey ?: "Any playable source",
-                                message = "No streams found for S${target.season} E${target.episode}.",
-                                isEpisodeChange = true,
-                                availableStreams = emptyList(),
-                                playerRequest = nextReqBase
+                    _uiState.update { st ->
+                        val active = st.playerRequest ?: return@update st
+                        if (active.mediaId != currentRequest.mediaId || active.episodeData != target.data) return@update st
+                        st.copy(
+                            playerRequest = active.copy(
+                                isLoadingStreams = false,
+                                streamLoadError = "No playable streams found for S${target.season} E${target.episode}."
                             )
                         )
                     }
                     return@onSuccess
                 }
 
-                val match = if (stickyKey != null) {
-                    findMatchingStream(sorted, stickyKey, targetHost, targetQuality)
+                // Always prefer the previous episode's source first (exact key, then host/quality match)
+                val match = if (!prevKey.isNullOrBlank()) {
+                    findMatchingStream(sorted, prevKey, targetHost, targetQuality)
                 } else null
-                if (stickyKey != null && match == null && _uiState.value.settings.sourceUnavailableBehavior == "Popup") {
-                    _uiState.update {
-                        it.copy(
-                            sourceUnavailablePrompt = SourceUnavailablePrompt(
-                                title = "${currentRequest.title} • S${target.season} E${target.episode}",
-                                missingSource = stickyKey,
-                                message = "Your chosen source \"$stickyKey\" is not available for S${target.season} E${target.episode}. Switch source or play best available?",
-                                isEpisodeChange = true,
-                                availableStreams = sorted,
-                                availableSubtitles = subs,
-                                playerRequest = nextReqBase
-                            )
-                        )
-                    }
-                    return@onSuccess
-                }
-
                 val chosen = match ?: sorted.first()
-                if (stickyKey != null && match == null) {
-                    showStatus("\"$stickyKey\" unavailable — playing ${canonicalSourceKey(chosen)}")
-                }
                 val reordered = listOf(chosen) + sorted.filterNot { it.url == chosen.url }
-                // Preserve user's previously selected stickyKey even if one episode fell back temporarily
-                val keepKey = stickyKey ?: canonicalSourceKey(chosen)
+                val keepKey = prevKey ?: canonicalSourceKey(chosen)
+
                 viewModelScope.launch(Dispatchers.IO) {
                     tempStore.updateProgress(
                         mediaId = currentRequest.mediaId,
@@ -3530,23 +3529,35 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         season = target.season,
                         episode = target.episode,
                         episodeLabel = nextEpLabel,
-                        positionMs = 0L,
-                        durationMs = 0L
+                        positionMs = targetResume?.first ?: 0L,
+                        durationMs = targetResume?.second ?: 0L
                     )
                 }
                 _uiState.update { st ->
                     val active = st.playerRequest ?: return@update st
-                    if (active.mediaId != currentRequest.mediaId) return@update st
+                    if (active.mediaId != currentRequest.mediaId || active.episodeData != target.data) return@update st
                     st.copy(
-                        playerRequest = nextReqBase.copy(
+                        playerRequest = active.copy(
                             preloadedStreams = reordered,
-                            preloadedSubtitles = subs,
-                            selectedSourceKey = keepKey
+                            preloadedSubtitles = (active.preloadedSubtitles + subs).distinctBy { it.url },
+                            selectedSourceKey = keepKey,
+                            isLoadingStreams = false,
+                            streamLoadError = null,
+                            loadingStatusText = ""
                         )
                     )
                 }
             }.onFailure { err ->
-                showStatus("Failed to load episode: ${err.message}")
+                _uiState.update { st ->
+                    val active = st.playerRequest ?: return@update st
+                    if (active.mediaId != currentRequest.mediaId || active.episodeData != target.data) return@update st
+                    st.copy(
+                        playerRequest = active.copy(
+                            isLoadingStreams = false,
+                            streamLoadError = err.message ?: "Failed to load streams for S${target.season} E${target.episode}."
+                        )
+                    )
+                }
             }
         }
     }

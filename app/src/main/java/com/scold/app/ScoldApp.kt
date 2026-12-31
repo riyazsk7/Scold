@@ -431,13 +431,28 @@ class ScoldApp : Application(), ImageLoaderFactory {
             }
             .addNetworkInterceptor { chain ->
                 val req = chain.request()
-                if (com.scold.app.data.provider.StreamUrlHelper.isPresignedCloudStorageUrl(req.url.toString())) {
+                val reqUrl = req.url.toString()
+                val reqHost = req.url.host.lowercase()
+                val isPresigned = com.scold.app.data.provider.StreamUrlHelper.isPresignedCloudStorageUrl(reqUrl)
+                val isStrictCdn = com.scold.app.data.provider.StreamUrlHelper.isStrictCdnHost(reqHost)
+                val priorHost = req.header("Referer")?.let {
+                    runCatching { java.net.URI(it).host?.lowercase() }.getOrNull()
+                }
+                if (isPresigned) {
                     chain.proceed(
                         req.newBuilder()
                             .removeHeader("Referer")
                             .removeHeader("Origin")
                             .removeHeader("Cookie")
                             .removeHeader("Authorization")
+                            .build()
+                    )
+                } else if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
+                    chain.proceed(
+                        req.newBuilder()
+                            .removeHeader("Referer")
+                            .removeHeader("Origin")
+                            .removeHeader("Cookie")
                             .build()
                     )
                 } else {

@@ -332,7 +332,7 @@ fun AppUpdateAlertDialog(
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ScoldColors.Crimson,
-                                    contentColor = Color.White
+                                    contentColor = ScoldColors.OnAccent
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()

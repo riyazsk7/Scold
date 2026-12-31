@@ -193,21 +193,22 @@ object StreamUrlHelper {
                     )
                 }
 
-                // Presigned object storage (Cloudflare R2 / S3) expired or rejected signature
-                if (resp.code == 401) {
+                // Presigned object storage (Cloudflare R2 / S3) expired, missing, or rate-limited
+                if (resp.code in setOf(401, 404, 410, 429, 451)) {
                     return@use Http403Diagnosis(
                         isRateLimitedOrCaptcha = true,
                         isHotlinkBlocked = false,
-                        humanReason = if (isPresignedCloudStorageUrl(probeUrl)) {
-                            "Stream link expired or unauthorized (401)"
-                        } else {
-                            "Server rejected request (Response code: 401)"
+                        humanReason = when (resp.code) {
+                            401 -> if (isPresignedCloudStorageUrl(probeUrl)) "Stream link expired or unauthorized (401)" else "Server rejected request (401)"
+                            404, 410 -> "Stream link expired or removed (${resp.code})"
+                            429 -> "Server rate-limited this request (429)"
+                            else -> "Stream blocked in this region (451)"
                         }
                     )
                 }
 
                 Http403Diagnosis(
-                    isHotlinkBlocked = true,
+                    isHotlinkBlocked = !isStrictCdnHost(runCatching { URI(probeUrl).host?.lowercase().orEmpty() }.getOrDefault("")),
                     humanReason = "Server blocked request (Response code: ${resp.code})"
                 )
             }

@@ -1575,7 +1575,7 @@ private fun AppearanceSectionContent(
                                 onUpdate { it.copy(appBgPopularIndex = next) }
                             },
                             shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = ScoldColors.OnAccent),
                             modifier = Modifier.weight(1f)
                         ) { Text("Next Movie Art", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
                     }
@@ -1620,7 +1620,7 @@ private fun AppearanceSectionContent(
                                 )
                             },
                             shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = ScoldColors.OnAccent),
                             modifier = Modifier.weight(1f)
                         ) { Text("Choose Own Image", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         if (s.appBgCustomImagePath.isNotBlank()) {

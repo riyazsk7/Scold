@@ -1072,7 +1072,7 @@ private fun DetailedSortFilterSheet(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ScoldColors.Crimson,
-                    contentColor = Color.White
+                    contentColor = ScoldColors.OnAccent
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -1220,7 +1220,7 @@ private fun SearchStateCard(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ScoldColors.Crimson,
-                            contentColor = Color.White
+                            contentColor = ScoldColors.OnAccent
                         ),
                         border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.2f))
                     ) {

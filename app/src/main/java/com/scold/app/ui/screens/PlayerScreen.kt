@@ -576,8 +576,11 @@ fun PlayerOverlay(
                     runCatching { add(Uri.parse(sItem.url).toString()) }
                 }
             }
-            val videoFactory: DataSource.Factory = when (headerFallbackMode) {
-                3, 4 -> DefaultHttpDataSource.Factory()
+            val effectiveHost = runCatching { URI(effectiveUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+            val useCleanClientDirectly = StreamUrlHelper.isPresignedCloudStorageUrl(effectiveUrl) ||
+                StreamUrlHelper.isStrictCdnHost(effectiveHost)
+            val videoFactory: DataSource.Factory = when {
+                headerFallbackMode == 3 || headerFallbackMode == 4 -> DefaultHttpDataSource.Factory()
                     .setUserAgent(
                         if (headerFallbackMode == 4) StreamUrlHelper.ALT_MEDIA_USER_AGENT else ua
                     )
@@ -585,8 +588,9 @@ fun PlayerOverlay(
                     .setConnectTimeoutMs(15_000)
                     .setReadTimeoutMs(30_000)
                     .setDefaultRequestProperties(videoHeaders.filterKeys { !it.equals("User-Agent", ignoreCase = true) })
-                1, 2 -> OkHttpDataSource.Factory(ScoldApp.instance.playerFallbackHttpClient)
-                    .setDefaultRequestProperties(videoHeaders)
+                headerFallbackMode == 1 || headerFallbackMode == 2 || useCleanClientDirectly ->
+                    OkHttpDataSource.Factory(ScoldApp.instance.playerFallbackHttpClient)
+                        .setDefaultRequestProperties(videoHeaders)
                 else -> OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
                     .setDefaultRequestProperties(videoHeaders)
             }
@@ -741,7 +745,10 @@ fun PlayerOverlay(
                         saveCurrentProgressSafe(request, durationMs, durationMs)
                     }
                     if (settings.autoPlayNext && request.nextEpisode != null) {
-                        onPlayNextEpisode(request)
+                        val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                            ?.takeIf { it.isNotBlank() }
+                        val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                        onPlayNextEpisode(reqWithSource)
                     }
                 }
             }
@@ -775,7 +782,7 @@ fun PlayerOverlay(
                     activeStreamIndex = nextIdx
                     val nextName = request.preloadedStreams.getOrNull(nextIdx)?.name?.ifBlank { "Server ${nextIdx + 1}" }
                         ?: "Server ${nextIdx + 1}"
-                    recoveryNote = "$reasonText — trying $nextName (${triedServersCount}/${request.preloadedStreams.size})…"
+                    recoveryNote = "Switching to $nextName…"
                     return
                 }
                 isBuffering = false
@@ -800,101 +807,60 @@ fun PlayerOverlay(
                         (failedUri.isNotBlank() && (failedUri.endsWith(".srt", true) || failedUri.endsWith(".vtt", true) || failedUri.endsWith(".ass", true)))
                     )
                 if (isSubtitleFailure) {
-                    recoveryNote = "Subtitle host failed — retrying without subtitles…"
+                    recoveryNote = null
                     selectedSubtitleUrl = null
                     return
                 }
 
-                // Smart HTTP 401/403 handling:
-                // - Presigned Cloudflare R2 / S3 links return 401 when extra headers/cookies are sent
-                //   or when the signed token has expired: do ONE ultra-clean cookie-free HTTP/1.1 retry,
-                //   then immediately fail over without looping through pointless Referer/UA retries.
+                // Fast, non-looping HTTP 401/403 recovery:
+                // Strict CDN / presigned links ALREADY start on the cookie-free HTTP/1.1 client,
+                // so never cycle through pointless cookie/UA/Referer/network-stack retry loops.
                 val statusCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                 val isHttp401 = statusCode == 401 ||
                     (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 401"))
                 val isHttp403 = statusCode == 403 ||
                     (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && statusCode == null && msgBlob.contains("Response code: 403"))
                 val currentUrl = streamUrlOverride ?: activeStream?.url.orEmpty()
+                val currentHost = runCatching { URI(currentUrl).host?.lowercase().orEmpty() }.getOrDefault("")
                 val isPresignedUrl = currentUrl.isNotBlank() && StreamUrlHelper.isPresignedCloudStorageUrl(currentUrl)
+                val isStrictCdn = isPresignedUrl || StreamUrlHelper.isStrictCdnHost(currentHost)
 
-                if (isHttp401 && !request.isOfflineLocal) {
-                    if (isPresignedUrl) {
-                        if (headerFallbackMode == 0) {
-                            recoveryNote = "Retrying cleanly without extra headers…"
-                            headerFallbackMode = 1
-                            return
-                        }
-                        switchToNextServerOrFail("Stream link expired or unauthorized (401)", error)
-                        return
-                    }
-                    if (headerFallbackMode == 0) {
-                        recoveryNote = "Retrying cleanly without cookies…"
-                        headerFallbackMode = 1
-                        return
-                    }
-                    switchToNextServerOrFail("Server rejected request (Response code: 401)", error)
-                    return
-                }
-
-                if (isHttp403 && !request.isOfflineLocal) {
-                    if (isPresignedUrl) {
-                        if (headerFallbackMode == 0) {
-                            recoveryNote = "Retrying cleanly without extra headers…"
-                            headerFallbackMode = 1
-                            return
-                        }
-                        switchToNextServerOrFail("Cloud storage link rejected request (403)", error)
-                        return
-                    }
-                    if (headerFallbackMode == 0 && !isDiagnosing403 && currentUrl.isNotBlank()) {
-                        isDiagnosing403 = true
-                        recoveryNote = "Checking source availability…"
-                        val probeIndex = activeStreamIndex
-                        val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
-                        scope.launch {
-                            val diag = StreamUrlHelper.diagnoseHttp403(
-                                ScoldApp.instance.playerFallbackHttpClient,
-                                currentUrl,
-                                mapOf("User-Agent" to ua)
-                            )
-                            isDiagnosing403 = false
-                            if (activeStreamIndex != probeIndex) return@launch
-                            diagnosed403Reason = diag.humanReason
-                            if (diag.isRateLimitedOrCaptcha || diag.isCloudflareChallenge) {
-                                switchToNextServerOrFail(diag.humanReason, error)
-                            } else {
-                                recoveryNote = "Retrying cleanly without cookies…"
-                                headerFallbackMode = 1
-                            }
-                        }
-                        return
-                    }
-                    if (headerFallbackMode < 4) {
-                        val nextMode = headerFallbackMode + 1
-                        recoveryNote = when (nextMode) {
-                            1 -> "Retrying cleanly without cookies…"
-                            2 -> "Retrying with media-player agent…"
-                            3 -> "Retrying with direct host headers…"
-                            else -> "Retrying with alternate network stack…"
-                        }
-                        headerFallbackMode = nextMode
-                        return
-                    }
+                if ((isHttp401 || isHttp403) && !request.isOfflineLocal) {
+                    // For Pixeldrain links, jump straight across official mirrors (cookie-free mode 1) then fail over
                     val baseUrl = activeStream?.url.orEmpty()
-                    if (baseUrl.isNotBlank() && StreamUrlHelper.isPixeldrainUrl(baseUrl)) {
+                    if (isHttp403 && baseUrl.isNotBlank() && StreamUrlHelper.isPixeldrainUrl(baseUrl)) {
                         val mirrors = StreamUrlHelper.getAlternateMirrorUrls(baseUrl)
                         if (mirrorAttemptIndex < mirrors.size) {
                             val mirror = mirrors[mirrorAttemptIndex]
                             mirrorAttemptIndex++
                             streamUrlOverride = mirror
-                            headerFallbackMode = 2
-                            val mirrorHost = runCatching { URI(mirror).host }.getOrNull().orEmpty()
-                            recoveryNote = "Trying official mirror ($mirrorHost)…"
+                            headerFallbackMode = 1
+                            recoveryNote = "Trying backup mirror…"
                             return
                         }
+                        switchToNextServerOrFail("Pixeldrain blocked or rate-limited (403)", error)
+                        return
                     }
-                    val reason = diagnosed403Reason ?: "Server blocked request (403)"
+                    // For presigned R2/S3 or strict CDNs, we already used the clean cookie-free client — fail over immediately
+                    if (isStrictCdn) {
+                        val reason = if (isHttp401) "Stream link expired (401)" else "Server blocked request (403)"
+                        switchToNextServerOrFail(reason, error)
+                        return
+                    }
+                    // For regular HTTP hosts: try AT MOST one clean cookie-free retry (mode 1), then fail over
+                    if (headerFallbackMode == 0) {
+                        recoveryNote = "Switching connection mode…"
+                        headerFallbackMode = 1
+                        return
+                    }
+                    val reason = diagnosed403Reason ?: if (isHttp401) "Server rejected request (401)" else "Server blocked request (403)"
                     switchToNextServerOrFail(reason, error)
+                    return
+                }
+
+                // Also fail over cleanly on expired/missing/rate-limited HTTP errors (404/410/429/502/503)
+                if (!request.isOfflineLocal && statusCode in setOf(404, 410, 429, 502, 503, 504)) {
+                    switchToNextServerOrFail("Server unavailable (HTTP $statusCode)", error)
                     return
                 }
 
@@ -1257,7 +1223,7 @@ fun PlayerOverlay(
                     isSpinning = true
                 )
                 val statusHint = if (request.isLoadingStreams && activeStream == null) {
-                    request.loadingStatusText.ifBlank { "Loading stream…" }
+                    request.loadingStatusText.takeIf { it.isNotBlank() }
                 } else recoveryNote
                 statusHint?.takeIf { it.isNotBlank() }?.let { note ->
                     Surface(
@@ -1485,7 +1451,10 @@ fun PlayerOverlay(
                     "next" -> {
                         if (request.nextEpisode != null) {
                             saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                            onPlayNextEpisode(request)
+                            val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                                ?.takeIf { it.isNotBlank() }
+                            val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                            onPlayNextEpisode(reqWithSource)
                         } else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
                     }
                     "episodes" -> activeMenuTab = if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.Episodes else PlayerMenuTab.Quality
@@ -2298,7 +2267,10 @@ fun PlayerOverlay(
                         Button(
                             onClick = {
                                 saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                                onPlayNextEpisode(request)
+                                val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                                    ?.takeIf { it.isNotBlank() }
+                                val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                                onPlayNextEpisode(reqWithSource)
                             },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = PanelActiveCream, contentColor = PanelActiveInk)
@@ -2385,7 +2357,10 @@ fun PlayerOverlay(
                 activeMenuTab = null
                 if (!selected) {
                     saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
-                    onSelectEpisode(request, ep)
+                    val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                        ?.takeIf { it.isNotBlank() }
+                    val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                    onSelectEpisode(reqWithSource, ep)
                 }
             },
             onSelectSubtitle = { url ->
