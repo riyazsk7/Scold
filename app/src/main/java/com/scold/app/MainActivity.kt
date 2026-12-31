@@ -266,6 +266,8 @@ class MainActivity : ComponentActivity() {
             data.startsWith("scoldrepo://", ignoreCase = true)
         ) {
             viewModel.addRepository(data)
+        } else if (data.startsWith("stremio://", ignoreCase = true)) {
+            viewModel.addStremioAddon(data)
         }
     }
 }
@@ -646,7 +648,11 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                             onAddAllVerified = viewModel::addAllVerifiedDirectoryRepos,
                             onInstallPlugin = viewModel::installPlugin,
                             onTogglePlugin = viewModel::togglePlugin,
-                            onUninstallPlugin = viewModel::uninstallPlugin
+                            onUninstallPlugin = viewModel::uninstallPlugin,
+                            onAddStremioAddon = viewModel::addStremioAddon,
+                            onToggleStremioAddon = viewModel::toggleStremioAddon,
+                            onRemoveStremioAddon = viewModel::removeStremioAddon,
+                            onRefreshStremioAddons = { viewModel.refreshStremioAddons(silent = false) }
                         )
                     }
                 }

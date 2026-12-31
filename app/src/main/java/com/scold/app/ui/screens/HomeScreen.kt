@@ -951,7 +951,8 @@ fun HomeScreen(
                     com.scold.app.ui.components.resolveProviderIconUrl(
                         providerName = state.selectedHomeProvider,
                         installedPlugins = state.installedPlugins,
-                        remotePlugins = state.remotePlugins
+                        remotePlugins = state.remotePlugins,
+                        stremioAddons = state.stremioAddons
                     )
                 }
 
@@ -1232,11 +1233,12 @@ fun HomeScreen(
                                 val sectionCount = state.homeSections.count {
                                     it.providerName.equals(name, ignoreCase = true)
                                 }
-                                val providerIconUrl = remember(name, state.installedPlugins, state.remotePlugins) {
+                                val providerIconUrl = remember(name, state.installedPlugins, state.remotePlugins, state.stremioAddons) {
                                     com.scold.app.ui.components.resolveProviderIconUrl(
                                         providerName = name,
                                         installedPlugins = state.installedPlugins,
-                                        remotePlugins = state.remotePlugins
+                                        remotePlugins = state.remotePlugins,
+                                        stremioAddons = state.stremioAddons
                                     )
                                 }
                                 GlassSourceOptionRow(

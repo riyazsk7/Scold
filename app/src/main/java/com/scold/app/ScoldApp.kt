@@ -123,6 +123,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var pluginEngine: PluginEngine
         private set
+    lateinit var stremioAddonClient: com.scold.app.data.stremio.StremioAddonClient
+        private set
+    @Volatile
+    var activeStremioAddons: List<com.scold.app.data.model.StremioAddon> = emptyList()
     lateinit var mediaRepository: MediaRepository
         private set
     lateinit var metadataEnricher: com.scold.app.data.provider.MetadataEnricher
@@ -167,7 +171,13 @@ class ScoldApp : Application(), ImageLoaderFactory {
             clientProvider = { httpClient },
             mirrorUrlTransform = repositoryManager::toJsDelivrMirror
         )
-        mediaRepository = MediaRepository(pluginEngine)
+        activeStremioAddons = store.loadStremioAddons()
+        stremioAddonClient = com.scold.app.data.stremio.StremioAddonClient(clientProvider = { httpClient })
+        mediaRepository = MediaRepository(
+            pluginEngine = pluginEngine,
+            stremioClient = stremioAddonClient,
+            stremioAddonsProvider = { activeStremioAddons }
+        )
         metadataEnricher = com.scold.app.data.provider.MetadataEnricher(clientProvider = { httpClient })
         downloadManager = DownloadManager(
             context = this,

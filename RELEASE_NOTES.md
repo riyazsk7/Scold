@@ -1,4 +1,6 @@
-- Updated app default settings (Appearance, Glass, Dock, Toast, Home, Search, Library, Player, Streaming, Downloads, Subtitles, Performance, and Storage) to match the provided backup configuration
-- Updated Settings "Reset Defaults" buttons (Dock, Player Layout, Home, Search, Library) to read directly from the new ScoldSettings defaults so resets always stay in sync
-- Excluded device-local custom background image path and personal TMDB API key from the public repository defaults
+- Added native Stremio Add-on Protocol (v3) support alongside CloudStream extensions
+- New Extensions → Stremio tab to install, enable/disable, sync, configure, search, and remove Stremio add-ons using manifest.json or stremio:// URLs (with quick-install presets for Cinemeta & OpenSubtitles v3)
+- Added stremio:// deep-link intent support so Stremio install links open directly in Scold
+- Unified Stremio catalogs, search, metadata, episodes, HTTP/HLS/DASH streams (with proxyHeaders, quality & size), and subtitles across Home, Search, Details, and Player
+- Included Stremio add-ons in cloud backup & restore (stremioAddons)
 - Signed with the same persistent release keystore for seamless in-place updates

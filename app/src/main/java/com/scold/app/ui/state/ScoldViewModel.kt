@@ -67,6 +67,9 @@ data class ScoldUiState(
     val repos: List<RepoEntry> = emptyList(),
     val remotePlugins: List<RemotePlugin> = emptyList(),
     val installedPlugins: List<InstalledPlugin> = emptyList(),
+    val stremioAddons: List<com.scold.app.data.model.StremioAddon> = emptyList(),
+    val isInstallingStremioAddon: Boolean = false,
+    val isRefreshingStremioAddons: Boolean = false,
     val directoryRepos: List<DirectoryRepo> = emptyList(),
     val activeProviders: List<String> = emptyList(),
     val busyPluginIds: Set<String> = emptySet(),
@@ -212,6 +215,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val savedRepos = withContext(Dispatchers.IO) { store.loadRepos() }
             val cachedRemote = withContext(Dispatchers.IO) { store.loadCachedRemotePlugins() }
             val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
+            val savedStremioAddons = withContext(Dispatchers.IO) { store.loadStremioAddons() }
+            app.activeStremioAddons = savedStremioAddons
             val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
             val savedCw = withContext(Dispatchers.IO) { store.loadContinueWatching() }
             val savedEpisodeProgress = withContext(Dispatchers.IO) { store.loadEpisodeProgress() }
@@ -234,6 +239,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     repos = savedRepos,
                     remotePlugins = cachedRemote,
                     installedPlugins = savedPlugins,
+                    stremioAddons = savedStremioAddons,
+                    activeProviders = mediaRepo.getProviderNames(),
                     homeSections = cachedHome,
                     heroItems = initialHeroes,
                     heroItem = initialHeroes.firstOrNull(),
@@ -255,6 +262,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
                 reloadAllPlugins(silent = true)
+            } else if (savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
+                refreshHome()
             }
 
             if (savedSettings.autoCheckRepoUpdates && savedRepos.isNotEmpty()) {
@@ -319,6 +328,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             mediaSources = st.mediaSources,
             sourceRecords = tempStore.getAll(),
             installedPlugins = st.installedPlugins,
+            stremioAddons = st.stremioAddons,
             settingsUpdatedAt = lastSettingsUpdatedAt,
             recentSearchesUpdatedAt = lastRecentSearchesUpdatedAt,
             updatedAt = now
@@ -344,6 +354,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 if (cur == null || v.updatedAt >= cur.updatedAt) put(k, v)
             }
         }
+        val mergedStremioAddons = (_uiState.value.stremioAddons + payload.stremioAddons)
+            .groupBy { it.manifestUrl.lowercase() }
+            .map { (_, list) -> list.maxBy { it.installedAt } }
+        app.activeStremioAddons = mergedStremioAddons
 
         if (payload.settingsUpdatedAt > lastSettingsUpdatedAt) {
             lastSettingsUpdatedAt = payload.settingsUpdatedAt
@@ -357,6 +371,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             store.saveMyList(payload.myList)
             store.saveContinueWatching(payload.continueWatching)
             store.saveEpisodeProgress(mergedEpisodeProgress)
+            store.saveStremioAddons(mergedStremioAddons)
             store.saveRecentSearches(payload.recentSearches)
             store.saveSettings(mergedSettings)
             if (mergedRepos.isNotEmpty()) store.saveRepos(mergedRepos)
@@ -368,6 +383,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 myList = payload.myList,
                 continueWatching = payload.continueWatching,
                 episodeProgress = mergedEpisodeProgress,
+                stremioAddons = mergedStremioAddons,
+                activeProviders = mediaRepo.getProviderNames(),
                 recentSearches = payload.recentSearches,
                 settings = mergedSettings,
                 repos = mergedRepos.ifEmpty { it.repos },
@@ -865,6 +882,131 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshHome()
+        }
+    }
+
+    // --- Stremio Add-ons ---
+
+    fun addStremioAddon(rawUrl: String) {
+        val cleaned = rawUrl.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInstallingStremioAddon = true) }
+            showStatus("Fetching Stremio add-on manifest…")
+            val res = app.stremioAddonClient.fetchManifest(cleaned)
+            res.onSuccess { addon ->
+                val existing = _uiState.value.stremioAddons
+                val replaced = existing.any {
+                    it.manifestUrl.equals(addon.manifestUrl, ignoreCase = true) ||
+                        it.id.equals(addon.id, ignoreCase = true)
+                }
+                val updated = listOf(addon) + existing.filterNot {
+                    it.manifestUrl.equals(addon.manifestUrl, ignoreCase = true) ||
+                        it.id.equals(addon.id, ignoreCase = true)
+                }
+                app.activeStremioAddons = updated
+                withContext(Dispatchers.IO) { store.saveStremioAddons(updated) }
+                _uiState.update {
+                    it.copy(
+                        stremioAddons = updated,
+                        activeProviders = mediaRepo.getProviderNames(),
+                        isInstallingStremioAddon = false,
+                        statusMessage = if (replaced) {
+                            "Updated Stremio add-on: ${addon.name} v${addon.version}"
+                        } else {
+                            "Installed Stremio add-on: ${addon.name} v${addon.version}"
+                        }
+                    )
+                }
+                scheduleAutoSync()
+                if (addon.hasCatalogs) {
+                    refreshHome()
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isInstallingStremioAddon = false,
+                        statusMessage = err.message ?: "Failed to install Stremio add-on"
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleStremioAddon(addon: com.scold.app.data.model.StremioAddon) {
+        viewModelScope.launch {
+            val enable = !addon.enabled
+            val updated = _uiState.value.stremioAddons.map {
+                if (it.manifestUrl.equals(addon.manifestUrl, ignoreCase = true)) {
+                    it.copy(enabled = enable, lastError = null)
+                } else it
+            }
+            app.activeStremioAddons = updated
+            withContext(Dispatchers.IO) { store.saveStremioAddons(updated) }
+            _uiState.update {
+                it.copy(
+                    stremioAddons = updated,
+                    activeProviders = mediaRepo.getProviderNames(),
+                    statusMessage = if (enable) "Enabled ${addon.name}" else "Disabled ${addon.name}"
+                )
+            }
+            scheduleAutoSync()
+            if (addon.hasCatalogs) {
+                refreshHome()
+            }
+        }
+    }
+
+    fun removeStremioAddon(addon: com.scold.app.data.model.StremioAddon) {
+        viewModelScope.launch {
+            val updated = _uiState.value.stremioAddons.filterNot {
+                it.manifestUrl.equals(addon.manifestUrl, ignoreCase = true)
+            }
+            app.activeStremioAddons = updated
+            withContext(Dispatchers.IO) { store.saveStremioAddons(updated) }
+            _uiState.update {
+                it.copy(
+                    stremioAddons = updated,
+                    activeProviders = mediaRepo.getProviderNames(),
+                    statusMessage = "Removed ${addon.name}"
+                )
+            }
+            scheduleAutoSync()
+            if (addon.hasCatalogs) {
+                refreshHome()
+            }
+        }
+    }
+
+    fun refreshStremioAddons(silent: Boolean = false) {
+        val current = _uiState.value.stremioAddons
+        if (current.isEmpty()) return
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isRefreshingStremioAddons = true) }
+            }
+            val updated = coroutineScope {
+                current.map { addon ->
+                    async(Dispatchers.IO) {
+                        val res = app.stremioAddonClient.fetchManifest(addon.manifestUrl)
+                        res.getOrNull()?.copy(
+                            enabled = addon.enabled,
+                            installedAt = addon.installedAt,
+                            lastError = null
+                        ) ?: addon.copy(lastError = res.exceptionOrNull()?.message ?: "Refresh failed")
+                    }
+                }.awaitAll()
+            }
+            app.activeStremioAddons = updated
+            withContext(Dispatchers.IO) { store.saveStremioAddons(updated) }
+            _uiState.update {
+                it.copy(
+                    stremioAddons = updated,
+                    activeProviders = mediaRepo.getProviderNames(),
+                    isRefreshingStremioAddons = false,
+                    statusMessage = if (!silent) "Synced ${updated.size} Stremio add-on${if (updated.size == 1) "" else "s"}" else it.statusMessage
+                )
+            }
         }
     }
 

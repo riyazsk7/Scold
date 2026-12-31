@@ -68,7 +68,10 @@ import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.InstalledPlugin
 import com.scold.app.data.model.RemotePlugin
 import com.scold.app.data.model.RepoEntry
+import com.scold.app.data.model.StremioAddon
+import com.scold.app.data.stremio.StremioAddonClient
 import com.scold.app.ui.components.AddRepoDialog
+import com.scold.app.ui.components.AddStremioAddonDialog
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.StatusDot
@@ -121,10 +124,15 @@ fun ExtensionsScreen(
     onAddAllVerified: () -> Unit,
     onInstallPlugin: (RemotePlugin) -> Unit,
     onTogglePlugin: (InstalledPlugin) -> Unit,
-    onUninstallPlugin: (InstalledPlugin) -> Unit
+    onUninstallPlugin: (InstalledPlugin) -> Unit,
+    onAddStremioAddon: (String) -> Unit = {},
+    onToggleStremioAddon: (StremioAddon) -> Unit = {},
+    onRemoveStremioAddon: (StremioAddon) -> Unit = {},
+    onRefreshStremioAddons: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAddStremioDialog by remember { mutableStateOf(false) }
     var filterText by remember { mutableStateOf("") }
     var selectedRepoFilter by remember { mutableStateOf<String?>(null) }
     var selectedExtCategory by remember { mutableStateOf("All") }
@@ -143,9 +151,18 @@ fun ExtensionsScreen(
             onAdd = { url -> onAddRepo(url, false) }
         )
     }
+    if (showAddStremioDialog) {
+        AddStremioAddonDialog(
+            onDismiss = { showAddStremioDialog = false },
+            onAdd = { url -> onAddStremioAddon(url) }
+        )
+    }
 
     val activeCount = remember(state.installedPlugins) {
         state.installedPlugins.count { it.enabled }
+    }
+    val activeStremioCount = remember(state.stremioAddons) {
+        state.stremioAddons.count { it.enabled }
     }
 
     Column(
@@ -161,14 +178,14 @@ fun ExtensionsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Repositories", style = MaterialTheme.typography.headlineMedium)
+                Text("Extensions", style = MaterialTheme.typography.headlineMedium)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HeaderStatBadge(text = "$activeCount active", color = ScoldColors.Success)
+                    HeaderStatBadge(text = "$activeCount CS3", color = ScoldColors.Success)
+                    HeaderStatBadge(text = "$activeStremioCount Stremio", color = Color(0xFFA78BFA))
                     HeaderStatBadge(text = "${state.repos.size} repos", color = ScoldColors.Verified)
-                    HeaderStatBadge(text = "${state.remotePlugins.size} total", color = ScoldColors.TextSecondary)
                 }
             }
             Row(
@@ -178,13 +195,22 @@ fun ExtensionsScreen(
                 GlassCircleButton(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = "Sync",
-                    onClick = { if (selectedTab == 0) onRefreshRepos() else onLoadDirectory(true) },
+                    onClick = {
+                        when (selectedTab) {
+                            0 -> onRefreshRepos()
+                            1 -> onRefreshStremioAddons()
+                            else -> onLoadDirectory(true)
+                        }
+                    },
                     size = 38.dp,
                     iconSize = 18.dp,
                     containerColor = ScoldColors.SurfaceElevated
                 )
                 Button(
-                    onClick = { showAddDialog = true },
+                    onClick = {
+                        if (selectedTab == 1) showAddStremioDialog = true
+                        else showAddDialog = true
+                    },
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -195,12 +221,12 @@ fun ExtensionsScreen(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(if (selectedTab == 1) "Add-on" else "Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }
 
-        // Frosted Glass Segmented Tab Switcher
+        // Frosted Glass Segmented Tab Switcher (CloudStream | Stremio | Discover)
         Surface(
             shape = CircleShape,
             color = ScoldColors.Surface,
@@ -218,10 +244,11 @@ fun ExtensionsScreen(
                 val repoTabLabel = if (state.directoryRepos.isNotEmpty()) {
                     "Discover (${state.directoryRepos.size})"
                 } else {
-                    "Discover Repos"
+                    "Discover"
                 }
                 listOf(
-                    "Extensions (${state.installedPlugins.size})",
+                    "CS3 (${state.installedPlugins.size})",
+                    "Stremio (${state.stremioAddons.size})",
                     repoTabLabel
                 ).forEachIndexed { idx, label ->
                     val selected = idx == selectedTab
@@ -235,10 +262,10 @@ fun ExtensionsScreen(
                     ) {
                         Text(
                             text = label,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
-                            modifier = Modifier.padding(vertical = 9.dp),
+                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -254,7 +281,11 @@ fun ExtensionsScreen(
             onValueChange = { filterText = it },
             placeholder = {
                 Text(
-                    if (selectedTab == 0) "Search extensions, language, genre…" else "Search community repositories…",
+                    when (selectedTab) {
+                        0 -> "Search extensions, language, genre…"
+                        1 -> "Search installed Stremio add-ons…"
+                        else -> "Search community repositories…"
+                    },
                     fontSize = 13.sp,
                     color = ScoldColors.TextMuted
                 )
@@ -284,14 +315,24 @@ fun ExtensionsScreen(
         )
 
         com.scold.app.ui.components.ScoldPullToRefresh(
-            isRefreshing = if (selectedTab == 0) state.isRefreshingRepos else state.isLoadingDirectory,
-            onRefresh = { if (selectedTab == 0) onRefreshRepos() else onLoadDirectory(true) },
+            isRefreshing = when (selectedTab) {
+                0 -> state.isRefreshingRepos
+                1 -> state.isRefreshingStremioAddons || state.isInstallingStremioAddon
+                else -> state.isLoadingDirectory
+            },
+            onRefresh = {
+                when (selectedTab) {
+                    0 -> onRefreshRepos()
+                    1 -> onRefreshStremioAddons()
+                    else -> onLoadDirectory(true)
+                }
+            },
             iconStyle = state.settings.reloadIconStyle,
             topOffset = 10.dp,
             modifier = Modifier.weight(1f)
         ) {
-        if (selectedTab == 0) {
-            InstalledAndAvailableTab(
+        when (selectedTab) {
+            0 -> InstalledAndAvailableTab(
                 state = state,
                 filter = filterText,
                 selectedCategory = selectedExtCategory,
@@ -307,10 +348,18 @@ fun ExtensionsScreen(
                 onInstallPlugin = onInstallPlugin,
                 onTogglePlugin = onTogglePlugin,
                 onUninstallPlugin = onUninstallPlugin,
-                onBrowseAllRepos = { selectedTab = 1 }
+                onBrowseAllRepos = { selectedTab = 2 }
             )
-        } else {
-            AllReposDirectoryTab(
+            1 -> StremioAddonsTab(
+                state = state,
+                filter = filterText,
+                onOpenInstallDialog = { showAddStremioDialog = true },
+                onAddAddon = onAddStremioAddon,
+                onToggleAddon = onToggleStremioAddon,
+                onRemoveAddon = onRemoveStremioAddon,
+                onRefreshAddons = onRefreshStremioAddons
+            )
+            else -> AllReposDirectoryTab(
                 state = state,
                 filter = filterText,
                 selectedCategory = selectedDirCategory,
@@ -1389,3 +1438,531 @@ private fun DirectoryRepoCard(
         }
     }
 }
+
+@Composable
+private fun StremioAddonsTab(
+    state: ScoldUiState,
+    filter: String,
+    onOpenInstallDialog: () -> Unit,
+    onAddAddon: (String) -> Unit,
+    onToggleAddon: (StremioAddon) -> Unit,
+    onRemoveAddon: (StremioAddon) -> Unit,
+    onRefreshAddons: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val q = filter.trim().lowercase()
+    val filteredAddons = remember(state.stremioAddons, q) {
+        if (q.isEmpty()) state.stremioAddons
+        else state.stremioAddons.filter { addon ->
+            addon.name.lowercase().contains(q) ||
+                addon.description.lowercase().contains(q) ||
+                addon.id.lowercase().contains(q) ||
+                addon.resources.any { it.lowercase().contains(q) } ||
+                addon.types.any { it.lowercase().contains(q) }
+        }
+    }
+    val installedUrls = remember(state.stremioAddons) {
+        state.stremioAddons.map { it.manifestUrl.lowercase() }.toSet()
+    }
+    var inlineUrl by remember { mutableStateOf("") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Direct Install by URL Card
+        item(key = "stremio_install_card") {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = ScoldColors.SurfaceElevated,
+                border = BorderStroke(0.85.dp, ScoldColors.GlassBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF7B5BF5).copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Extension,
+                                contentDescription = null,
+                                tint = Color(0xFFA78BFA),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Install Stremio Add-on",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = ScoldColors.TextPrimary
+                            )
+                            Text(
+                                "Paste manifest.json or stremio:// install URL",
+                                fontSize = 11.sp,
+                                color = ScoldColors.TextSecondary
+                            )
+                        }
+                        if (state.isInstallingStremioAddon) {
+                            CircularProgressIndicator(
+                                color = Color(0xFFA78BFA),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = inlineUrl,
+                            onValueChange = { inlineUrl = it },
+                            placeholder = {
+                                Text(
+                                    "https://.../manifest.json or stremio://...",
+                                    fontSize = 12.sp,
+                                    color = ScoldColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFFA78BFA),
+                                unfocusedBorderColor = ScoldColors.GlassBorder,
+                                focusedContainerColor = ScoldColors.Surface,
+                                unfocusedContainerColor = ScoldColors.Surface,
+                                focusedTextColor = ScoldColors.TextPrimary,
+                                unfocusedTextColor = ScoldColors.TextPrimary,
+                                cursorColor = Color(0xFFA78BFA)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val u = inlineUrl.trim()
+                                if (u.isNotEmpty()) {
+                                    onAddAddon(u)
+                                    inlineUrl = ""
+                                } else {
+                                    onOpenInstallDialog()
+                                }
+                            },
+                            enabled = !state.isInstallingStremioAddon,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF7B5BF5),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.height(50.dp)
+                        ) {
+                            Text("Install", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick-Add Official Stremio Add-ons
+        val missingPresets = StremioAddonClient.PRESET_ADDONS.filter {
+            it.manifestUrl.lowercase() !in installedUrls
+        }
+        if (missingPresets.isNotEmpty() && q.isEmpty()) {
+            item(key = "stremio_presets_header") {
+                Text(
+                    "OFFICIAL QUICK INSTALL",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    color = ScoldColors.TextMuted,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            items(missingPresets, key = { "preset_${it.manifestUrl}" }) { preset ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ScoldColors.Surface,
+                    border = BorderStroke(0.75.dp, ScoldColors.GlassBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF7B5BF5).copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = Color(0xFFA78BFA),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    preset.name,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = ScoldColors.TextPrimary
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFF7B5BF5).copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        preset.badge,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFC4B5FD),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                preset.description,
+                                fontSize = 11.5.sp,
+                                color = ScoldColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { onAddAddon(preset.manifestUrl) },
+                            enabled = !state.isInstallingStremioAddon,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ScoldColors.TextPrimary,
+                                contentColor = ScoldColors.Background
+                            ),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Add", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Installed Add-ons Header
+        item(key = "stremio_installed_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "INSTALLED ADD-ONS (${filteredAddons.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    color = ScoldColors.TextMuted
+                )
+                if (state.stremioAddons.isNotEmpty()) {
+                    Text(
+                        "Sync All",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFA78BFA),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onRefreshAddons() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        if (filteredAddons.isEmpty()) {
+            item(key = "stremio_empty") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ScoldColors.Surface,
+                    border = BorderStroke(0.75.dp, ScoldColors.GlassBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = ScoldColors.TextMuted,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            if (q.isEmpty()) "No Stremio add-ons installed yet" else "No matching add-ons",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = ScoldColors.TextPrimary
+                        )
+                        Text(
+                            "Add any Stremio manifest URL above or quick-install Cinemeta & OpenSubtitles v3 to browse alongside your CloudStream plugins.",
+                            fontSize = 12.sp,
+                            color = ScoldColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            items(filteredAddons, key = { "stremio_${it.manifestUrl}" }) { addon ->
+                StremioAddonCard(
+                    addon = addon,
+                    onToggle = { onToggleAddon(addon) },
+                    onRefresh = { onAddAddon(addon.manifestUrl) },
+                    onConfigure = addon.configureUrl?.let { cfgUrl ->
+                        {
+                            runCatching {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(cfgUrl)
+                                )
+                                context.startActivity(intent)
+                            }
+                        }
+                    },
+                    onRemove = { onRemoveAddon(addon) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StremioAddonCard(
+    addon: StremioAddon,
+    onToggle: () -> Unit,
+    onRefresh: () -> Unit,
+    onConfigure: (() -> Unit)?,
+    onRemove: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = ScoldColors.Surface,
+        border = BorderStroke(
+            0.8.dp,
+            if (addon.lastError != null) ScoldColors.Crimson.copy(alpha = 0.55f)
+            else if (addon.enabled) Color(0xFF7B5BF5).copy(alpha = 0.35f)
+            else ScoldColors.GlassBorder
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color(0xFF7B5BF5).copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!addon.logoUrl.isNullOrBlank()) {
+                        ScoldImage(
+                            url = addon.logoUrl,
+                            contentDescription = addon.name,
+                            contentScale = ContentScale.Fit,
+                            sizePx = 128,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(5.dp)
+                        )
+                    } else {
+                        Text(
+                            addon.name.take(2).uppercase(),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = Color(0xFFC4B5FD)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            addon.name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = ScoldColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.SurfaceElevated
+                        ) {
+                            Text(
+                                "v${addon.version}",
+                                fontSize = 10.sp,
+                                color = ScoldColors.TextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (addon.description.isNotBlank()) {
+                        Text(
+                            addon.description,
+                            fontSize = 11.5.sp,
+                            color = ScoldColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        addon.manifestUrl,
+                        fontSize = 10.sp,
+                        color = ScoldColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = addon.enabled,
+                    onCheckedChange = { onToggle() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Color(0xFF7B5BF5),
+                        uncheckedThumbColor = ScoldColors.TextMuted,
+                        uncheckedTrackColor = ScoldColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.scale(0.84f)
+                )
+            }
+
+            // Resource & type chips
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(addon.resources) { res ->
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF7B5BF5).copy(alpha = 0.18f),
+                        border = BorderStroke(0.6.dp, Color(0xFFA78BFA).copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            res.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFC4B5FD),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (addon.catalogs.isNotEmpty()) {
+                    item {
+                        Surface(
+                            shape = CircleShape,
+                            color = ScoldColors.SurfaceElevated
+                        ) {
+                            Text(
+                                "${addon.catalogs.size} catalog${if (addon.catalogs.size == 1) "" else "s"}",
+                                fontSize = 10.sp,
+                                color = ScoldColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                items(addon.types.take(4)) { type ->
+                    Surface(
+                        shape = CircleShape,
+                        color = ScoldColors.SurfaceElevated
+                    ) {
+                        Text(
+                            type.replaceFirstChar { it.uppercase() },
+                            fontSize = 10.sp,
+                            color = ScoldColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            addon.lastError?.let { err ->
+                Text(
+                    "Sync error: $err",
+                    fontSize = 11.sp,
+                    color = ScoldColors.CrimsonBright,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onConfigure != null) {
+                    OutlinedButton(
+                        onClick = onConfigure,
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, ScoldColors.GlassBorder),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Configure", fontSize = 11.sp, color = ScoldColors.TextPrimary)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.Update,
+                        contentDescription = "Update Add-on",
+                        tint = ScoldColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Remove Add-on",
+                        tint = ScoldColors.CrimsonBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

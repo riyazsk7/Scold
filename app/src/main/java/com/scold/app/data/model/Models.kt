@@ -84,6 +84,57 @@ data class InstalledPlugin(
 )
 
 /**
+ * Catalog descriptor declared in a Stremio add-on manifest.json.
+ */
+data class StremioCatalogDef(
+    val type: String,
+    val id: String,
+    val name: String = "",
+    val extraSupported: List<String> = emptyList(),
+    val extraRequired: List<String> = emptyList()
+) {
+    val supportsSearch: Boolean get() = extraSupported.any { it.equals("search", ignoreCase = true) }
+    val supportsSkip: Boolean get() = extraSupported.any { it.equals("skip", ignoreCase = true) }
+    val requiresExtra: Boolean get() = extraRequired.isNotEmpty()
+    val displayName: String
+        get() = name.trim().ifBlank {
+            "${id.replace('_', ' ').replace('-', ' ').replaceFirstChar { it.uppercase() }} (${type.replaceFirstChar { it.uppercase() }})"
+        }
+}
+
+/**
+ * Persisted metadata for an installed Stremio add-on (manifest.json URL).
+ */
+data class StremioAddon(
+    val id: String,
+    val name: String,
+    val version: String = "1.0.0",
+    val description: String = "",
+    val logoUrl: String? = null,
+    val backgroundUrl: String? = null,
+    val manifestUrl: String,
+    val baseUrl: String,
+    val types: List<String> = emptyList(),
+    val resources: List<String> = emptyList(),
+    val idPrefixes: List<String> = emptyList(),
+    val catalogs: List<StremioCatalogDef> = emptyList(),
+    val enabled: Boolean = true,
+    val configurable: Boolean = false,
+    val configureUrl: String? = null,
+    val lastError: String? = null,
+    val installedAt: Long = System.currentTimeMillis()
+) {
+    val hasCatalogs: Boolean
+        get() = catalogs.isNotEmpty() || resources.any { it.equals("catalog", ignoreCase = true) }
+    val providesMeta: Boolean
+        get() = resources.any { it.equals("meta", ignoreCase = true) }
+    val providesStreams: Boolean
+        get() = resources.any { it.equals("stream", ignoreCase = true) }
+    val providesSubtitles: Boolean
+        get() = resources.any { it.equals("subtitles", ignoreCase = true) }
+}
+
+/**
  * Lightweight UI model for movie/series/anime/live posters across Scold.
  */
 data class MediaItem(
@@ -360,6 +411,7 @@ data class SyncPayload(
     val mediaSources: Map<String, String> = emptyMap(),
     val sourceRecords: Map<String, com.scold.app.data.store.SelectedSourceRecord> = emptyMap(),
     val installedPlugins: List<InstalledPlugin> = emptyList(),
+    val stremioAddons: List<StremioAddon> = emptyList(),
     val settingsUpdatedAt: Long = 0L,
     val recentSearchesUpdatedAt: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis()

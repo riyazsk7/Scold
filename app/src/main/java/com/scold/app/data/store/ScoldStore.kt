@@ -101,6 +101,12 @@ class ScoldStore(context: Context) {
         writeJsonFile(file("episode_progress.json"), trimmed)
     }
 
+    fun loadStremioAddons(): List<com.scold.app.data.model.StremioAddon> =
+        readJsonFile(file("stremio_addons.json"), emptyList())
+
+    fun saveStremioAddons(addons: List<com.scold.app.data.model.StremioAddon>) =
+        writeJsonFile(file("stremio_addons.json"), addons)
+
     fun loadRecentSearches(): List<String> =
         readJsonFile(file("recent_searches.json"), emptyList())
 
@@ -422,7 +428,8 @@ class ScoldStore(context: Context) {
                 repos = parsed.repos ?: emptyList(),
                 mediaSources = parsed.mediaSources ?: emptyMap(),
                 sourceRecords = parsed.sourceRecords ?: emptyMap(),
-                installedPlugins = parsed.installedPlugins ?: emptyList()
+                installedPlugins = parsed.installedPlugins ?: emptyList(),
+                stremioAddons = parsed.stremioAddons ?: emptyList()
             )
         }.getOrNull()
     }
@@ -471,7 +478,8 @@ class ScoldStore(context: Context) {
             repos = parsed.repos ?: emptyList(),
             mediaSources = parsed.mediaSources ?: emptyMap(),
             sourceRecords = parsed.sourceRecords ?: emptyMap(),
-            installedPlugins = parsed.installedPlugins ?: emptyList()
+            installedPlugins = parsed.installedPlugins ?: emptyList(),
+            stremioAddons = parsed.stremioAddons ?: emptyList()
         )
     }
 

@@ -267,10 +267,20 @@ fun ScoldImage(
 fun resolveProviderIconUrl(
     providerName: String,
     installedPlugins: List<com.scold.app.data.model.InstalledPlugin>,
-    remotePlugins: List<com.scold.app.data.model.RemotePlugin> = emptyList()
+    remotePlugins: List<com.scold.app.data.model.RemotePlugin> = emptyList(),
+    stremioAddons: List<com.scold.app.data.model.StremioAddon> = emptyList()
 ): String? {
     if (providerName.isBlank() || providerName.equals("All", ignoreCase = true)) return null
     val norm = providerName.lowercase().replace(Regex("[^a-z0-9]"), "")
+    val stremioMatch = stremioAddons.firstOrNull { addon ->
+        addon.name.equals(providerName, ignoreCase = true) ||
+            addon.id.equals(providerName, ignoreCase = true)
+    } ?: stremioAddons.firstOrNull { addon ->
+        val aNorm = addon.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+        aNorm.isNotEmpty() && (aNorm == norm || aNorm.contains(norm) || norm.contains(aNorm))
+    }
+    stremioMatch?.logoUrl?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+
     val installedMatch = installedPlugins.firstOrNull { plugin ->
         plugin.registeredProviders.any { it.equals(providerName, ignoreCase = true) }
     } ?: installedPlugins.firstOrNull { plugin ->
@@ -1229,6 +1239,81 @@ fun AddRepoDialog(
                 )
             ) {
                 Text("Add Repo", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = ScoldColors.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun AddStremioAddonDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String) -> Unit
+) {
+    var urlText by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text("Install Stremio Add-on", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Paste any Stremio add-on installation URL (https://.../manifest.json, stremio://..., or a configure link).",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    placeholder = {
+                        Text(
+                            "https://v3-cinemeta.strem.io/manifest.json",
+                            fontSize = 12.sp,
+                            color = ScoldColors.TextMuted
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ScoldColors.Crimson,
+                        unfocusedBorderColor = ScoldColors.Border,
+                        focusedContainerColor = ScoldColors.GlassFill,
+                        unfocusedContainerColor = ScoldColors.GlassFill,
+                        focusedTextColor = ScoldColors.TextPrimary,
+                        unfocusedTextColor = ScoldColors.TextPrimary,
+                        cursorColor = ScoldColors.Crimson
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Note: Catalog, metadata, subtitle, and HTTP/Debrid stream add-ons work natively inside Scold. Raw P2P infoHash-only torrents are not streamed directly.",
+                    fontSize = 11.sp,
+                    color = ScoldColors.TextMuted,
+                    lineHeight = 15.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (urlText.isNotBlank()) {
+                        onAdd(urlText.trim())
+                        onDismiss()
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ScoldColors.TextPrimary,
+                    contentColor = ScoldColors.Background
+                )
+            ) {
+                Text("Install Add-on", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

@@ -19,8 +19,10 @@ import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.MediaItem
 import com.scold.app.data.model.ProviderError
 import com.scold.app.data.model.StreamSource
+import com.scold.app.data.model.StremioAddon
 import com.scold.app.data.model.SubtitleItem
 import com.scold.app.data.plugin.PluginEngine
+import com.scold.app.data.stremio.StremioAddonClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,13 +36,29 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Unified media facade executing CloudStream `MainAPI` calls safely in parallel
- * and mapping results into Scold UI models with explicit diagnostics.
+ * Unified media facade executing CloudStream `MainAPI` calls and Stremio add-on requests
+ * safely in parallel and mapping results into Scold UI models with explicit diagnostics.
  */
-class MediaRepository(private val pluginEngine: PluginEngine) {
+class MediaRepository(
+    private val pluginEngine: PluginEngine,
+    private val stremioClient: StremioAddonClient? = null,
+    private val stremioAddonsProvider: () -> List<StremioAddon> = { emptyList() }
+) {
+
+    private fun enabledStremioAddons(): List<StremioAddon> =
+        stremioAddonsProvider().filter { it.enabled }
+
+    private fun enabledStremioCatalogAddons(): List<StremioAddon> =
+        enabledStremioAddons().filter { it.hasCatalogs }
+
+    private fun findStremioAddonByName(name: String): StremioAddon? =
+        enabledStremioAddons().firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     fun getProviderNames(): List<String> =
-        pluginEngine.getActiveProviders().map { it.name }.distinct().sorted()
+        (pluginEngine.getActiveProviders().map { it.name } +
+            enabledStremioCatalogAddons().map { it.name })
+            .distinct()
+            .sorted()
 
     suspend fun loadHomeSections(providerFilter: String? = null): HomeLoadResult =
         withContext(Dispatchers.IO) {
@@ -48,18 +66,28 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 providerFilter == null || providerFilter == "All" ||
                     api.name.equals(providerFilter, ignoreCase = true)
             }
-            if (providers.isEmpty()) return@withContext HomeLoadResult(emptyList(), emptyList())
-
-            val results = coroutineScope {
-                providers.map { api ->
-                    async(Dispatchers.IO) {
-                        fetchProviderHome(api)
-                    }
-                }.awaitAll()
+            val stremioAddons = if (stremioClient != null) {
+                enabledStremioCatalogAddons().filter { addon ->
+                    providerFilter == null || providerFilter == "All" ||
+                        addon.name.equals(providerFilter, ignoreCase = true)
+                }
+            } else emptyList()
+            if (providers.isEmpty() && stremioAddons.isEmpty()) {
+                return@withContext HomeLoadResult(emptyList(), emptyList())
             }
 
-            val allSections = results.flatMap { it.sections }
-            val allErrors = results.mapNotNull { it.error }
+            val (csResults, stResults) = coroutineScope {
+                val csDef = providers.map { api ->
+                    async(Dispatchers.IO) { fetchProviderHome(api) }
+                }
+                val stDef = stremioAddons.map { addon ->
+                    async(Dispatchers.IO) { stremioClient!!.loadHomeSections(addon) }
+                }
+                csDef.awaitAll() to stDef.awaitAll()
+            }
+
+            val allSections = csResults.flatMap { it.sections } + stResults.flatMap { it.sections }
+            val allErrors = csResults.mapNotNull { it.error } + stResults.mapNotNull { it.error }
             HomeLoadResult(sections = allSections, errors = allErrors)
         }
 
@@ -70,8 +98,8 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
     )
 
     /**
-     * Loads page [page] (1-indexed) across ALL extension mainPage feeds for unlimited scroll browsing
-     * in Search. Supports optional provider and feed filtering.
+     * Loads page [page] (1-indexed) across ALL extension mainPage feeds and Stremio catalogs
+     * for unlimited scroll browsing in Search. Supports optional provider and feed filtering.
      */
     suspend fun loadCatalogPage(
         page: Int,
@@ -84,15 +112,33 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             providerFilter.isNullOrBlank() || providerFilter == "All" ||
                 api.name.equals(providerFilter, ignoreCase = true)
         }
-        if (providers.isEmpty()) return@withContext CatalogPageResult(emptyList(), false, emptyList())
+        val stremioAddons = if (stremioClient != null) {
+            enabledStremioCatalogAddons().filter { addon ->
+                providerFilter.isNullOrBlank() || providerFilter == "All" ||
+                    addon.name.equals(providerFilter, ignoreCase = true)
+            }
+        } else emptyList()
+        if (providers.isEmpty() && stremioAddons.isEmpty()) {
+            return@withContext CatalogPageResult(emptyList(), false, emptyList())
+        }
 
-        val allFeedNames = providers
-            .flatMap { api -> api.mainPage.map { it.name.trim() } }
+        val allFeedNames = (providers.flatMap { api -> api.mainPage.map { it.name.trim() } } +
+            stremioAddons.flatMap { addon -> addon.catalogs.filter { !it.requiresExtra }.map { it.displayName } })
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
 
         val catLower = categoryHint?.trim()?.lowercase(Locale.US).orEmpty()
+
+        val stremioJobResults = if (stremioAddons.isNotEmpty() && stremioClient != null) {
+            coroutineScope {
+                stremioAddons.map { addon ->
+                    async(Dispatchers.IO) {
+                        stremioClient.loadCatalogPage(addon, safePage, feedFilter, categoryHint)
+                    }
+                }.awaitAll()
+            }
+        } else emptyList()
 
         val perProviderResults = coroutineScope {
             providers.map { api ->
@@ -181,8 +227,9 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             }.awaitAll()
         }
 
-        // Interleave results lightly by index so multiple providers mix nicely in infinite scroll
-        val lists = perProviderResults.map { it.first }
+        // Interleave results lightly by index so multiple CloudStream & Stremio providers mix nicely
+        val combinedResults = perProviderResults + stremioJobResults
+        val lists = combinedResults.map { it.first }
         val maxLen = lists.maxOfOrNull { it.size } ?: 0
         val mixed = buildList {
             for (i in 0 until maxLen) {
@@ -192,7 +239,7 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
             }
         }.distinctBy { it.id }
 
-        val anyNext = perProviderResults.any { it.second } && mixed.isNotEmpty()
+        val anyNext = combinedResults.any { it.second } && mixed.isNotEmpty()
         CatalogPageResult(
             items = mixed,
             hasNext = anyNext,
@@ -213,8 +260,13 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         val safePage = page.coerceAtLeast(1)
         val curated = section.curatedType.lowercase()
 
-        // If it's a real single-provider feed, query that exact feed first
+        // If it's a real single-provider feed, query that exact feed first (CloudStream or Stremio)
         if (curated.isEmpty() && section.providerName.isNotBlank() && !section.providerName.equals("Curated", ignoreCase = true)) {
+            val stremioAddon = if (stremioClient != null) findStremioAddonByName(section.providerName) else null
+            if (stremioAddon != null && stremioClient != null) {
+                val (items, hasMore) = stremioClient.loadSectionPage(stremioAddon, section, safePage)
+                return@withContext CatalogPageResult(items = items, hasNext = hasMore)
+            }
             val api = pluginEngine.findProvider(section.providerName)
             if (api != null) {
                 val matched = api.mainPage.firstOrNull {
@@ -388,10 +440,16 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                 providerFilter == null || providerFilter == "All" ||
                     api.name.equals(providerFilter, ignoreCase = true)
             }
-            if (providers.isEmpty()) return@withContext emptyList()
+            val stremioAddons = if (stremioClient != null) {
+                enabledStremioCatalogAddons().filter { addon ->
+                    providerFilter == null || providerFilter == "All" ||
+                        addon.name.equals(providerFilter, ignoreCase = true)
+                }
+            } else emptyList()
+            if (providers.isEmpty() && stremioAddons.isEmpty()) return@withContext emptyList()
 
             coroutineScope {
-                providers.map { api ->
+                val csJobs = providers.map { api ->
                     async(Dispatchers.IO) {
                         withTimeoutOrNull(18_000L) {
                             runCatching {
@@ -402,12 +460,27 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
                             }.getOrDefault(emptyList())
                         }.orEmpty()
                     }
-                }.awaitAll().flatten()
+                }
+                val stJobs = stremioAddons.map { addon ->
+                    async(Dispatchers.IO) {
+                        withTimeoutOrNull(14_000L) {
+                            runCatching { stremioClient!!.search(addon, trimmed) }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                }
+                (csJobs + stJobs).awaitAll().flatten()
             }
         }
 
     suspend fun loadDetails(url: String, providerName: String): Result<MediaDetails> =
         withContext(Dispatchers.IO) {
+            if (StremioAddonClient.isStremioRef(url) && stremioClient != null) {
+                return@withContext stremioClient.loadDetails(
+                    rawUrl = url,
+                    ownerAddon = findStremioAddonByName(providerName),
+                    allEnabledAddons = enabledStremioAddons()
+                )
+            }
             runCatching {
                 val api = pluginEngine.findProvider(providerName)
                     ?: error("Provider \"$providerName\" is not currently loaded.")
@@ -426,6 +499,27 @@ class MediaRepository(private val pluginEngine: PluginEngine) {
         onStreamFound: ((StreamSource) -> Unit)? = null,
         onSubtitleFound: ((SubtitleItem) -> Unit)? = null
     ): Result<Pair<List<StreamSource>, List<SubtitleItem>>> = withContext(Dispatchers.IO) {
+        if (StremioAddonClient.isStremioRef(data) && stremioClient != null) {
+            val res = stremioClient.loadStreamsAndSubtitles(
+                data = data,
+                ownerAddon = findStremioAddonByName(providerName),
+                allEnabledAddons = enabledStremioAddons(),
+                onStreamFound = onStreamFound,
+                onSubtitleFound = onSubtitleFound
+            )
+            return@withContext res.mapCatching { out ->
+                if (out.streams.isEmpty() && out.torrentOnlyCount > 0) {
+                    error("Found ${out.torrentOnlyCount} P2P torrent stream(s) only — add an HTTP or Debrid-backed Stremio add-on to play directly in Scold.")
+                }
+                if (out.streams.isEmpty()) {
+                    val hasStreamAddon = enabledStremioAddons().any { it.providesStreams }
+                    if (!hasStreamAddon) {
+                        error("No Stremio stream add-on is installed yet. Add a stream add-on URL in Repositories → Stremio.")
+                    }
+                }
+                out.streams to out.subtitles
+            }
+        }
         runCatching {
             val api = pluginEngine.findProvider(providerName)
                 ?: error("Provider \"$providerName\" is not loaded.")
