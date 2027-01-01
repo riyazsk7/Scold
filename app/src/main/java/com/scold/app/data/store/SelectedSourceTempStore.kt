@@ -36,7 +36,8 @@ data class SelectedSourceRecord(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val hasWatchedOnce: Boolean = true,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val stableSourceId: String = ""
 )
 
 private data class TempSelectionDb(
@@ -159,6 +160,9 @@ class SelectedSourceTempStore(context: Context) {
     ): SelectedSourceRecord = synchronized(lock) {
         val db = readDbLocked()
         val prev = db.records[mediaId]
+        val stableId = if (providerName.isNotBlank() || stream.source.isNotBlank() || stream.name.isNotBlank()) {
+            Companion.stableSourceId(providerName.ifBlank { prev?.providerName.orEmpty() }, stream)
+        } else prev?.stableSourceId.orEmpty()
         val next = SelectedSourceRecord(
             mediaId = mediaId,
             title = title.ifBlank { prev?.title.orEmpty() },
@@ -185,7 +189,8 @@ class SelectedSourceTempStore(context: Context) {
             positionMs = positionMs ?: (prev?.positionMs ?: 0L),
             durationMs = durationMs ?: (prev?.durationMs ?: 0L),
             hasWatchedOnce = hasWatchedOnce,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            stableSourceId = stableId
         )
         val nextRecords = db.records.toMutableMap().apply { put(mediaId, next) }
         // Trim oldest entries past 150 titles to keep temp file tiny and fast
@@ -340,6 +345,17 @@ class SelectedSourceTempStore(context: Context) {
         }
 
         /**
+         * Stable provider/source identifier used to match the previously selected source
+         * across episodes without relying solely on mutable display names.
+         */
+        fun stableSourceId(providerName: String, stream: StreamSource): String {
+            val prov = normalizeToken(providerName).ifBlank { "default" }
+            val host = normalizeToken(extractHostGroup("${stream.source} ${stream.name}")).ifBlank { "src" }
+            val cKey = normalizeToken(canonicalSourceKey(stream)).ifBlank { "stream" }
+            return "$prov|$host|$cKey"
+        }
+
+        /**
          * Scores how closely [stream] matches a previously selected source key/host/quality.
          * Returns 0 if no meaningful match.
          */
@@ -347,9 +363,50 @@ class SelectedSourceTempStore(context: Context) {
             stream: StreamSource,
             targetKey: String,
             targetHost: String = "",
-            targetQuality: Int = 0
+            targetQuality: Int = 0,
+            providerName: String = "",
+            targetStableId: String = ""
         ): Int {
             val tRaw = targetKey.trim()
+            val tId = targetStableId.trim()
+            if (tRaw.isEmpty() && tId.isEmpty()) return 0
+
+            if (tId.isNotEmpty()) {
+                val candId = stableSourceId(providerName, stream)
+                if (candId.equals(tId, ignoreCase = true)) {
+                    var exact = 1500
+                    if (targetQuality > 0 && stream.quality > 0) {
+                        val diff = kotlin.math.abs(stream.quality - targetQuality)
+                        exact += when {
+                            diff == 0 -> 80
+                            diff <= 360 -> 35
+                            else -> 0
+                        }
+                    }
+                    return exact
+                }
+                val tParts = tId.split("|")
+                val cParts = candId.split("|")
+                if (tParts.size == 3 && cParts.size == 3 && tParts[0] == cParts[0]) {
+                    if (tParts[2].length >= 3 && tParts[2] == cParts[2]) {
+                        var score = 1200
+                        if (targetQuality > 0 && stream.quality > 0) {
+                            val diff = kotlin.math.abs(stream.quality - targetQuality)
+                            score += if (diff == 0) 80 else if (diff <= 360) 35 else 0
+                        }
+                        return score
+                    }
+                    if (tParts[1].length >= 3 && tParts[1] == cParts[1] && tParts[1] != "src") {
+                        var score = 880
+                        if (targetQuality > 0 && stream.quality > 0) {
+                            val diff = kotlin.math.abs(stream.quality - targetQuality)
+                            score += if (diff == 0) 80 else if (diff <= 360) 35 else 0
+                        }
+                        return score
+                    }
+                }
+            }
+
             if (tRaw.isEmpty()) return 0
             val tNorm = normalizeToken(tRaw)
             val sNorm = normalizeToken(stream.source)
@@ -385,11 +442,13 @@ class SelectedSourceTempStore(context: Context) {
             streams: List<StreamSource>,
             targetKey: String,
             targetHost: String = "",
-            targetQuality: Int = 0
+            targetQuality: Int = 0,
+            providerName: String = "",
+            targetStableId: String = ""
         ): StreamSource? {
-            if (streams.isEmpty() || targetKey.isBlank()) return null
+            if (streams.isEmpty() || (targetKey.isBlank() && targetStableId.isBlank())) return null
             return streams
-                .map { it to matchScore(it, targetKey, targetHost, targetQuality) }
+                .map { it to matchScore(it, targetKey, targetHost, targetQuality, providerName, targetStableId) }
                 .filter { it.second > 0 }
                 .maxByOrNull { it.second }
                 ?.first

@@ -133,6 +133,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
     lateinit var selectedSourceTempStore: com.scold.app.data.store.SelectedSourceTempStore
         private set
+    lateinit var watchProgressRepository: com.scold.app.data.store.WatchProgressRepository
+        private set
     lateinit var downloadManager: DownloadManager
         private set
     lateinit var authSyncManager: AuthSyncManager
@@ -141,10 +143,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
 
     private val sharedCookieJar = InMemoryCookieJar()
-    private val sharedPool = ConnectionPool(10, 5, TimeUnit.MINUTES)
+    private val sharedPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
     private val imageDispatcher = okhttp3.Dispatcher().apply {
-        maxRequests = 24
-        maxRequestsPerHost = 6
+        maxRequests = 32
+        maxRequestsPerHost = 8
     }
 
     @Volatile
@@ -157,12 +159,14 @@ class ScoldApp : Application(), ImageLoaderFactory {
         com.scold.app.data.download.DownloadForegroundService.ensureNotificationChannels(this)
         store = ScoldStore(this)
         selectedSourceTempStore = com.scold.app.data.store.SelectedSourceTempStore(this)
+        watchProgressRepository = com.scold.app.data.store.WatchProgressRepository(store)
         val initialSettings = store.loadSettings()
+        com.scold.app.data.icon.AppIconManager.reconcileOnStartup(this, initialSettings.appIcon)
         activeUserAgent = initialSettings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         httpClient = buildHttpClient(initialSettings)
         playerHttpClient = buildPlayerHttpClient(initialSettings)
         playerFallbackHttpClient = buildPlayerFallbackHttpClient(initialSettings)
-        cachedImageClient = httpClient.newBuilder().dispatcher(imageDispatcher).build()
+        cachedImageClient = buildImageHttpClient(httpClient)
         applyClientToCloudStream(httpClient)
 
         repositoryManager = RepositoryManager(clientProvider = { httpClient })
@@ -203,25 +207,36 @@ class ScoldApp : Application(), ImageLoaderFactory {
         }
     }
 
+    private fun buildImageHttpClient(base: OkHttpClient): OkHttpClient =
+        base.newBuilder()
+            .dispatcher(imageDispatcher)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(16, TimeUnit.SECONDS)
+            .build()
+
     override fun newImageLoader(): ImageLoader {
-        // Dynamically delegates to latest cachedImageClient so DNS/UA/timeout changes apply immediately
+        // Dedicated fast image loader: bounded timeouts so slow hosts don't stall visible posters,
+        // generous memory/disk caching, RGB_565 decode fallback, and hardware bitmaps.
         return ImageLoader.Builder(this)
             .callFactory { request ->
-                val client = cachedImageClient ?: httpClient.newBuilder().dispatcher(imageDispatcher).build()
+                val client = cachedImageClient ?: buildImageHttpClient(httpClient)
                 client.newCall(request)
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.20)
+                    .maxSizePercent(0.22)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_images"))
-                    .maxSizeBytes(160L * 1024L * 1024L)
+                    .maxSizeBytes(250L * 1024L * 1024L)
                     .build()
             }
             .allowHardware(true)
+            .allowRgb565(true)
             .crossfade(false)
             .respectCacheHeaders(false)
             .build()
@@ -292,7 +307,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         httpClient = buildHttpClient(settings)
         playerHttpClient = buildPlayerHttpClient(settings)
         playerFallbackHttpClient = buildPlayerFallbackHttpClient(settings)
-        cachedImageClient = httpClient.newBuilder().dispatcher(imageDispatcher).build()
+        cachedImageClient = buildImageHttpClient(httpClient)
         applyClientToCloudStream(httpClient)
     }
 

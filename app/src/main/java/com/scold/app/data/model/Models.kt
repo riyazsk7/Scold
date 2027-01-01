@@ -301,10 +301,19 @@ data class ContinueWatchingItem(
 data class EpisodeProgressEntry(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val completed: Boolean = false,
+    val sourceId: String = "",
+    val mediaId: String = "",
+    val season: Int? = null,
+    val episode: Int? = null
 ) {
     val progress: Float
-        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        get() = when {
+            completed -> 1f
+            durationMs > 0L -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
 }
 
 /**
@@ -664,7 +673,9 @@ data class ScoldSettings(
     val autoSyncOnChange: Boolean = true,
     val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig(),
     // 11. App Updates
-    val autoCheckAppUpdates: Boolean = true
+    val autoCheckAppUpdates: Boolean = true,
+    // 12. App Icon
+    val appIcon: String = "Default"
 ) {
     companion object {
         const val DEFAULT_REPO_DIRECTORY_URL =
@@ -674,6 +685,14 @@ data class ScoldSettings(
         const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
     }
+}
+
+enum class SourceLoadState {
+    IDLE,
+    LOADING,
+    LOADED,
+    EMPTY,
+    ERROR
 }
 
 data class PlayerLaunchRequest(
@@ -696,14 +715,19 @@ data class PlayerLaunchRequest(
     val allEpisodes: List<EpisodeItem> = emptyList(),
     val isOfflineLocal: Boolean = false,
     val selectedSourceKey: String? = null,
+    val selectedStableSourceId: String? = null,
     val logoUrl: String? = null,
     val contentRating: String? = null,
     val savedSubtitleLang: String? = null,
     val savedPlaybackSpeed: Float? = null,
     val savedResizeMode: Int? = null,
     val isLoadingStreams: Boolean = false,
+    val sourceLoadState: SourceLoadState = if (isLoadingStreams) SourceLoadState.LOADING else if (preloadedStreams.isNotEmpty()) SourceLoadState.LOADED else SourceLoadState.IDLE,
     val streamLoadError: String? = null,
-    val loadingStatusText: String = ""
+    val loadingStatusText: String = "",
+    val episodeRequestId: Long = 0L,
+    val openSourcesSidebarToken: Int = 0,
+    val awaitManualSourceSelection: Boolean = false
 )
 
 private val RATING_NUM_REGEX = Regex("(\\d+(?:\\.\\d+)?)")

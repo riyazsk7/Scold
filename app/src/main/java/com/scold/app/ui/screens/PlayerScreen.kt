@@ -237,7 +237,7 @@ fun PlayerOverlay(
     request: PlayerLaunchRequest,
     settings: ScoldSettings,
     isInPipMode: Boolean = false,
-    onSaveProgress: (PlayerLaunchRequest, Long, Long) -> Unit,
+    onSaveProgress: (PlayerLaunchRequest, Long, Long, String?, Boolean) -> Unit,
     onPlayNextEpisode: (PlayerLaunchRequest) -> Unit,
     onSelectEpisode: (PlayerLaunchRequest, EpisodeItem) -> Unit,
     onSourceSelected: (PlayerLaunchRequest, StreamSource) -> Unit,
@@ -259,12 +259,24 @@ fun PlayerOverlay(
         )
     }
     var activeStreamIndex by remember(currentEpisodeKey) { mutableIntStateOf(0) }
+    var activeStreamUrl by remember(currentEpisodeKey) { mutableStateOf<String?>(null) }
     var autoQualityMode by remember(currentEpisodeKey) { mutableStateOf(true) }
+    // Keep activeStreamIndex aligned with the currently selected URL if preloadedStreams list grows/reorders
+    LaunchedEffect(request.preloadedStreams, activeStreamUrl) {
+        val wantedUrl = activeStreamUrl
+        if (!wantedUrl.isNullOrBlank()) {
+            val idx = request.preloadedStreams.indexOfFirst { it.url == wantedUrl }
+            if (idx >= 0 && idx != activeStreamIndex) {
+                activeStreamIndex = idx
+            }
+        }
+    }
     val safeStreamIndex = if (request.preloadedStreams.isNotEmpty()) {
         activeStreamIndex.coerceIn(0, request.preloadedStreams.lastIndex)
     } else 0
     val activeStream = request.preloadedStreams.getOrNull(safeStreamIndex)
     val failedStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
+    val isLiveStream = request.type.contains("Live", ignoreCase = true)
 
     var selectedSubtitleUrl by remember(currentEpisodeKey, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
         val savedLang = request.savedSubtitleLang?.takeIf { it.isNotBlank() }
@@ -299,6 +311,9 @@ fun PlayerOverlay(
     var positionMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
     var bufferedMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
     var durationMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
+    var isMediaSeekable by remember(currentEpisodeKey) { mutableStateOf(!isLiveStream) }
+    var seekLockUntilMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
+    var lastSeekTargetMs by remember(currentEpisodeKey) { mutableLongStateOf(-1L) }
     var playbackSpeed by remember(request.mediaId) {
         mutableFloatStateOf(
             request.savedPlaybackSpeed?.takeIf { it in 0.25f..3.0f } ?: settings.defaultPlaybackSpeed
@@ -328,11 +343,18 @@ fun PlayerOverlay(
     }
     var playerError by remember { mutableStateOf<String?>(null) }
     var activeMenuTab by remember { mutableStateOf<PlayerMenuTab?>(null) }
+    var handledSidebarToken by remember { mutableIntStateOf(request.openSourcesSidebarToken) }
+    LaunchedEffect(request.openSourcesSidebarToken) {
+        if (request.openSourcesSidebarToken > handledSidebarToken) {
+            handledSidebarToken = request.openSourcesSidebarToken
+            activeMenuTab = PlayerMenuTab.Sources
+        }
+    }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var textTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var pendingResumeSeekMs by remember(currentEpisodeKey) {
         mutableStateOf(
-            if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+            if (request.startPositionMs > 2_000L && !isLiveStream) {
                 request.startPositionMs
             } else null
         )
@@ -439,25 +461,71 @@ fun PlayerOverlay(
     val latestRequest by rememberUpdatedState(request)
     val latestPlayer by rememberUpdatedState(exoPlayer)
     var lastPreparedEpisodeKey by remember(exoPlayer) { mutableStateOf(currentEpisodeKey) }
+    var lastPreparedMediaKey by remember(exoPlayer) { mutableStateOf("") }
     var readyEpisodeKey by remember(exoPlayer) { mutableStateOf<String?>(null) }
 
-    val saveCurrentProgressSafe: (PlayerLaunchRequest, Long, Long) -> Unit = { req, pos, dur ->
+    val activeSourceIdFor: (PlayerLaunchRequest, StreamSource?) -> String? = { req, stream ->
+        stream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(req.providerName, it) }
+            ?: req.selectedStableSourceId?.takeIf { it.isNotBlank() }
+            ?: req.selectedSourceKey?.takeIf { it.isNotBlank() }
+    }
+
+    val safePlayerDurationMs: () -> Long = {
+        val d = exoPlayer.duration
+        if (d > 0L && d != C.TIME_UNSET) d else durationMs.coerceAtLeast(0L)
+    }
+
+    val saveCurrentProgressSafe: (PlayerLaunchRequest, Long, Long, Boolean) -> Unit = { req, pos, dur, force ->
         val reqKey = com.scold.app.data.model.episodeProgressKey(
             mediaId = req.mediaId,
             episodeData = req.episodeData,
             season = req.season,
             episode = req.episode
         )
-        if (readyEpisodeKey == reqKey && lastPreparedEpisodeKey == reqKey && dur > 0L) {
-            onSaveProgress(req, pos.coerceAtLeast(0L), dur.coerceAtLeast(0L))
+        val validDur = if (dur > 0L && dur != C.TIME_UNSET) dur else durationMs.coerceAtLeast(0L)
+        val validPos = pos.coerceAtLeast(0L).let { p ->
+            if (p <= 0L && lastPreparedEpisodeKey == reqKey && positionMs > 0L) positionMs else p
+        }
+        val canSave = (readyEpisodeKey == reqKey || force) &&
+            lastPreparedEpisodeKey == reqKey &&
+            validDur > 0L &&
+            !req.type.contains("Live", ignoreCase = true)
+        if (canSave) {
+            val streamForReq = if (reqKey == currentEpisodeKey) activeStream else req.preloadedStreams.firstOrNull()
+            onSaveProgress(req, validPos, validDur, activeSourceIdFor(req, streamForReq), force)
+        }
+    }
+
+    val performSeekTo: (Long, Boolean) -> Boolean = { rawTargetMs, showFeedbackIfUnseekable ->
+        val dur = safePlayerDurationMs()
+        val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+        if (!seekable) {
+            if (showFeedbackIfUnseekable) {
+                Toast.makeText(context, "Seeking is not supported for this stream", Toast.LENGTH_SHORT).show()
+            }
+            false
+        } else {
+            val clamped = if (dur > 0L) rawTargetMs.coerceIn(0L, dur) else rawTargetMs.coerceAtLeast(0L)
+            lastSeekTargetMs = clamped
+            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 900L
+            positionMs = clamped
+            exoPlayer.seekTo(clamped)
+            if (readyEpisodeKey == currentEpisodeKey && dur > 0L) {
+                saveCurrentProgressSafe(latestRequest, clamped, dur, true)
+            }
+            true
         }
     }
 
     DisposableEffect(exoPlayer) {
         onDispose {
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration.coerceAtLeast(0L)
-            saveCurrentProgressSafe(latestRequest, pos, dur)
+            val pos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                lastSeekTargetMs
+            } else {
+                exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            val dur = safePlayerDurationMs()
+            saveCurrentProgressSafe(latestRequest, pos, dur, true)
             exoPlayer.release()
         }
     }
@@ -505,26 +573,54 @@ fun PlayerOverlay(
         }
     }
 
-    // Build and prepare media source whenever episode/stream/subtitle/retry/header mode/mirror changes
-    LaunchedEffect(exoPlayer, currentEpisodeKey, activeStream?.url, streamUrlOverride, selectedSubtitleUrl, forceAutoMime, headerFallbackMode, retryCounter, request.isLoadingStreams, request.streamLoadError) {
+    // Build and prepare media source ONLY when episode/stream/subtitle/retry/header mode/mirror genuinely changes.
+    // Never re-prepare or reset position just because background source loading flags changed!
+    val currentEffectiveUrl = activeStream?.let { raw ->
+        streamUrlOverride ?: StreamUrlHelper.normalizeStreamUrl(raw.url)
+    }.orEmpty()
+    LaunchedEffect(
+        exoPlayer,
+        currentEpisodeKey,
+        currentEffectiveUrl,
+        selectedSubtitleUrl,
+        forceAutoMime,
+        headerFallbackMode,
+        retryCounter,
+        request.sourceLoadState,
+        request.streamLoadError,
+        request.awaitManualSourceSelection
+    ) {
         val episodeChanged = currentEpisodeKey != lastPreparedEpisodeKey
         if (episodeChanged) {
             // Episode switched: clear old player state so Ep 1's position NEVER leaks into Ep 2
             lastPreparedEpisodeKey = currentEpisodeKey
+            lastPreparedMediaKey = ""
             readyEpisodeKey = null
             positionMs = 0L
             bufferedMs = 0L
             durationMs = 0L
-            pendingResumeSeekMs = if (request.startPositionMs > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
+            lastSeekTargetMs = -1L
+            seekLockUntilMs = 0L
+            isMediaSeekable = !isLiveStream
+            pendingResumeSeekMs = if (request.startPositionMs > 2_000L && !isLiveStream) {
                 request.startPositionMs
             } else null
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
         }
 
+        if (request.awaitManualSourceSelection) {
+            isBuffering = false
+            bufferingStalled = false
+            playerError = null
+            return@LaunchedEffect
+        }
+
         val rawStream = activeStream
+        val isStillDiscovering = request.isLoadingStreams ||
+            request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
         if (rawStream == null) {
-            if (request.isLoadingStreams) {
+            if (isStillDiscovering) {
                 isBuffering = true
                 bufferingStalled = false
                 playerError = null
@@ -532,20 +628,53 @@ fun PlayerOverlay(
             }
             isBuffering = false
             bufferingStalled = false
-            playerError = request.streamLoadError ?: "No playable streams available for this title."
+            playerError = when (request.sourceLoadState) {
+                com.scold.app.data.model.SourceLoadState.EMPTY ->
+                    request.streamLoadError ?: "No playable streams available for this title."
+                com.scold.app.data.model.SourceLoadState.ERROR ->
+                    request.streamLoadError ?: "Failed to load streams."
+                else -> request.streamLoadError
+            }
             return@LaunchedEffect
         }
-        val effectiveUrl = streamUrlOverride ?: StreamUrlHelper.normalizeStreamUrl(rawStream.url)
-        val stream = if (effectiveUrl != rawStream.url) rawStream.copy(url = effectiveUrl) else rawStream
 
-        // Preserve current playback position ONLY when swapping stream/subtitles/headers for the SAME episode
-        if (!episodeChanged && readyEpisodeKey == currentEpisodeKey) {
-            val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            if (livePos > 2_000L && !request.type.contains("Live", ignoreCase = true)) {
-                pendingResumeSeekMs = livePos
-            }
+        // Wait until source discovery completes before starting playback so previous source matching
+        // completes cleanly and never starts an unrelated stream before discovery finishes.
+        if (isStillDiscovering && lastPreparedMediaKey.isEmpty()) {
+            isBuffering = true
+            bufferingStalled = false
+            playerError = null
+            return@LaunchedEffect
         }
 
+        val effectiveUrl = currentEffectiveUrl.ifBlank { StreamUrlHelper.normalizeStreamUrl(rawStream.url) }
+        val mediaKey = "$currentEpisodeKey|$effectiveUrl|${selectedSubtitleUrl.orEmpty()}|$forceAutoMime|$headerFallbackMode|$retryCounter"
+        if (!episodeChanged && mediaKey == lastPreparedMediaKey) {
+            return@LaunchedEffect
+        }
+
+        val stream = if (effectiveUrl != rawStream.url) rawStream.copy(url = effectiveUrl) else rawStream
+        val isSameEpisodeSwap = !episodeChanged && lastPreparedMediaKey.isNotEmpty()
+        activeStreamUrl = rawStream.url
+
+        // Determine exact start position to preserve across source/subtitle/header/retry reloads
+        val livePos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+            lastSeekTargetMs
+        } else {
+            exoPlayer.currentPosition.coerceAtLeast(0L)
+        }
+        val preservePosMs = when {
+            isLiveStream -> 0L
+            isSameEpisodeSwap && livePos > 1_000L -> livePos
+            isSameEpisodeSwap && positionMs > 1_000L -> positionMs
+            pendingResumeSeekMs != null && (pendingResumeSeekMs ?: 0L) > 1_000L -> pendingResumeSeekMs ?: 0L
+            else -> 0L
+        }
+        if (preservePosMs > 1_000L && !isLiveStream) {
+            pendingResumeSeekMs = preservePosMs
+        }
+
+        lastPreparedMediaKey = mediaKey
         playerError = null
         isBuffering = exoPlayer.playWhenReady
         bufferingStalled = false
@@ -607,12 +736,16 @@ fun PlayerOverlay(
         }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        exoPlayer.setMediaSource(
-            mediaSourceFactory.createMediaSource(
-                buildMediaItem(stream, selectedSubtitleUrl, request, forceAutoMime)
-            ),
-            true
+        val mediaSource = mediaSourceFactory.createMediaSource(
+            buildMediaItem(stream, selectedSubtitleUrl, request, forceAutoMime)
         )
+        // Pass preservePosMs directly instead of resetPosition = true so HLS/DASH/MP4 start cleanly at the right timestamp
+        if (preservePosMs > 1_000L && !isLiveStream) {
+            exoPlayer.setMediaSource(mediaSource, preservePosMs)
+            positionMs = preservePosMs
+        } else {
+            exoPlayer.setMediaSource(mediaSource, true)
+        }
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
         isPlayWhenReady = true
@@ -640,6 +773,47 @@ fun PlayerOverlay(
                 isPlayWhenReady = playWhenReady
                 if (!playWhenReady) {
                     bufferingStalled = false
+                    val dur = safePlayerDurationMs()
+                    val pos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                        lastSeekTargetMs
+                    } else {
+                        exoPlayer.currentPosition.coerceAtLeast(0L)
+                    }
+                    saveCurrentProgressSafe(latestRequest, pos, dur, true)
+                }
+            }
+
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                val dur = exoPlayer.duration
+                if (dur > 0L && dur != C.TIME_UNSET) {
+                    durationMs = dur
+                }
+                val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+                isMediaSeekable = seekable
+                val resumeTarget = pendingResumeSeekMs
+                if (resumeTarget != null && seekable && durationMs > resumeTarget + 1_500L && exoPlayer.playbackState == Player.STATE_READY) {
+                    pendingResumeSeekMs = null
+                    val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    if (kotlin.math.abs(cur - resumeTarget) > 2_000L) {
+                        performSeekTo(resumeTarget, false)
+                    }
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    val np = newPosition.positionMs.coerceAtLeast(0L)
+                    if (lastSeekTargetMs < 0L || kotlin.math.abs(np - lastSeekTargetMs) <= 2_500L || android.os.SystemClock.elapsedRealtime() >= seekLockUntilMs) {
+                        positionMs = np
+                        if (kotlin.math.abs(np - lastSeekTargetMs) <= 2_500L) {
+                            seekLockUntilMs = 0L
+                            lastSeekTargetMs = -1L
+                        }
+                    }
                 }
             }
 
@@ -718,7 +892,10 @@ fun PlayerOverlay(
                 isBuffering = playbackState == Player.STATE_BUFFERING && exoPlayer.playWhenReady
                 if (playbackState == Player.STATE_READY) {
                     val dur = exoPlayer.duration
-                    durationMs = if (dur > 0L && dur != C.TIME_UNSET) dur else 0L
+                    if (dur > 0L && dur != C.TIME_UNSET) {
+                        durationMs = dur
+                    }
+                    isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
                     playerError = null
                     recoveryNote = null
                     bufferingStalled = false
@@ -730,10 +907,15 @@ fun PlayerOverlay(
 
                     val resumeTarget = pendingResumeSeekMs
                     if (resumeTarget != null) {
-                        pendingResumeSeekMs = null
-                        if (exoPlayer.isCurrentMediaItemSeekable && durationMs > resumeTarget + 5_000L) {
-                            exoPlayer.seekTo(resumeTarget)
-                            positionMs = resumeTarget
+                        val effectiveDur = durationMs
+                        if (isMediaSeekable && (effectiveDur <= 0L || effectiveDur > resumeTarget + 1_500L)) {
+                            pendingResumeSeekMs = null
+                            val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            if (kotlin.math.abs(cur - resumeTarget) > 2_000L) {
+                                performSeekTo(resumeTarget, false)
+                            }
+                        } else if (!isMediaSeekable || (effectiveDur > 0L && effectiveDur <= resumeTarget + 1_500L)) {
+                            pendingResumeSeekMs = null
                         }
                     }
                     if (currentEpisodeKey == lastPreparedEpisodeKey) {
@@ -741,13 +923,18 @@ fun PlayerOverlay(
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
                     bufferingStalled = false
-                    if (durationMs > 0L) {
-                        saveCurrentProgressSafe(request, durationMs, durationMs)
+                    val finalDur = safePlayerDurationMs()
+                    if (finalDur > 0L) {
+                        saveCurrentProgressSafe(request, finalDur, finalDur, true)
                     }
                     if (settings.autoPlayNext && request.nextEpisode != null) {
                         val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
                             ?.takeIf { it.isNotBlank() }
-                        val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                        val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                        val reqWithSource = request.copy(
+                            selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                            selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                        )
                         onPlayNextEpisode(reqWithSource)
                     }
                 }
@@ -933,24 +1120,36 @@ fun PlayerOverlay(
             val isReadyForCurrent = readyEpisodeKey == currentEpisodeKey &&
                 lastPreparedEpisodeKey == currentEpisodeKey &&
                 exoPlayer.playbackState == Player.STATE_READY
-            if (isReadyForCurrent && (playing || controlsVisible)) {
-                val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                if (curPos != positionMs) positionMs = curPos
-                val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-                if (curBuf != bufferedMs) bufferedMs = curBuf
+            val inSeekLock = lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs
+            if (isReadyForCurrent && (playing || controlsVisible || isBuffering)) {
                 val dur = exoPlayer.duration
                 if (dur > 0L && dur != C.TIME_UNSET && dur != durationMs) durationMs = dur
+                val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+                if (curBuf != bufferedMs) bufferedMs = curBuf
+                val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+                if (seekable != isMediaSeekable) isMediaSeekable = seekable
+                if (!inSeekLock && !isDraggingSlider) {
+                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    if (curPos != positionMs) positionMs = curPos
+                } else if (inSeekLock) {
+                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    if (kotlin.math.abs(curPos - lastSeekTargetMs) <= 2_500L) {
+                        seekLockUntilMs = 0L
+                        lastSeekTargetMs = -1L
+                        positionMs = curPos
+                    }
+                }
             }
             val stepMs = when {
-                playing && controlsVisible -> 400L
+                playing && controlsVisible -> 350L
                 playing -> 1000L
                 else -> 1500L
             }
             if (isReadyForCurrent && playing && durationMs > 0L) {
                 elapsedMs += stepMs
-                if (elapsedMs >= 5000L) {
+                if (elapsedMs >= 4000L) {
                     elapsedMs = 0L
-                    saveCurrentProgressSafe(latestRequest, positionMs, durationMs)
+                    saveCurrentProgressSafe(latestRequest, positionMs, durationMs, false)
                 }
             }
             delay(stepMs)
@@ -983,7 +1182,12 @@ fun PlayerOverlay(
         if (activeMenuTab != null) {
             activeMenuTab = null
         } else {
-            saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+            val pos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                lastSeekTargetMs
+            } else {
+                exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            saveCurrentProgressSafe(latestRequest, pos, safePlayerDurationMs(), true)
             onClose()
         }
     }
@@ -1085,16 +1289,21 @@ fun PlayerOverlay(
                     onDoubleTap = { offset ->
                         if (isLocked || !settings.doubleTapToSeek || activeMenuTab != null) return@detectTapGestures
                         val forward = offset.x > size.width / 2f
-                        val cur = latestPlayer.currentPosition.coerceAtLeast(0L)
+                        val cur = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                            lastSeekTargetMs
+                        } else {
+                            latestPlayer.currentPosition.coerceAtLeast(0L)
+                        }
+                        val dur = safePlayerDurationMs()
                         val target = if (forward) {
-                            if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
+                            if (dur > 0L) (cur + seekMs).coerceAtMost(dur) else cur + seekMs
                         } else {
                             (cur - seekMs).coerceAtLeast(0L)
                         }
-                        latestPlayer.seekTo(target)
-                        positionMs = target
-                        seekBadgeIsForward = forward
-                        seekBadgeText = if (forward) "+${settings.seekStepSeconds}s" else "-${settings.seekStepSeconds}s"
+                        if (performSeekTo(target, true)) {
+                            seekBadgeIsForward = forward
+                            seekBadgeText = if (forward) "+${settings.seekStepSeconds}s" else "-${settings.seekStepSeconds}s"
+                        }
                     }
                 )
             }
@@ -1203,7 +1412,9 @@ fun PlayerOverlay(
             modifier = Modifier.fillMaxSize()
         )
 
-        val isPlayerLoading = (request.isLoadingStreams && activeStream == null) ||
+        val isDiscoveringSources = request.isLoadingStreams ||
+            request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
+        val isPlayerLoading = (isDiscoveringSources && (activeStream == null || readyEpisodeKey != currentEpisodeKey)) ||
             (isBuffering && playerError == null)
 
         // Single centered buffering / loading indicator (never overlaps Pause/Skip buttons!)
@@ -1222,8 +1433,9 @@ fun PlayerOverlay(
                     secondaryColor = Color.White,
                     isSpinning = true
                 )
-                val statusHint = if (request.isLoadingStreams && activeStream == null) {
+                val statusHint = if (isDiscoveringSources && (activeStream == null || readyEpisodeKey != currentEpisodeKey)) {
                     request.loadingStatusText.takeIf { it.isNotBlank() }
+                        ?: if (request.preloadedStreams.isNotEmpty()) "Found ${request.preloadedStreams.size} source${if (request.preloadedStreams.size == 1) "" else "s"} · loading more…" else "Loading sources…"
                 } else recoveryNote
                 statusHint?.takeIf { it.isNotBlank() }?.let { note ->
                     Surface(
@@ -1401,7 +1613,7 @@ fun PlayerOverlay(
                         }
                         OutlinedButton(
                             onClick = {
-                                saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                                 onClose()
                             },
                             shape = CircleShape,
@@ -1450,10 +1662,14 @@ fun PlayerOverlay(
                     "lock" -> isLocked = true
                     "next" -> {
                         if (request.nextEpisode != null) {
-                            saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                            saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                             val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
                                 ?.takeIf { it.isNotBlank() }
-                            val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                            val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                            val reqWithSource = request.copy(
+                                selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                                selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                            )
                             onPlayNextEpisode(reqWithSource)
                         } else if (request.allEpisodes.isNotEmpty()) activeMenuTab = PlayerMenuTab.Episodes
                     }
@@ -1475,7 +1691,12 @@ fun PlayerOverlay(
             }
 
             val closePlayerNow: () -> Unit = {
-                saveCurrentProgressSafe(latestRequest, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                val pos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                    lastSeekTargetMs
+                } else {
+                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+                saveCurrentProgressSafe(latestRequest, pos, safePlayerDurationMs(), true)
                 onClose()
             }
 
@@ -1878,16 +2099,23 @@ fun PlayerOverlay(
                             scale = cScale,
                             seekStepSeconds = settings.seekStepSeconds,
                             onRewind = {
-                                val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
-                                exoPlayer.seekTo(target)
-                                positionMs = target
+                                val cur = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                                    lastSeekTargetMs
+                                } else {
+                                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                                }
+                                performSeekTo((cur - seekMs).coerceAtLeast(0L), true)
                             },
                             onTogglePlay = togglePlayPause,
                             onForward = {
-                                val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
-                                exoPlayer.seekTo(target)
-                                positionMs = target
+                                val cur = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                                    lastSeekTargetMs
+                                } else {
+                                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                                }
+                                val dur = safePlayerDurationMs()
+                                val target = if (dur > 0L) (cur + seekMs).coerceAtMost(dur) else cur + seekMs
+                                performSeekTo(target, true)
                             },
                             modifier = Modifier.align(Alignment.Center)
                         )
@@ -1899,10 +2127,10 @@ fun PlayerOverlay(
                             positionMs = positionMs,
                             bufferedMs = bufferedMs,
                             durationMs = durationMs,
+                            isSeekable = isMediaSeekable,
                             design = design,
                             onSeek = { targetMs ->
-                                positionMs = targetMs
-                                exoPlayer.seekTo(targetMs)
+                                performSeekTo(targetMs, true)
                             },
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = mod
@@ -1968,15 +2196,22 @@ fun PlayerOverlay(
                                                     Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pause", tint = Color.White, modifier = Modifier.size(22.dp))
                                                 }
                                                 TopBarIconButton(Icons.Rounded.Replay10, "-${settings.seekStepSeconds}s", Color.White) {
-                                                    val target = (exoPlayer.currentPosition - seekMs).coerceAtLeast(0L)
-                                                    exoPlayer.seekTo(target)
-                                                    positionMs = target
+                                                    val cur = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                                                        lastSeekTargetMs
+                                                    } else {
+                                                        exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                    }
+                                                    performSeekTo((cur - seekMs).coerceAtLeast(0L), true)
                                                 }
                                                 TopBarIconButton(Icons.Rounded.Forward10, "+${settings.seekStepSeconds}s", Color.White) {
-                                                    val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                                    val target = if (durationMs > 0L) (cur + seekMs).coerceAtMost(durationMs) else cur + seekMs
-                                                    exoPlayer.seekTo(target)
-                                                    positionMs = target
+                                                    val cur = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                                                        lastSeekTargetMs
+                                                    } else {
+                                                        exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                    }
+                                                    val dur = safePlayerDurationMs()
+                                                    val target = if (dur > 0L) (cur + seekMs).coerceAtMost(dur) else cur + seekMs
+                                                    performSeekTo(target, true)
                                                 }
                                             }
                                             if (settings.playerShowTimestamp) {
@@ -2266,10 +2501,14 @@ fun PlayerOverlay(
                         }
                         Button(
                             onClick = {
-                                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                                 val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
                                     ?.takeIf { it.isNotBlank() }
-                                val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                                val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                                val reqWithSource = request.copy(
+                                    selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                                    selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                                )
                                 onPlayNextEpisode(reqWithSource)
                             },
                             shape = CircleShape,
@@ -2297,6 +2536,7 @@ fun PlayerOverlay(
             onSelectTab = { activeMenuTab = it },
             onClose = { activeMenuTab = null },
             onSelectAutoQuality = {
+                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                 autoQualityMode = true
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2311,10 +2551,12 @@ fun PlayerOverlay(
                 playerError = null
                 bufferingStalled = false
                 activeStreamIndex = 0
+                activeStreamUrl = request.preloadedStreams.firstOrNull()?.url
                 request.preloadedStreams.firstOrNull()?.let { onSourceSelected(request, it) }
                 activeMenuTab = null
             },
             onSelectQualityGroup = { firstIdx, stream ->
+                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                 autoQualityMode = false
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2329,10 +2571,12 @@ fun PlayerOverlay(
                 playerError = null
                 bufferingStalled = false
                 activeStreamIndex = firstIdx
+                activeStreamUrl = stream.url
                 onSourceSelected(request, stream)
                 activeMenuTab = null
             },
             onSelectSource = { idx, stream ->
+                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                 autoQualityMode = false
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2347,6 +2591,7 @@ fun PlayerOverlay(
                 playerError = null
                 bufferingStalled = false
                 activeStreamIndex = idx
+                activeStreamUrl = stream.url
                 onSourceSelected(request, stream)
                 activeMenuTab = null
             },
@@ -2356,10 +2601,14 @@ fun PlayerOverlay(
                     ep.data == request.episodeData
                 activeMenuTab = null
                 if (!selected) {
-                    saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                    saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
                     val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
                         ?.takeIf { it.isNotBlank() }
-                    val reqWithSource = if (activeKey != null) request.copy(selectedSourceKey = activeKey) else request
+                    val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                    val reqWithSource = request.copy(
+                        selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                        selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                    )
                     onSelectEpisode(reqWithSource, ep)
                 }
             },
@@ -2505,6 +2754,7 @@ private fun ReferenceSeekBar(
     positionMs: Long,
     bufferedMs: Long,
     durationMs: Long,
+    isSeekable: Boolean = true,
     design: PlayerActionRegistry.PlayerDesignSpec,
     onSeek: (Long) -> Unit,
     onDragActiveChange: (Boolean) -> Unit = {},
@@ -2522,18 +2772,20 @@ private fun ReferenceSeekBar(
         (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val canSeek = durationMs > 0L && isSeekable
+
     BoxWithConstraints(
         modifier = modifier
             .height(26.dp)
-            .pointerInput(durationMs) {
-                if (durationMs <= 0L) return@pointerInput
+            .pointerInput(durationMs, isSeekable) {
+                if (!canSeek) return@pointerInput
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     onSeek((frac * durationMs).toLong())
                 }
             }
-            .pointerInput(durationMs) {
-                if (durationMs <= 0L) return@pointerInput
+            .pointerInput(durationMs, isSeekable) {
+                if (!canSeek) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
@@ -2545,9 +2797,10 @@ private fun ReferenceSeekBar(
                         dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
-                        onSeek((dragFraction * durationMs).toLong())
+                        val target = (dragFraction * durationMs).toLong().coerceIn(0L, durationMs)
                         isDragging = false
                         onDragActiveChange(false)
+                        onSeek(target)
                     },
                     onDragCancel = {
                         isDragging = false
@@ -2562,7 +2815,7 @@ private fun ReferenceSeekBar(
             bufferedFraction = bufferedFraction,
             design = design,
             isDragging = isDragging,
-            showThumb = durationMs > 0L,
+            showThumb = canSeek,
             compact = false,
             modifier = Modifier.fillMaxWidth()
         )

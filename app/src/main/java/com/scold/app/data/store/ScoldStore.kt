@@ -380,7 +380,8 @@ class ScoldStore(context: Context) {
                 it in setOf("Grid", "List")
             } ?: def.libraryLayoutMode,
             libraryGridColumns = if (raw.libraryGridColumns <= 0) def.libraryGridColumns else raw.libraryGridColumns.coerceIn(2, 4),
-            libraryCardCornerRadius = if (raw.libraryCardCornerRadius <= 0) def.libraryCardCornerRadius else raw.libraryCardCornerRadius.coerceIn(6, 24)
+            libraryCardCornerRadius = if (raw.libraryCardCornerRadius <= 0) def.libraryCardCornerRadius else raw.libraryCardCornerRadius.coerceIn(6, 24),
+            appIcon = raw.appIcon?.takeIf { it in com.scold.app.data.icon.AppIconManager.validIds } ?: def.appIcon
         )
     }.getOrElse { ScoldSettings() }
 
