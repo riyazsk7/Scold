@@ -97,6 +97,7 @@ import com.scold.app.ui.components.LiquidGlassPill
 import com.scold.app.ui.components.LiquidModalBackdrop
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ShimmerBox
+import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.state.ScoldUiState
 import com.scold.app.ui.theme.ScoldColors
@@ -353,13 +354,29 @@ fun SearchScreen(
     val searchBarRadiusDp = s.searchBarRadius.coerceIn(8, 32).dp
     val searchBarShape = RoundedCornerShape(searchBarRadiusDp)
 
+    val searchGlassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
+    val searchBgHaze = com.scold.app.ui.components.LocalHazeState.current
+    val searchContentHaze = remember { dev.chrisbanes.haze.HazeState() }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .glassBackdropSource(
+                    hazeState = searchContentHaze,
+                    layerBackdrop = null,
+                    config = searchGlassCfg,
+                    zIndex = 1f
+                )
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
         ) {
+            com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                config = searchGlassCfg,
+                hazeState = searchBgHaze,
+                layerBackdrop = null
+            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
             Spacer(Modifier.height(10.dp))
 
             // Header: Title + Source Count + Detailed Sort & Filter Button
@@ -851,6 +868,8 @@ fun SearchScreen(
                 }
             }
         }
+        }
+        }
 
         // Very Detailed Sorting & Filtering Bottom Sheet Modal (dock hides cleanly while open)
         AnimatedVisibility(
@@ -858,6 +877,11 @@ fun SearchScreen(
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(150))
         ) {
+            com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                config = searchGlassCfg,
+                hazeState = searchContentHaze,
+                layerBackdrop = null
+            ) {
             LiquidModalBackdrop(onDismiss = { sortPanelOpen = false }) {
                 Box(
                     modifier = Modifier
@@ -915,6 +939,7 @@ fun SearchScreen(
                         )
                     }
                 }
+            }
             }
         }
     }

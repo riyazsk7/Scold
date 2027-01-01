@@ -390,104 +390,63 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         openExternalPlayer(context, stream, title)
     }
 
+    val isLowEnd = remember { ScoldApp.instance.isLowEndDevice }
     val glassConfig = remember(
         state.settings.liquidGlassConfig,
         state.settings.glassRefractionStrength,
         state.settings.uiSurfaceStyle,
-        ScoldColors.isLightMode
+        ScoldColors.isLightMode,
+        isLowEnd
     ) {
         com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
             settings = state.settings,
-            appIsLight = ScoldColors.isLightMode
+            appIsLight = ScoldColors.isLightMode,
+            isLowEndDevice = isLowEnd
         )
     }
-    val appHazeState = remember { dev.chrisbanes.haze.HazeState() }
-    val appLayerBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    // Tier 0: Pure ambient background only (ZERO glass children inside -> strictly acyclic).
+    val bgHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    // Tier 1: Composite background + active tab content (read ONLY by siblings outside AnimatedContent).
+    val rootHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val dockLayerBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
 
     com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
         config = glassConfig,
-        hazeState = appHazeState,
-        layerBackdrop = appLayerBackdrop
+        hazeState = rootHazeState,
+        layerBackdrop = dockLayerBackdrop
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Single shared source layer for Haze real-time blur & Kyant0 AGSL lens refraction
+            // Tier 1 source wraps Tier 0 + AnimatedContent; dock/toasts/dialogs sit strictly OUTSIDE this Box.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .glassBackdropSource(
-                        hazeState = appHazeState,
-                        layerBackdrop = appLayerBackdrop,
+                        hazeState = rootHazeState,
+                        layerBackdrop = dockLayerBackdrop,
                         config = glassConfig,
-                        zIndex = 0f
+                        zIndex = 1f
                     )
             ) {
-                // Ultra-realistic adaptive Liquid Glass ambient backdrop across every page
-                LiquidAtmosphereBackdrop(subtleOrbs = true)
-                // Optional Popular Movie Art / User Custom Image background layer (Appearance settings)
-        val bgMode = state.settings.appBgImageMode
-        if (bgMode != "None" && !showPlayer) {
-            val popularPool = remember(state.heroItems, state.homeSections) {
-                (state.heroItems + state.homeSections.flatMap { it.items })
-                    .mapNotNull { it.backgroundUrl?.takeIf { u -> u.isNotBlank() } ?: it.posterUrl?.takeIf { u -> u.isNotBlank() } }
-                    .distinct()
-                    .take(20)
-            }
-            val bgSource: Any? = when (bgMode) {
-                "Custom Image" -> state.settings.appBgCustomImagePath
-                    .takeIf { it.isNotBlank() }
-                    ?.let { java.io.File(it) }
-                    ?.takeIf { it.exists() }
-                "Popular Movie Art" -> if (popularPool.isNotEmpty()) {
-                    popularPool[state.settings.appBgPopularIndex.coerceAtLeast(0) % popularPool.size]
-                } else null
-                else -> null
-            }
-            if (bgSource != null) {
-                val bgBlur = state.settings.appBgBlurDp.coerceIn(0f, 32f).dp
-                val bgAlpha = state.settings.appBgOpacity.coerceIn(0.05f, 0.85f)
-                val bgDim = state.settings.appBgDimAlpha.coerceIn(0f, 0.90f)
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val bgRequest = remember(bgSource) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(bgSource)
-                            .size(960)
-                            .precision(coil.size.Precision.INEXACT)
-                            .allowHardware(true)
-                            .allowRgb565(true)
-                            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                            .build()
-                    }
-                    coil.compose.AsyncImage(
-                        model = bgRequest,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .let { m ->
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && bgBlur > 0.dp) {
-                                    m.blur(bgBlur)
-                                } else m
-                            }
-                            .graphicsLayer { alpha = bgAlpha }
-                    )
-                    if (bgDim > 0.01f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to ScoldColors.Background.copy(alpha = bgDim * 0.72f),
-                                        0.5f to ScoldColors.Background.copy(alpha = bgDim * 0.52f),
-                                        1f to ScoldColors.Background.copy(alpha = bgDim)
-                                    )
-                                )
+                // Tier 0 source: pure ambient backdrop with zero glass consumers inside.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = bgHazeState,
+                            layerBackdrop = null,
+                            config = glassConfig,
+                            zIndex = 0f
                         )
-                    }
+                ) {
+                    LiquidAtmosphereBackdrop(subtleOrbs = true)
                 }
-            }
-        }
 
+                // Inside AnimatedContent, descendants consume Tier 0 (bgHazeState) — never Tier 1!
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassConfig,
+                    hazeState = bgHazeState,
+                    layerBackdrop = null
+                ) {
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
@@ -624,6 +583,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 )
             }
         }
+                }
             }
 
         // Slide-in In-Home "View more" Unlimited Section Page
@@ -672,8 +632,25 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             enter = overlayEnter,
             exit = overlayExit
         ) {
+            val reposBgHaze = remember { dev.chrisbanes.haze.HazeState() }
             Box(modifier = Modifier.fillMaxSize()) {
-                LiquidAtmosphereBackdrop(subtleOrbs = true)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = reposBgHaze,
+                            layerBackdrop = null,
+                            config = glassConfig,
+                            zIndex = 0f
+                        )
+                ) {
+                    LiquidAtmosphereBackdrop(subtleOrbs = true)
+                }
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassConfig,
+                    hazeState = reposBgHaze,
+                    layerBackdrop = null
+                ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -709,6 +686,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                         )
                     }
                 }
+                }
             }
         }
 
@@ -718,8 +696,25 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             enter = overlayEnter,
             exit = overlayExit
         ) {
+            val profileBgHaze = remember { dev.chrisbanes.haze.HazeState() }
             Box(modifier = Modifier.fillMaxSize()) {
-                LiquidAtmosphereBackdrop(subtleOrbs = true)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = profileBgHaze,
+                            layerBackdrop = null,
+                            config = glassConfig,
+                            zIndex = 0f
+                        )
+                ) {
+                    LiquidAtmosphereBackdrop(subtleOrbs = true)
+                }
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassConfig,
+                    hazeState = profileBgHaze,
+                    layerBackdrop = null
+                ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -754,6 +749,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                         )
                     }
                 }
+                }
             }
         }
 
@@ -765,8 +761,25 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             enter = settingsEnter,
             exit = settingsExit
         ) {
+            val settingsBgHaze = remember { dev.chrisbanes.haze.HazeState() }
             Box(modifier = Modifier.fillMaxSize()) {
-                LiquidAtmosphereBackdrop(subtleOrbs = true)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = settingsBgHaze,
+                            layerBackdrop = null,
+                            config = glassConfig,
+                            zIndex = 0f
+                        )
+                ) {
+                    LiquidAtmosphereBackdrop(subtleOrbs = true)
+                }
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassConfig,
+                    hazeState = settingsBgHaze,
+                    layerBackdrop = null
+                ) {
                 SettingsScreen(
                     state = state,
                     onClose = { subOverlay = SubOverlay.None },
@@ -797,6 +810,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onInstallAppUpdate = { viewModel.installAppUpdate(context) },
                     onOpenAppUpdateDialog = viewModel::openAppUpdateDialog
                 )
+                }
             }
         }
 

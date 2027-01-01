@@ -605,6 +605,7 @@ data class ScoldSettings(
     val homeHeroShowWatchlistBtn: Boolean = true,
     val homeHeroShowInfoBtn: Boolean = true,
     val homeHeroBottomAreaSolid: Boolean = true,
+    val homeHeroAllSourcesBanner: Boolean = false,
     val homeShowBottomVignette: Boolean = true,
     val homeCardStyle: String = "Poster 2:3", // Poster 2:3, Backdrop 16:9, Square
     val homeCardSize: String = "Standard", // Compact, Standard, Large

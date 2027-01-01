@@ -279,6 +279,32 @@ class ScoldFixesTest {
         assertFalse(saver.canHardwareBlur)
         assertFalse(saver.canBackdropRefract)
         assertEquals(0f, saver.effectiveBlurRadiusDp, 0.001f)
+
+        val lowEnd = com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            base.copy(liquidGlassConfig = base.liquidGlassConfig.copy(renderQuality = "High Quality", blurRadiusDp = 36f, batterySaver = false)),
+            appIsLight = false,
+            sdkInt = 34,
+            isLowEndDevice = true
+        )
+        assertEquals(com.scold.app.ui.components.GlassPerformanceProfile.PERFORMANCE, lowEnd.profile)
+        assertFalse(lowEnd.canBackdropRefract)
+        assertTrue(lowEnd.effectiveBlurRadiusDp <= 18.01f)
+    }
+
+    @Test
+    fun v330_uiCleanupAndHeroBannerDefaults() {
+        val settings = com.scold.app.data.model.ScoldSettings()
+        assertFalse(settings.homeHeroAllSourcesBanner)
+
+        assertEquals(
+            listOf("Liquid Glass", "Solid"),
+            com.scold.app.ui.theme.ScoldColors.surfaceStyleOptions
+        )
+
+        val seekStyles = com.scold.app.ui.components.PlayerActionRegistry.seekBarStyles
+        assertFalse(seekStyles.contains("ColorOS Fluid"))
+        assertFalse(seekStyles.contains("ColorOS Pill"))
+        assertTrue(seekStyles.contains("Frosted Glass"))
     }
 }
 

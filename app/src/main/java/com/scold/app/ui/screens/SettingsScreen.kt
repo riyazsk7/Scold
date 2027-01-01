@@ -289,10 +289,9 @@ private data class SettingSearchEntry(
 
 private val ALL_SETTING_ENTRIES = listOf(
     // Appearance
-    SettingSearchEntry("UI Surface Theme (Liquid Glass / Soft Glass / Smoky / Frosted / Solid)", SettingsSection.Appearance, "ui surface theme soft glass liquid smoky frosted solid translucent blur", "UI Surface Theme"),
-    SettingSearchEntry("Background Image (Popular Movie Art / Custom Image)", SettingsSection.Appearance, "background image wallpaper popular movie character custom photo gallery blur opacity dim", "Background Image"),
+    SettingSearchEntry("UI Surface Theme (Liquid Glass / Solid)", SettingsSection.Appearance, "ui surface theme liquid glass solid translucent blur", "UI Surface Theme"),
     SettingSearchEntry("Theme & Mode (Dark / Light / AMOLED)", SettingsSection.Appearance, "theme mode dark light system amoled palette accent color", "Theme & Palette"),
-    SettingSearchEntry("Glass Refraction & Style", SettingsSection.Appearance, "glass refraction translucent blur tone opacity surface border", "Theme & Palette"),
+    SettingSearchEntry("Liquid Glass & Haze Engine", SettingsSection.Appearance, "liquid glass haze translucent blur tone opacity surface border performance profile", "Theme & Palette"),
     SettingSearchEntry("Font Size & Density", SettingsSection.Appearance, "font size scale text density compact typography", "Typography & Layout"),
     SettingSearchEntry("Header Brand Logo", SettingsSection.Appearance, "header brand logo wordmark mark", "Header Brand Logo"),
     SettingSearchEntry("Reload / Loading Icon Style", SettingsSection.Appearance, "reload loading spinner icon animation pull refresh", "Pull-to-Refresh Icon"),
@@ -312,6 +311,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Dock Opacity, Radius, Margin & Border", SettingsSection.Dock, "opacity corner radius bottom offset horizontal margin border thickness", "Glass & Geometry"),
     // Home Screen
     SettingSearchEntry("Show Hero Banner", SettingsSection.Home, "hero banner carousel home", "Hero Banner"),
+    SettingSearchEntry("All Sources Banner", SettingsSection.Home, "all sources banner selected source hero carousel home", "Hero Banner"),
     SettingSearchEntry("Hero Style (Showcase / Cinematic / Editorial / Minimal)", SettingsSection.Home, "hero style showcase cinematic editorial minimal", "Hero Banner"),
     SettingSearchEntry("Hero Height & Vignette", SettingsSection.Home, "hero height compact standard immersive full vignette darkness", "Hero Banner"),
     SettingSearchEntry("Hero Slide Indicator & Auto-Slide", SettingsSection.Home, "indicator pill dash dots hidden auto slide interval", "Hero Banner"),
@@ -333,7 +333,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     // Video Player
     SettingSearchEntry("Player Layout Design (8 Layouts)", SettingsSection.Player, "player layout cinema glass stremio nuvio youtube netflix prime video minimal apple tv", "Player Design & Layout"),
     SettingSearchEntry("Pause/Play & Skip Button Design", SettingsSection.Player, "pause play skip button design classic solid glass ring minimal capsule split halo soft square outlined", "Player Design & Layout"),
-    SettingSearchEntry("Seek Bar Style (ColorOS Fluid / ColorOS Pill)", SettingsSection.Player, "seek bar style coloros fluid pill neon pulse frosted glass youtube netflix prime stremio", "Player Design & Layout"),
+    SettingSearchEntry("Seek Bar Style", SettingsSection.Player, "seek bar style neon pulse frosted glass capsule white accent glow thin line segmented youtube netflix prime stremio", "Player Design & Layout"),
     SettingSearchEntry("Button Shape & Control Bar Style", SettingsSection.Player, "button shape circle rounded square minimal control bar", "Player Design & Layout"),
     SettingSearchEntry("Auto-Hide Controls & Opacity", SettingsSection.Player, "auto hide timeout opacity scrim darkness", "Player Design & Layout"),
     SettingSearchEntry("Center Play Size & Icon Scale", SettingsSection.Player, "center play size scale icon seek bar thickness", "Player Design & Layout"),
@@ -367,7 +367,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Extension Settings & Mirror Fallback", SettingsSection.Extensions, "autoload repo updates mirror jsdelivr directory url", "Extension Settings"),
     // About & Account
     SettingSearchEntry("App Update & What's New", SettingsSection.About, "update apk version check whats new changelog release notes", "App Update"),
-    SettingSearchEntry("Email Cloud Account & Firebase Sync Setup", SettingsSection.About, "account email login cloud firebase firestore sync export import backup", "Account & Cloud Sync"),
+    SettingSearchEntry("Backup, Sync & Export / Import", SettingsSection.About, "sync export import backup file auto sync", "Account & Cloud Sync"),
     SettingSearchEntry("Legal, Licenses & Credits", SettingsSection.About, "licenses terms privacy policy about credits", "Legal & Credits")
 )
 
@@ -1348,22 +1348,6 @@ private fun AppearanceSectionContent(
                     else Brush.linearGradient(listOf(ScoldColors.GlassFillElevated, ScoldColors.GlassFill))
                 ),
                 Triple(
-                    "Soft Glass",
-                    "Velvet · soft halo",
-                    Brush.verticalGradient(listOf(Color(0x36FFFFFF), Color(0x18E2E8F0)))
-                ),
-                Triple(
-                    "Smoky Glass",
-                    "Charcoal · silver rim",
-                    Brush.verticalGradient(listOf(Color(0xE02D3036), Color(0xE61B1D21)))
-                ),
-                Triple(
-                    "Frosted Glass",
-                    "Soft matte blur",
-                    if (ScoldColors.isAmoledMode) Brush.verticalGradient(listOf(Color(0xF008080A), Color(0xF0000000)))
-                    else Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.94f), ScoldColors.Surface.copy(alpha = 0.90f)))
-                ),
-                Triple(
                     "Solid",
                     "Opaque & crisp",
                     Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
@@ -1380,20 +1364,13 @@ private fun AppearanceSectionContent(
                             val previewFill = if (ScoldColors.isLightMode) {
                                 when (name) {
                                     "Solid" -> Brush.verticalGradient(listOf(Color.White, Color.White))
-                                    "Soft Glass" -> Brush.verticalGradient(listOf(Color(0xEEFFFFFF), Color(0xDCEEF2F8)))
-                                    "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE4E8EE)))
-                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color(0xEEF5F6F8), Color(0xE4E8EBEF)))
                                     else -> Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0xAAE2E8F0)))
                                 }
                             } else previewBrush
                             val previewBorder = when {
-                                selected && name == "Smoky Glass" -> Color.White.copy(alpha = 0.65f)
                                 selected -> ScoldColors.Crimson
                                 ScoldColors.isLightMode -> Color(0x220E121B)
-                                name == "Soft Glass" -> Color.White.copy(alpha = 0.34f)
-                                name == "Smoky Glass" -> Color.White.copy(alpha = 0.36f)
                                 name == "Liquid Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.36f)
-                                name == "Frosted Glass" -> ScoldColors.GlassPearlHighlight.copy(alpha = 0.18f)
                                 else -> ScoldColors.Border
                             }
                             Column(
@@ -1422,28 +1399,22 @@ private fun AppearanceSectionContent(
                                             .background(
                                                 when (name) {
                                                     "Liquid Glass" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), ScoldColors.Crimson.copy(alpha = 0.5f)))
-                                                    "Soft Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color(0xFFDDE5F0).copy(alpha = 0.22f)))
-                                                    "Smoky Glass" -> Brush.verticalGradient(listOf(Color(0xFF565960), Color(0xFF282B30)))
-                                                    "Frosted Glass" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.12f)))
                                                     else -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
                                                 }
                                             )
-                                            .let { m ->
-                                                if (name == "Smoky Glass" || name == "Soft Glass") m.border(0.9.dp, Color.White.copy(alpha = 0.45f), CircleShape) else m
-                                            }
                                     )
                                     if (selected) {
                                         Box(
                                             modifier = Modifier
                                                 .size(18.dp)
                                                 .clip(CircleShape)
-                                                .background(if (name == "Smoky Glass") Color(0xFFECEEF2) else ScoldColors.Crimson),
+                                                .background(ScoldColors.Crimson),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Check,
                                                 contentDescription = "Selected",
-                                                tint = if (name == "Smoky Glass") Color(0xFF14161A) else Color.White,
+                                                tint = Color.White,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                         }
@@ -1453,14 +1424,14 @@ private fun AppearanceSectionContent(
                                     text = name,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (name == "Smoky Glass" && !ScoldColors.isLightMode) Color(0xFFECEDF1) else ScoldColors.TextPrimary,
+                                    color = ScoldColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = desc,
                                     fontSize = 10.sp,
-                                    color = if (name == "Smoky Glass" && !ScoldColors.isLightMode) Color(0xFFA6AAB3) else ScoldColors.TextSecondary,
+                                    color = ScoldColors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1471,214 +1442,6 @@ private fun AppearanceSectionContent(
                         }
                     }
                 }
-            }
-        }
-
-        SettingsCard("Background Image") {
-            val bgContext = LocalContext.current
-            val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
-                contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
-            ) { uri ->
-                if (uri != null) {
-                    runCatching {
-                        val dest = java.io.File(bgContext.filesDir, "custom_bg_${System.currentTimeMillis()}.jpg")
-                        bgContext.filesDir.listFiles()?.filter { it.name.startsWith("custom_bg_") }?.forEach { it.delete() }
-                        bgContext.contentResolver.openInputStream(uri)?.use { input ->
-                            dest.outputStream().use { output -> input.copyTo(output) }
-                        }
-                        if (dest.exists() && dest.length() > 0L) {
-                            onUpdate { it.copy(appBgImageMode = "Custom Image", appBgCustomImagePath = dest.absolutePath) }
-                        }
-                    }
-                }
-            }
-            Text(
-                "Set a popular movie character/hero image or your own photo behind the app with full opacity, blur, and dim control.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ScoldColors.TextSecondary
-            )
-            Spacer(Modifier.height(10.dp))
-            ChipSelector(
-                "Background Source",
-                listOf("None", "Popular Movie Art", "Custom Image"),
-                s.appBgImageMode
-            ) { v ->
-                onUpdate { it.copy(appBgImageMode = v) }
-            }
-
-            if (s.appBgImageMode != "None") {
-                Spacer(Modifier.height(12.dp))
-                val previewModel: Any? = when (s.appBgImageMode) {
-                    "Custom Image" -> s.appBgCustomImagePath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
-                    "Popular Movie Art" -> if (popularArtUrls.isNotEmpty()) popularArtUrls[s.appBgPopularIndex.coerceAtLeast(0) % popularArtUrls.size] else null
-                    else -> null
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(112.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ScoldColors.Background)
-                        .border(0.9.dp, ScoldColors.Border, RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (previewModel != null) {
-                        val previewReq = remember(previewModel) {
-                            coil.request.ImageRequest.Builder(context)
-                                .data(previewModel)
-                                .size(540)
-                                .precision(coil.size.Precision.INEXACT)
-                                .allowHardware(true)
-                                .allowRgb565(true)
-                                .build()
-                        }
-                        coil.compose.AsyncImage(
-                            model = previewReq,
-                            contentDescription = "Background preview",
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .let { m ->
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && s.appBgBlurDp > 0f) {
-                                        m.blur(s.appBgBlurDp.coerceIn(0f, 32f).dp)
-                                    } else m
-                                }
-                                .graphicsLayer { alpha = s.appBgOpacity.coerceIn(0.05f, 0.85f) }
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(ScoldColors.Background.copy(alpha = s.appBgDimAlpha.coerceIn(0f, 0.90f) * 0.7f))
-                        )
-                        Text(
-                            "Live Background Preview",
-                            color = ScoldColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    } else {
-                        Text(
-                            if (s.appBgImageMode == "Custom Image") "No photo selected yet" else "Load Home feed to browse movie art",
-                            color = ScoldColors.TextMuted,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                if (s.appBgImageMode == "Popular Movie Art" && popularArtUrls.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val next = (s.appBgPopularIndex - 1 + popularArtUrls.size) % popularArtUrls.size
-                                onUpdate { it.copy(appBgPopularIndex = next) }
-                            },
-                            shape = CircleShape,
-                            border = BorderStroke(0.8.dp, ScoldColors.Border),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Prev Art", fontSize = 11.5.sp, color = ScoldColors.TextPrimary) }
-                        Button(
-                            onClick = {
-                                val next = (s.appBgPopularIndex + 1) % popularArtUrls.size
-                                onUpdate { it.copy(appBgPopularIndex = next) }
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = ScoldColors.OnAccent),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Next Movie Art", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(popularArtUrls) { idx, artUrl ->
-                            val selected = (s.appBgPopularIndex % popularArtUrls.size) == idx
-                            val thumbReq = remember(artUrl) {
-                                coil.request.ImageRequest.Builder(context)
-                                    .data(com.scold.app.ui.components.upgradeArtworkUrl(artUrl, 200))
-                                    .size(200)
-                                    .precision(coil.size.Precision.INEXACT)
-                                    .allowHardware(true)
-                                    .allowRgb565(true)
-                                    .build()
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 66.dp, height = 44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(
-                                        width = if (selected) 2.dp else 0.7.dp,
-                                        color = if (selected) ScoldColors.CrimsonBright else ScoldColors.Border,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable { onUpdate { it.copy(appBgPopularIndex = idx) } }
-                            ) {
-                                coil.compose.AsyncImage(
-                                    model = thumbReq,
-                                    contentDescription = null,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (s.appBgImageMode == "Custom Image") {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                imagePicker.launch(
-                                    androidx.activity.result.PickVisualMediaRequest(
-                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    )
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.Crimson, contentColor = ScoldColors.OnAccent),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Choose Own Image", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                        if (s.appBgCustomImagePath.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching { java.io.File(s.appBgCustomImagePath).delete() }
-                                    onUpdate { it.copy(appBgCustomImagePath = "", appBgImageMode = "None") }
-                                },
-                                shape = CircleShape,
-                                border = BorderStroke(0.8.dp, ScoldColors.Border)
-                            ) { Text("Clear", fontSize = 12.sp, color = ScoldColors.TextPrimary) }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                SliderSettingRow(
-                    title = "Image Opacity",
-                    subtitle = "Visibility of the background artwork",
-                    value = s.appBgOpacity,
-                    valueRange = 0.05f..0.85f,
-                    valueLabel = "${(s.appBgOpacity * 100).roundToInt()}%"
-                ) { v -> onUpdate { it.copy(appBgOpacity = v) } }
-                SliderSettingRow(
-                    title = "Background Blur",
-                    subtitle = "Soften image details behind glass panels (Android 12+)",
-                    value = s.appBgBlurDp,
-                    valueRange = 0f..32f,
-                    valueLabel = "${s.appBgBlurDp.roundToInt()}dp"
-                ) { v -> onUpdate { it.copy(appBgBlurDp = v) } }
-                SliderSettingRow(
-                    title = "Darkness / Dim Scrim",
-                    subtitle = "Improves text contrast over bright artwork",
-                    value = s.appBgDimAlpha,
-                    valueRange = 0f..0.90f,
-                    valueLabel = "${(s.appBgDimAlpha * 100).roundToInt()}%"
-                ) { v -> onUpdate { it.copy(appBgDimAlpha = v) } }
             }
         }
 
@@ -1771,40 +1534,6 @@ private fun AppearanceSectionContent(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            ToggleRow(
-                "Gradients",
-                "Enable multi-stop gradient accents, buttons, progress bars & fills",
-                s.gradientsEnabled
-            ) { v -> onUpdate { it.copy(gradientsEnabled = v) } }
-            Spacer(Modifier.height(8.dp))
-            ToggleRow(
-                "Glow & Ambient",
-                "Enable ambient orbs, active lens glow & soft backlighting",
-                s.glowEnabled
-            ) { v -> onUpdate { it.copy(glowEnabled = v) } }
-            Spacer(Modifier.height(8.dp))
-            SliderSettingRow(
-                title = "Glow Intensity",
-                valueLabel = "${(s.glowIntensity * 100f).roundToInt()}%",
-                value = s.glowIntensity,
-                valueRange = 0.0f..2.0f,
-                subtitle = "Adjust ambient glow brightness across dock, panels & detail backdrops"
-            ) { v -> onUpdate { it.copy(glowIntensity = v) } }
-            Spacer(Modifier.height(8.dp))
-            SliderSettingRow(
-                title = "Glow Spread Area",
-                valueLabel = "${(s.glowSpread * 100f).roundToInt()}%",
-                value = s.glowSpread,
-                valueRange = 0.4f..2.2f,
-                subtitle = "Expand or tighten ambient glow radius & shadow spread on every page"
-            ) { v -> onUpdate { it.copy(glowSpread = v) } }
-            Spacer(Modifier.height(8.dp))
-            ToggleRow(
-                "Optical Sheen",
-                "Enable specular meniscus arcs, Fresnel crown highlights & press glints",
-                s.opticalSheenEnabled
-            ) { v -> onUpdate { it.copy(opticalSheenEnabled = v) } }
-            Spacer(Modifier.height(14.dp))
             Text("Gradient Color Preset", style = MaterialTheme.typography.titleMedium)
             Text(
                 "${ScoldColors.gradientPresets.size} presets · tap any swatch to recolor gradients live",
@@ -1855,14 +1584,6 @@ private fun AppearanceSectionContent(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            SliderSettingRow(
-                title = "Glass Refraction",
-                valueLabel = "${(s.glassRefractionStrength * 100f).roundToInt()}%",
-                value = s.glassRefractionStrength,
-                valueRange = 0.3f..1.5f,
-                subtitle = "Controls AGSL lens bending, specular meniscus rim & dispersion"
-            ) { v -> onUpdate { it.copy(glassRefractionStrength = v) } }
             Spacer(Modifier.height(14.dp))
             Text("Liquid Glass & Haze Engine", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
@@ -3392,6 +3113,14 @@ private fun HomeScreenSectionContent(
         SettingsCard("Hero Banner") {
             ToggleRow("Show Hero Banner", "Display featured carousel at the top of Home", s.homeShowHero) { v ->
                 onUpdate { it.copy(homeShowHero = v) }
+            }
+            Spacer(Modifier.height(6.dp))
+            ToggleRow(
+                "All Sources Banner",
+                "Show hero banners from all sources instead of only the selected source",
+                s.homeHeroAllSourcesBanner
+            ) { v ->
+                onUpdate { it.copy(homeHeroAllSourcesBanner = v) }
             }
             Spacer(Modifier.height(8.dp))
             ChipSelector(
@@ -5832,127 +5561,7 @@ private fun AccountSyncCard(
 
     SettingsCard("Account & Cloud Sync") {
         val account = state.activeAccount
-        if (account == null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (ScoldColors.isLightMode) Color(0xFF261D17) else Color.White.copy(alpha = 0.11f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.CloudDone,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("Email Cloud Account", style = MaterialTheme.typography.titleMedium)
-                        Surface(
-                            shape = CircleShape,
-                            color = if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.16f) else ScoldColors.Warning.copy(alpha = 0.16f),
-                            border = BorderStroke(
-                                0.6.dp,
-                                if (cloudConfigured) ScoldColors.Success.copy(alpha = 0.45f) else ScoldColors.Warning.copy(alpha = 0.45f)
-                            )
-                        ) {
-                            Text(
-                                text = if (cloudConfigured) "Firebase Ready" else "Setup Needed",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (cloudConfigured) ScoldColors.Success else ScoldColors.Warning,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        if (cloudConfigured) {
-                            "Sign in with email to store & sync all data in Firebase Cloud"
-                        } else {
-                            "Configure your Firebase Project ID & Web API Key to enable cloud email sync"
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = if (cloudConfigured) onShowAuth else onOpenCloudSetup,
-                enabled = !state.isAuthBusy,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = ScoldColors.TextPrimary, contentColor = ScoldColors.Background),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (state.isAuthBusy) {
-                    CircularProgressIndicator(
-                        color = ScoldColors.Background,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Icon(
-                        if (cloudConfigured) Icons.Rounded.Email else Icons.Rounded.Tune,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    if (cloudConfigured) "Sign In / Create Email Account" else "Configure Firebase Cloud Sync",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = if (cloudConfigured) onOpenCloudSetup else onShowAuth,
-                enabled = !state.isAuthBusy,
-                shape = CircleShape,
-                border = BorderStroke(0.9.dp, ScoldColors.Border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    if (cloudConfigured) Icons.Rounded.Tune else Icons.Rounded.Email,
-                    contentDescription = null,
-                    tint = ScoldColors.TextSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (cloudConfigured) "Edit Firebase Cloud Config" else "Open Email Sign In",
-                    color = ScoldColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            if (!state.authError.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ScoldColors.Danger.copy(alpha = 0.14f),
-                    border = BorderStroke(0.7.dp, ScoldColors.Danger.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = state.authError,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = ScoldColors.Danger,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        } else {
+        if (account != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)

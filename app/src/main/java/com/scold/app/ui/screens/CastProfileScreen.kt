@@ -81,6 +81,7 @@ import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ShimmerBox
 import com.scold.app.ui.components.adaptiveGlassSheen
+import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.theme.ScoldColors
 
@@ -148,11 +149,23 @@ fun CastProfileOverlay(
         }
     }
 
+    val castGlassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
+    val castBgHaze = remember { dev.chrisbanes.haze.HazeState() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ScoldColors.Background)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .glassBackdropSource(
+                    hazeState = castBgHaze,
+                    layerBackdrop = null,
+                    config = castGlassCfg,
+                    zIndex = 0f
+                )
+        ) {
         LiquidAtmosphereBackdrop(subtleOrbs = true)
 
         // Ambient blurred actor portrait backdrop
@@ -183,6 +196,13 @@ fun CastProfileOverlay(
                 )
             }
         }
+        }
+
+        com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+            config = castGlassCfg,
+            hazeState = castBgHaze,
+            layerBackdrop = null
+        ) {
 
         com.scold.app.ui.components.ScoldPullToRefresh(
             isRefreshing = profile.isLoading,
@@ -684,6 +704,7 @@ fun CastProfileOverlay(
             if (profile.isLoading) {
                 NonBlockingShimmerBar()
             }
+        }
         }
     }
 }

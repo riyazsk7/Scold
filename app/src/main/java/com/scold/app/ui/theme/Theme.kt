@@ -92,7 +92,7 @@ object ScoldColors {
     var glassRefractionStrength by mutableStateOf(1.0f)
         private set
 
-    val surfaceStyleOptions = listOf("Liquid Glass", "Soft Glass", "Smoky Glass", "Frosted Glass", "Solid")
+    val surfaceStyleOptions = listOf("Liquid Glass", "Solid")
 
     val gradientStyleOptions = listOf(
         "Diagonal",

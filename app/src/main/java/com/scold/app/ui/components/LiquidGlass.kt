@@ -836,7 +836,7 @@ fun LiquidGlassPill(
             elevated = selected,
             accentTinted = selected,
             accentColor = accentColor,
-            preferRefraction = selected,
+            preferRefraction = false,
             borderWidth = 0.85.dp,
             fallbackFillBrush = fill,
             fallbackBorderBrush = border
@@ -968,7 +968,7 @@ fun LiquidModalBackdrop(
     val isLight = cfg.isLightGlass
     val scrimColor = if (isLight) Color(0x520E121B) else Color(0x9E000000)
     val baseMod = if (hazeState != null && cfg.canHardwareBlur) {
-        val blurDp = (cfg.effectiveBlurRadiusDp * 0.72f).coerceIn(6f, 24f).dp
+        val blurDp = (cfg.effectiveBlurRadiusDp * 0.68f).coerceIn(6f, 20f).dp
         val style = HazeStyle(
             backgroundColor = Color.Transparent,
             tints = listOf(HazeTint(scrimColor)),
@@ -980,7 +980,7 @@ fun LiquidModalBackdrop(
             .hazeEffect(state = hazeState, style = style) {
                 blurEnabled = true
                 blurRadius = blurDp
-                inputScale = HazeInputScale.Fixed(cfg.profile.hazeScale.coerceIn(0.35f, 0.85f))
+                inputScale = HazeInputScale.Fixed(cfg.profile.hazeScale.coerceIn(0.35f, 0.75f))
             }
     } else {
         Modifier

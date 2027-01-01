@@ -203,13 +203,22 @@ data class LiquidGlassConfig(
         fun fromSettings(
             settings: ScoldSettings,
             appIsLight: Boolean,
-            sdkInt: Int = Build.VERSION.SDK_INT
+            sdkInt: Int = Build.VERSION.SDK_INT,
+            isLowEndDevice: Boolean = false
         ): LiquidGlassConfig {
             val lg = settings.liquidGlassConfig
-            val profile = GlassPerformanceProfile.resolve(
+            val rawProfile = GlassPerformanceProfile.resolve(
                 name = lg.renderQuality,
                 batterySaver = lg.batterySaver
             )
+            // On low-end/low-RAM devices, automatically cap heavy AGSL dispersion/refraction
+            // to keep scrolling silky smooth and prevent GPU/RenderThread crashes.
+            val profile = when {
+                lg.batterySaver -> GlassPerformanceProfile.BATTERY_SAVER
+                isLowEndDevice && rawProfile == GlassPerformanceProfile.HIGH_QUALITY -> GlassPerformanceProfile.PERFORMANCE
+                isLowEndDevice && rawProfile == GlassPerformanceProfile.BALANCED -> GlassPerformanceProfile.PERFORMANCE
+                else -> rawProfile
+            }
             val effectiveLight = when (lg.themeMode) {
                 "Light" -> true
                 "Dark" -> false
@@ -218,7 +227,7 @@ data class LiquidGlassConfig(
             return LiquidGlassConfig(
                 liquidGlassEnabled = lg.enabled && settings.uiSurfaceStyle != "Solid",
                 backgroundBlurEnabled = lg.backgroundBlurEnabled,
-                blurRadiusDp = lg.blurRadiusDp.coerceIn(0f, 40f),
+                blurRadiusDp = lg.blurRadiusDp.coerceIn(0f, if (isLowEndDevice) 18f else 40f),
                 transparency = lg.transparency.coerceIn(0.15f, 0.95f),
                 tintStrength = lg.tintStrength.coerceIn(0f, 0.70f),
                 borderIntensity = lg.borderIntensity.coerceIn(0f, 2.0f),
@@ -269,7 +278,8 @@ fun ProvideLiquidGlassEnvironment(
 /**
  * Marks a background/scrolling container as the live source for both Haze blur and
  * (when High Quality / Balanced on API 33+) Kyant0 LayerBackdrop optical refraction.
- * Zero extra LayerBackdrop recording overhead when running Performance / Battery Saver.
+ * IMPORTANT: Never attach this to an ancestor of a composable that reads the SAME
+ * [hazeState] or [layerBackdrop] (cyclic GraphicsLayer recording causes crashes).
  */
 fun Modifier.glassBackdropSource(
     hazeState: HazeState?,
@@ -319,7 +329,7 @@ fun rememberUnifiedHazeStyle(
             backgroundColor = baseBg.copy(alpha = if (isLight) 0.58f else 0.48f),
             tints = listOf(HazeTint(tintColor)),
             blurRadius = blurDp,
-            noiseFactor = if (cfg.profile == GlassPerformanceProfile.HIGH_QUALITY) 0.035f else 0f,
+            noiseFactor = if (cfg.profile == GlassPerformanceProfile.HIGH_QUALITY) 0.03f else 0f,
             fallbackTint = HazeTint(
                 if (isLight) Color.White.copy(alpha = fallbackAlpha)
                 else baseBg.copy(alpha = fallbackAlpha)
@@ -329,11 +339,12 @@ fun rememberUnifiedHazeStyle(
 }
 
 /**
- * Single unified glass surface modifier combining BOTH libraries WITHOUT duplicate blur passes:
+ * Single unified glass surface modifier combining BOTH libraries WITHOUT duplicate blur passes
+ * or self-referential GraphicsLayer crashes:
  *
  * - When [preferRefraction] is true and [LocalLayerBackdrop] is active (API 33+, High Quality / Balanced),
- *   renders through **Kyant0/AndroidLiquidGlass** (`drawBackdrop`) with real AGSL `lens()` refraction,
- *   `vibrancy()`, `blur()`, `Highlight`, `Shadow`, and `InnerShadow` in a single GPU pass.
+ *   renders through **Kyant0/AndroidLiquidGlass** (`drawBackdrop`) with clamped, crash-safe AGSL `lens()`
+ *   refraction, `vibrancy()`, `blur()`, `Highlight`, `Shadow`, and `InnerShadow` in a single GPU pass.
  * - Otherwise, renders real-time background blur via **chrisbanes/haze** (`hazeEffect`) tuned by
  *   the active [GlassPerformanceProfile]'s `HazeInputScale`, clipping cleanly to [shape] so only
  *   the background behind the component blurs — never foreground text, icons, or controls.
@@ -358,20 +369,28 @@ fun Modifier.unifiedGlassSurface(
     val isLight = cfg.isLightGlass
     val isAmoled = ScoldColors.isAmoledMode
 
-    val animMs = cfg.effectiveAnimDurationMs
     val targetAlpha = (surfaceAlphaOverride ?: cfg.effectiveSurfaceAlpha).let { a ->
         if (elevated) (a + 0.08f).coerceAtMost(0.96f) else a.coerceAtLeast(0.15f)
     }
-    val smoothAlpha by animateFloatAsState(
-        targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = animMs),
-        label = "glass_alpha"
-    )
-    val smoothBlurDp by animateDpAsState(
-        targetValue = blurRadiusOverride ?: cfg.effectiveBlurRadiusDp.dp,
-        animationSpec = tween(durationMillis = animMs),
-        label = "glass_blur"
-    )
+    val targetBlurDp = (blurRadiusOverride ?: cfg.effectiveBlurRadiusDp.dp).coerceIn(0.dp, 36.dp)
+    // Only allocate animated transition states on focal elevated/refracted chrome (avoids lag in lazy lists)
+    val smoothAlpha = if (preferRefraction) {
+        val a by animateFloatAsState(
+            targetValue = targetAlpha,
+            animationSpec = tween(durationMillis = cfg.effectiveAnimDurationMs),
+            label = "glass_alpha"
+        )
+        a
+    } else targetAlpha
+    val smoothBlurDp = if (preferRefraction) {
+        val b by animateDpAsState(
+            targetValue = targetBlurDp,
+            animationSpec = tween(durationMillis = cfg.effectiveAnimDurationMs),
+            label = "glass_blur"
+        )
+        b
+    } else targetBlurDp
+
     val borderScale = cfg.borderIntensity.coerceIn(0f, 2.0f)
     val highlightScale = cfg.highlightIntensity.coerceIn(0f, 2.0f)
     val shadowScale = cfg.shadowIntensity.coerceIn(0f, 2.0f)
@@ -394,7 +413,6 @@ fun Modifier.unifiedGlassSurface(
         else -> ScoldColors.GlassFillElevated.copy(alpha = (smoothAlpha * 0.58f + cfg.effectiveTintAlpha * 0.30f).coerceIn(0.16f, 0.90f))
     }
 
-    val effectiveShadowElevation = (if (elevated) 16f else 8f) * shadowScale
     val borderBrush = fallbackBorderBrush ?: Brush.linearGradient(
         colors = if (isLight) {
             listOf(
@@ -413,37 +431,34 @@ fun Modifier.unifiedGlassSurface(
         }
     )
 
-    val outerShadow = if (ScoldColors.shadowsEnabled && shadowScale > 0.02f && !isAmoled && effectiveShadowElevation >= 1f) {
-        this.shadow(
-            elevation = effectiveShadowElevation.coerceIn(1f, 34f).dp,
-            shape = shape,
-            clip = false,
-            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = ((if (isLight) 0.24f else 0.62f) * shadowScale).coerceIn(0f, 0.92f)),
-            spotColor = Color.Black.copy(alpha = ((if (isLight) 0.22f else 0.78f) * shadowScale).coerceIn(0f, 0.95f))
-        )
-    } else {
-        this
-    }
-
-    if (useBackdropEngine && layerBackdrop != null) {
+    if (useBackdropEngine) {
         val refraction = cfg.refractionStrength.coerceIn(0.3f, 1.5f)
         val hasDispersion = cfg.effectiveChromaticAberration
-        val blurPxFactor = if (cfg.backgroundBlurEnabled) 1f else 0f
-        outerShadow
+        this
             .drawBackdrop(
                 backdrop = layerBackdrop,
                 shape = { shape },
                 effects = {
+                    if (size.minDimension <= 4f) return@drawBackdrop
                     if (cfg.backgroundBlurEnabled && smoothBlurDp > 0.5.dp) {
                         vibrancy()
-                        blur((smoothBlurDp * 0.85f).toPx() * blurPxFactor)
+                        val blurPx = (smoothBlurDp * 0.80f).toPx().coerceIn(0f, 30f * density)
+                        if (blurPx > 0.5f) blur(blurPx)
                     }
-                    lens(
-                        refractionHeight = (14.dp * refraction).toPx().coerceAtLeast(4f),
-                        refractionAmount = (24.dp * refraction).toPx().coerceAtLeast(6f),
-                        depthEffect = true,
-                        chromaticAberration = hasDispersion
-                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && size.minDimension > 16f && shape is CornerBasedShape) {
+                        val maxRefractionH = (size.minDimension * 0.38f).coerceAtLeast(1f)
+                        val maxRefractionAmt = (size.minDimension * 0.44f).coerceAtLeast(1f)
+                        val refH = (12.dp * refraction).toPx().coerceIn(0f, maxRefractionH)
+                        val refAmt = (20.dp * refraction).toPx().coerceIn(0f, maxRefractionAmt)
+                        if (refH >= 1f && refAmt >= 1f) {
+                            lens(
+                                refractionHeight = refH,
+                                refractionAmount = refAmt,
+                                depthEffect = true,
+                                chromaticAberration = hasDispersion
+                            )
+                        }
+                    }
                 },
                 highlight = if (highlightScale > 0.02f) {
                     {
@@ -462,8 +477,8 @@ fun Modifier.unifiedGlassSurface(
                 shadow = if (ScoldColors.shadowsEnabled && shadowScale > 0.02f && !isAmoled) {
                     {
                         Shadow(
-                            radius = (18f * shadowScale).coerceIn(2f, 36f).dp,
-                            offset = DpOffset(0.dp, (4f * shadowScale).coerceIn(0f, 12f).dp),
+                            radius = (18f * shadowScale).coerceIn(2f, 32f).dp,
+                            offset = DpOffset(0.dp, (4f * shadowScale).coerceIn(0f, 10f).dp),
                             color = Color.Black.copy(alpha = (if (isLight) 0.14f else 0.34f) * shadowScale.coerceAtMost(1.3f))
                         )
                     }
@@ -471,9 +486,9 @@ fun Modifier.unifiedGlassSurface(
                 innerShadow = if (highlightScale > 0.02f) {
                     {
                         InnerShadow(
-                            radius = (12f * highlightScale.coerceAtMost(1.4f)).dp,
+                            radius = (10f * highlightScale.coerceAtMost(1.3f)).dp,
                             offset = DpOffset(0.dp, 2.dp),
-                            color = Color.White.copy(alpha = (if (isLight) 0.25f else 0.12f) * highlightScale.coerceAtMost(1.2f))
+                            color = Color.White.copy(alpha = (if (isLight) 0.24f else 0.12f) * highlightScale.coerceAtMost(1.2f))
                         )
                     }
                 } else null,
@@ -481,63 +496,74 @@ fun Modifier.unifiedGlassSurface(
                     drawRect(color = baseTint)
                 }
             )
-            .clip(shape)
             .let { mod ->
                 if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
-            }
-    } else if (useHazeEngine && hazeState != null) {
-        val hazeStyle = rememberUnifiedHazeStyle(
-            elevated = elevated,
-            accentTinted = accentTinted,
-            accentColor = accentColor,
-            surfaceAlphaOverride = smoothAlpha,
-            blurRadiusOverride = smoothBlurDp
-        )
-        val scale = cfg.profile.hazeScale.coerceIn(0.3f, 1.0f)
-        outerShadow
-            .clip(shape)
-            .hazeEffect(state = hazeState, style = hazeStyle) {
-                blurEnabled = true
-                blurRadius = smoothBlurDp
-                inputScale = if (scale >= 0.98f) HazeInputScale.None else HazeInputScale.Fixed(scale)
-                noiseFactor = if (cfg.profile == GlassPerformanceProfile.HIGH_QUALITY) 0.03f else 0f
-                tints = listOf(HazeTint(baseTint))
-            }
-            .let { mod ->
-                if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
-            }
-            .let { mod ->
-                if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled) {
-                    mod.liquidInnerSheen(
-                        cornerRadius = cornerRadiusForSheen,
-                        topAlpha = ((if (elevated) 0.18f else 0.12f) * highlightScale).coerceIn(0f, 0.42f),
-                        isLight = isLight
-                    )
-                } else mod
             }
     } else {
-        // Fallback / Battery Saver / Solid / pre-API-31 translucent layered glass (no GPU blur cost)
-        val fallbackFill = fallbackFillBrush ?: Brush.verticalGradient(
-            listOf(
-                baseTint.copy(alpha = (baseTint.alpha + 0.12f).coerceAtMost(0.98f)),
-                baseTint.copy(alpha = (baseTint.alpha + 0.20f).coerceAtMost(0.98f))
+        val effectiveShadowElevation = (if (elevated) 14f else 6f) * shadowScale
+        val outerShadow = if (ScoldColors.shadowsEnabled && shadowScale > 0.02f && !isAmoled && effectiveShadowElevation >= 1f) {
+            this.shadow(
+                elevation = effectiveShadowElevation.coerceIn(1f, 28f).dp,
+                shape = shape,
+                clip = false,
+                ambientColor = ScoldColors.GlassShadowColor.copy(alpha = ((if (isLight) 0.22f else 0.56f) * shadowScale).coerceIn(0f, 0.88f)),
+                spotColor = Color.Black.copy(alpha = ((if (isLight) 0.20f else 0.72f) * shadowScale).coerceIn(0f, 0.90f))
             )
-        )
-        outerShadow
-            .clip(shape)
-            .background(fallbackFill, shape)
-            .let { mod ->
-                if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
-            }
-            .let { mod ->
-                if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled && cfg.surfaceStyle != "Solid") {
-                    mod.liquidInnerSheen(
-                        cornerRadius = cornerRadiusForSheen,
-                        topAlpha = ((if (elevated) 0.20f else 0.13f) * highlightScale).coerceIn(0f, 0.42f),
-                        isLight = isLight
-                    )
-                } else mod
-            }
+        } else this
+
+        if (useHazeEngine) {
+            val hazeStyle = rememberUnifiedHazeStyle(
+                elevated = elevated,
+                accentTinted = accentTinted,
+                accentColor = accentColor,
+                surfaceAlphaOverride = smoothAlpha,
+                blurRadiusOverride = smoothBlurDp
+            )
+            val scale = cfg.profile.hazeScale.coerceIn(0.35f, 1.0f)
+            outerShadow
+                .clip(shape)
+                .hazeEffect(state = hazeState, style = hazeStyle) {
+                    blurEnabled = true
+                    blurRadius = smoothBlurDp
+                    inputScale = if (scale >= 0.98f) HazeInputScale.None else HazeInputScale.Fixed(scale)
+                    noiseFactor = if (cfg.profile == GlassPerformanceProfile.HIGH_QUALITY) 0.025f else 0f
+                    tints = listOf(HazeTint(baseTint))
+                }
+                .let { mod ->
+                    if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
+                }
+                .let { mod ->
+                    if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled) {
+                        mod.liquidInnerSheen(
+                            cornerRadius = cornerRadiusForSheen,
+                            topAlpha = ((if (elevated) 0.16f else 0.10f) * highlightScale).coerceIn(0f, 0.36f),
+                            isLight = isLight
+                        )
+                    } else mod
+                }
+        } else {
+            val fallbackFill = fallbackFillBrush ?: Brush.verticalGradient(
+                listOf(
+                    baseTint.copy(alpha = (baseTint.alpha + 0.12f).coerceAtMost(0.98f)),
+                    baseTint.copy(alpha = (baseTint.alpha + 0.20f).coerceAtMost(0.98f))
+                )
+            )
+            outerShadow
+                .clip(shape)
+                .background(fallbackFill, shape)
+                .let { mod ->
+                    if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
+                }
+                .let { mod ->
+                    if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled && cfg.surfaceStyle != "Solid") {
+                        mod.liquidInnerSheen(
+                            cornerRadius = cornerRadiusForSheen,
+                            topAlpha = ((if (elevated) 0.18f else 0.12f) * highlightScale).coerceIn(0f, 0.38f),
+                            isLight = isLight
+                        )
+                    } else mod
+                }
+        }
     }
 }
 

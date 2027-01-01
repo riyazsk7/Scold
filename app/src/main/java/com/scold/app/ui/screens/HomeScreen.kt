@@ -129,6 +129,7 @@ import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.ScoldPullToRefresh
 import com.scold.app.ui.components.adaptiveGlassSheen
 import com.scold.app.ui.components.adaptiveShadow
+import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.liquidBlur
 import com.scold.app.ui.components.liquidClickable
 import com.scold.app.ui.components.liquidInnerSheen
@@ -302,14 +303,32 @@ fun HomeScreen(
         }
     }
 
-    val heroSlides = remember(state.heroItems, state.heroItem, state.homeSections) {
-        val base = state.heroItems.ifEmpty { listOfNotNull(state.heroItem) }
-        if (base.isNotEmpty()) base.take(7)
-        else state.homeSections
-            .flatMap { it.items }
-            .filter { !it.backgroundUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
-            .distinctBy { it.id }
-            .take(7)
+    val heroSlides = remember(
+        state.heroItems,
+        state.heroItem,
+        state.homeSections,
+        state.selectedHomeProvider,
+        state.settings.homeHeroAllSourcesBanner
+    ) {
+        val selectedProvider = state.selectedHomeProvider
+        val filterBySource = !state.settings.homeHeroAllSourcesBanner &&
+            selectedProvider.isNotBlank() &&
+            !selectedProvider.equals("All", ignoreCase = true)
+        val rawBase = state.heroItems.ifEmpty { listOfNotNull(state.heroItem) }
+        val filteredBase = if (filterBySource) {
+            rawBase.filter { it.providerName.equals(selectedProvider, ignoreCase = true) }
+        } else rawBase
+        if (filteredBase.isNotEmpty()) {
+            filteredBase.take(7)
+        } else {
+            val sectionPool = state.homeSections
+                .flatMap { it.items }
+                .filter { !it.backgroundUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+            val filteredSections = if (filterBySource) {
+                sectionPool.filter { it.providerName.equals(selectedProvider, ignoreCase = true) }
+            } else sectionPool
+            filteredSections.distinctBy { it.id }.take(7)
+        }
     }
 
     LaunchedEffect(heroSlides) {
@@ -363,12 +382,27 @@ fun HomeScreen(
         val showCatBarTop = s.homeShowCategoryBar && s.homeCategoryBarPosition == "Top"
         val showHeroNow = s.homeShowHero && !isCategoryMode
         val isShowcaseHero = showHeroNow && s.homeHeroStyle == "Showcase Card"
+        val glassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
+        val homeBgHaze = com.scold.app.ui.components.LocalHazeState.current
+        val homeContentHaze = remember { dev.chrisbanes.haze.HazeState() }
         ScoldPullToRefresh(
             isRefreshing = state.isLoadingHome || (isCategoryMode && state.isLoadingCategory),
             onRefresh = onRefresh,
             iconStyle = s.reloadIconStyle,
             topOffset = 72.dp,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .glassBackdropSource(
+                    hazeState = homeContentHaze,
+                    layerBackdrop = null,
+                    config = glassCfg,
+                    zIndex = 1f
+                )
+        ) {
+        com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+            config = glassCfg,
+            hazeState = homeBgHaze,
+            layerBackdrop = null
         ) {
         LazyColumn(
             state = listState,
@@ -822,6 +856,7 @@ fun HomeScreen(
             }
         }
         }
+        }
 
         // Floating Translucent Blurred Top Header with unique bold SCOLD wordmark
         if (s.homeShowTopSourcePill || s.homeShowSearchShortcut) {
@@ -1165,12 +1200,17 @@ fun HomeScreen(
             }
         }
 
-        // Liquid Glass Source Switcher Modal
+        // Liquid Glass Source Switcher Modal (blurs live Home hero & posters via homeContentHaze)
         AnimatedVisibility(
             visible = providerMenuExpanded,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(120))
         ) {
+            com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                config = glassCfg,
+                hazeState = homeContentHaze,
+                layerBackdrop = null
+            ) {
             LiquidModalBackdrop(onDismiss = { providerMenuExpanded = false }) {
                 LiquidGlassPanel(
                     elevated = true,
@@ -1372,6 +1412,7 @@ fun HomeScreen(
                 onToggleMyList = { onToggleMyList(item) },
                 onOpenDetails = { onItemClick(item) }
             )
+        }
         }
     }
 }

@@ -227,6 +227,41 @@ class ScoldApp : Application(), ImageLoaderFactory {
         }
     }
 
+    @Volatile
+    var isLowEndDevice: Boolean = false
+        private set
+
+    private fun detectLowEndDevice(): Boolean = runCatching {
+        val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        val totalRamMb = info.totalMem / (1024L * 1024L)
+        val cores = Runtime.getRuntime().availableProcessors()
+        (am?.isLowRamDevice == true) || (totalRamMb in 1L..4600L) || cores <= 4
+    }.getOrDefault(false)
+
+    fun prefetchImage(url: String?, headers: Map<String, String> = emptyMap(), sizePx: Int = 520) {
+        val clean = url?.trim()?.takeIf { it.isNotBlank() } ?: return
+        runCatching {
+            val loader = coil.Coil.imageLoader(this)
+            val resolved = com.scold.app.ui.components.upgradeArtworkUrl(clean, sizePx) ?: clean
+            val req = coil.request.ImageRequest.Builder(this)
+                .data(resolved)
+                .memoryCacheKey(if (sizePx > 0) "$resolved#$sizePx" else resolved)
+                .diskCacheKey(resolved)
+                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                .apply {
+                    if (sizePx > 0) size(sizePx)
+                    headers.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
+                    }
+                }
+                .build()
+            loader.enqueue(req)
+        }
+    }
+
     private fun buildImageHttpClient(base: OkHttpClient): OkHttpClient =
         base.newBuilder()
             .dispatcher(imageDispatcher)
@@ -237,8 +272,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
             .build()
 
     override fun newImageLoader(): ImageLoader {
-        // Dedicated fast image loader: bounded timeouts so slow hosts don't stall visible posters,
-        // generous memory/disk caching, RGB_565 decode fallback, and hardware bitmaps.
+        isLowEndDevice = detectLowEndDevice()
+        // Dedicated fast image loader scaled cleanly to device RAM tier
+        val memPct = if (isLowEndDevice) 0.14 else 0.22
+        val diskBytes = if (isLowEndDevice) 150L * 1024L * 1024L else 250L * 1024L * 1024L
         return ImageLoader.Builder(this)
             .callFactory { request ->
                 val client = cachedImageClient ?: buildImageHttpClient(httpClient)
@@ -246,13 +283,13 @@ class ScoldApp : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.22)
+                    .maxSizePercent(memPct)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_images"))
-                    .maxSizeBytes(250L * 1024L * 1024L)
+                    .maxSizeBytes(diskBytes)
                     .build()
             }
             .allowHardware(true)

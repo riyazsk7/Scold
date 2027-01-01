@@ -128,8 +128,6 @@ object PlayerActionRegistry {
 
     val seekBarStyles = listOf(
         "Auto",
-        "ColorOS Fluid",
-        "ColorOS Pill",
         "Capsule White",
         "Accent Glow",
         "Thin Line",
@@ -223,8 +221,6 @@ object PlayerActionRegistry {
             else -> "Capsule White"
         }
         val seekColors = when (resolvedSeekStyle) {
-            "ColorOS Fluid" -> listOf(Color(0xFF4ADE80), Color(0xFF38BDF8))
-            "ColorOS Pill" -> listOf(Color.White, Color(0xFFE2E8F0))
             "Neon Pulse" -> listOf(Color(0xFF22D3EE), Color(0xFFA855F7), Color(0xFFEC4899))
             "Frosted Glass" -> listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.58f))
             "YouTube Red" -> listOf(Color(0xFFFF0000), Color(0xFFFF2E2E))
@@ -235,8 +231,6 @@ object PlayerActionRegistry {
             else -> listOf(Color.White, Color.White)
         }
         val seekThumb = when (resolvedSeekStyle) {
-            "ColorOS Fluid" -> Color.White
-            "ColorOS Pill" -> Color.White
             "Neon Pulse" -> Color(0xFF22D3EE)
             "Frosted Glass" -> Color.White
             "YouTube Red" -> Color(0xFFFF0000)
@@ -247,8 +241,6 @@ object PlayerActionRegistry {
             else -> Color.White
         }
         val defaultTrackH = when (resolvedSeekStyle) {
-            "ColorOS Fluid" -> 6f
-            "ColorOS Pill" -> 8f
             "Frosted Glass" -> 7f
             "Neon Pulse" -> 4.5f
             "Thin Line" -> 2.5f
@@ -259,16 +251,10 @@ object PlayerActionRegistry {
             "Stremio Violet" -> 4.5f
             else -> 4f
         }
-        val trackH = if (seekBarHeightOverride > 0.5f && resolvedSeekStyle !in setOf("ColorOS Pill", "ColorOS Fluid")) {
+        val trackH = if (seekBarHeightOverride > 0.5f) {
             seekBarHeightOverride.coerceIn(2f, 8f)
-        } else if (seekBarHeightOverride > 0.5f) {
-            maxOf(seekBarHeightOverride.coerceIn(3f, 9f), defaultTrackH * 0.75f)
         } else defaultTrackH
-        val thumbS = when (resolvedSeekStyle) {
-            "ColorOS Pill" -> 0f
-            "ColorOS Fluid" -> (trackH * 2.2f).coerceIn(11f, 16f)
-            else -> (trackH * 3.0f).coerceIn(10f, 18f)
-        }
+        val thumbS = (trackH * 3.0f).coerceIn(10f, 18f)
 
         val baseSpec = when (normalizedLayout) {
             "YouTube" -> PlayerDesignSpec(
@@ -873,8 +859,7 @@ fun PlayerCenterTransportButtons(
 }
 
 /**
- * Shared visual renderer for all player seek bar styles including latest ColorOS-like
- * ColorOS Fluid & ColorOS Pill styles, Segmented, Frosted Glass, and Neon Pulse.
+ * Shared visual renderer for all player seek bar styles including Segmented, Frosted Glass, and Neon Pulse.
  */
 @Composable
 fun PlayerSeekTrackVisual(
@@ -904,98 +889,6 @@ fun PlayerSeekTrackVisual(
         contentAlignment = Alignment.CenterStart
     ) {
         when (style) {
-            "ColorOS Pill" -> {
-                // Latest ColorOS-style thick frameless pill progress bar that expands gracefully on drag
-                val pillH = ((if (isDragging) 12f else 8.5f) * scale).dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(pillH)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                        .border((0.6f * scale).dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                ) {
-                    if (buffered > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(buffered)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.28f))
-                        )
-                    }
-                    if (active > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(active.coerceAtLeast(0.03f))
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color.White.copy(alpha = 0.92f), Color.White)
-                                    )
-                                ),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            // Subtle vertical notch inside head of pill (ColorOS signature touch)
-                            if (isDragging || !compact) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(end = (3f * scale).dp)
-                                        .width((2.5f * scale).dp)
-                                        .height((pillH.value * 0.48f).dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.28f))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            "ColorOS Fluid" -> {
-                // ColorOS 15/16 fluid glowing bar with luminous rounded pill-capsule thumb
-                val fluidH = ((if (isDragging) 8.5f else 6.0f) * scale).dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(fluidH)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.20f))
-                )
-                if (buffered > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(buffered)
-                            .height(fluidH)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.34f))
-                    )
-                }
-                if (active > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(active)
-                            .height(fluidH)
-                            .clip(CircleShape)
-                            .background(fillBrush)
-                    )
-                }
-                if (showThumb) {
-                    val capW = ((if (isDragging) 14f else 10f) * scale).dp
-                    val capH = ((if (isDragging) 18f else 14f) * scale).dp
-                    val usableW = (maxWidth - capW).coerceAtLeast(0.dp)
-                    Box(
-                        modifier = Modifier
-                            .offset(x = usableW * active)
-                            .width(capW)
-                            .height(capH)
-                            .adaptiveShadow(elevation = (8f * scale).dp, shape = CircleShape, ambientAlpha = 0.6f)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border((0.8f * scale).dp, Color(0xFF38BDF8).copy(alpha = 0.6f), CircleShape)
-                    )
-                }
-            }
             "Segmented" -> {
                 val segCount = if (compact) 14 else 22
                 Row(

@@ -278,6 +278,7 @@ fun DetailsOverlay(
                     year = preview?.year,
                     rating = preview?.rating,
                     plot = preview?.plot,
+                    logoUrl = preview?.id?.let { state.heroLogoUrls[it] },
                     tags = preview?.tags.orEmpty()
                 )
                 val mediaId = "${details.providerName}::${details.url}"
@@ -374,17 +375,21 @@ fun DetailsOverlay(
                 val showDetailsAmbient = ScoldColors.glowEnabled && glowAmt > 0.02f && ScoldColors.surfaceStyle != "Solid"
 
                 val glassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
-                val detailsHazeState = remember { dev.chrisbanes.haze.HazeState() }
-                val detailsLayerBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+                val detailsBgHazeState = remember { dev.chrisbanes.haze.HazeState() }
+                val detailsBgBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+                val detailsContentHazeState = remember { dev.chrisbanes.haze.HazeState() }
 
-                // Full-screen ambient backdrop using low-res bilinear-upscaled artwork + soft radial gradients
-                // Wrapped in scoped Haze/Backdrop source so Details buttons, sheets, and popups blur the movie art.
-                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
-                    config = glassCfg,
-                    hazeState = detailsHazeState,
-                    layerBackdrop = detailsLayerBackdrop
+                // Tier 0: Pure ambient movie artwork backdrop ONLY (ZERO glass children inside -> strictly acyclic).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = detailsBgHazeState,
+                            layerBackdrop = detailsBgBackdrop,
+                            config = glassCfg,
+                            zIndex = 0f
+                        )
                 ) {
-                Box(modifier = Modifier.fillMaxSize()) {
                     if (showDetailsAmbient) {
                         val backdropAlpha = (0.38f * glowAmt.coerceAtMost(1.5f)).coerceAtMost(0.58f)
                         ScoldImage(
@@ -470,23 +475,35 @@ fun DetailsOverlay(
                     )
                 }
 
+                // Inside LazyColumn, items read Tier 0 (detailsBgHazeState/detailsBgBackdrop).
+                // The LazyColumn itself feeds detailsContentHazeState for sibling modals/top bar.
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassCfg,
+                    hazeState = detailsContentHazeState,
+                    layerBackdrop = null
+                ) {
                 com.scold.app.ui.components.ScoldPullToRefresh(
                     isRefreshing = state.isLoadingDetails,
                     onRefresh = onRefresh,
                     iconStyle = state.settings.reloadIconStyle,
                     topOffset = 82.dp,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                LazyColumn(
-                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .glassBackdropSource(
-                            hazeState = detailsHazeState,
-                            layerBackdrop = detailsLayerBackdrop,
+                            hazeState = detailsContentHazeState,
+                            layerBackdrop = null,
                             config = glassCfg,
-                            zIndex = 0f
-                        ),
+                            zIndex = 1f
+                        )
+                ) {
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassCfg,
+                    hazeState = detailsBgHazeState,
+                    layerBackdrop = detailsBgBackdrop
+                ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
                     // 1. Edge-to-Edge Immersive Hero with Zero Visible Bottom Edge
@@ -1563,6 +1580,7 @@ fun DetailsOverlay(
                             }
                         }
                     }
+                }
                 }
                 }
 

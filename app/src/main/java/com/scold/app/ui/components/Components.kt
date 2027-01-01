@@ -169,7 +169,7 @@ fun GlassCircleButton(
                 shape = CircleShape,
                 cornerRadiusForSheen = size / 2,
                 elevated = true,
-                preferRefraction = true,
+                preferRefraction = false,
                 surfaceAlphaOverride = containerColor.alpha.coerceIn(0.28f, 0.90f),
                 borderWidth = 0.85.dp,
                 fallbackFillBrush = fallbackFill,
@@ -404,7 +404,11 @@ fun ScoldLogoImage(
     val request = remember(activeUrl, headers) {
         ImageRequest.Builder(context)
             .data(activeUrl)
-            .crossfade(true)
+            .memoryCacheKey(activeUrl)
+            .diskCacheKey(activeUrl)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+            .crossfade(false)
             .allowHardware(false)
             .addHeader("Accept", "image/png,image/webp,image/*;q=0.8")
             .apply {

@@ -2057,12 +2057,25 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         pendingActionJob?.cancel()
         relatedJob?.cancel()
 
+        val existingHeroLogo = _uiState.value.heroLogoUrls[item.id]
+        app.prefetchImage(item.posterUrl, item.posterHeaders, sizePx = 560)
+        if (!item.backgroundUrl.isNullOrBlank() && item.backgroundUrl != item.posterUrl) {
+            app.prefetchImage(item.backgroundUrl, item.posterHeaders, sizePx = 800)
+        }
+        if (!existingHeroLogo.isNullOrBlank()) {
+            app.prefetchImage(existingHeroLogo, item.posterHeaders, sizePx = 0)
+        }
+
         val cached = getCachedDetails(item.providerName, item.url)
         if (cached != null) {
+            val cachedWithLogo = if (cached.logoUrl.isNullOrBlank() && !existingHeroLogo.isNullOrBlank()) {
+                cached.copy(logoUrl = existingHeroLogo).also { putCachedDetails(it) }
+            } else cached
+            cachedWithLogo.logoUrl?.let { app.prefetchImage(it, cachedWithLogo.posterHeaders, sizePx = 0) }
             _uiState.update {
                 it.copy(
                     selectedPreviewItem = item,
-                    selectedDetails = cached,
+                    selectedDetails = cachedWithLogo,
                     isLoadingDetails = false,
                     detailsError = null,
                     streamPickerVisible = false,
@@ -2074,22 +2087,23 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     isLoadingMoreRelated = false
                 )
             }
-            loadRelatedForDetails(cached)
-            val needsEnrich = cached.logoUrl.isNullOrBlank() ||
-                cached.castMembers.isEmpty() ||
-                cached.castMembers.none { !it.imageUrl.isNullOrBlank() }
+            loadRelatedForDetails(cachedWithLogo)
+            val needsEnrich = cachedWithLogo.logoUrl.isNullOrBlank() ||
+                cachedWithLogo.castMembers.isEmpty() ||
+                cachedWithLogo.castMembers.none { !it.imageUrl.isNullOrBlank() }
             if (needsEnrich) {
                 detailsEnrichJob = viewModelScope.launch {
-                    val enriched = runCatching { metadataEnricher.enrichDetails(cached) }.getOrNull() ?: return@launch
-                    val merged = mergeDetailsWithEnrichment(cached, enriched)
+                    val enriched = runCatching { metadataEnricher.enrichDetails(cachedWithLogo) }.getOrNull() ?: return@launch
+                    enriched.logoUrl?.let { app.prefetchImage(it, enriched.posterHeaders, sizePx = 0) }
+                    val merged = mergeDetailsWithEnrichment(cachedWithLogo, enriched)
                     putCachedDetails(merged)
                     _uiState.update { cur ->
                         val active = cur.selectedDetails
-                        if (active != null && active.url == cached.url && active.providerName == cached.providerName) {
+                        if (active != null && active.url == cachedWithLogo.url && active.providerName == cachedWithLogo.providerName) {
                             cur.copy(selectedDetails = mergeDetailsWithEnrichment(active, enriched))
                         } else cur
                     }
-                    if (cached.tags.isEmpty() && enriched.tags.isNotEmpty()) {
+                    if (cachedWithLogo.tags.isEmpty() && enriched.tags.isNotEmpty()) {
                         loadRelatedForDetails(merged)
                     }
                 }
@@ -2097,7 +2111,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Instant open: seed UI with preview item immediately — zero dead Loading wall!
+        // Instant open: seed UI with preview item + cached title PNG immediately — zero dead Loading wall!
         val seedDetails = MediaDetails(
             title = item.title,
             url = item.url,
@@ -2109,12 +2123,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             year = item.year,
             rating = item.rating,
             plot = item.plot,
+            logoUrl = existingHeroLogo,
             tags = item.tags
         )
         _uiState.update {
             it.copy(
                 selectedPreviewItem = item,
-                selectedDetails = null,
+                selectedDetails = if (!existingHeroLogo.isNullOrBlank()) seedDetails else null,
                 isLoadingDetails = true,
                 detailsError = null,
                 streamPickerVisible = false,
@@ -4380,6 +4395,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         if (items.isEmpty()) return
         val targets = items.take(7)
         val existing = _uiState.value.heroLogoUrls
+        targets.forEach { item ->
+            app.prefetchImage(item.backgroundUrl ?: item.posterUrl, item.posterHeaders, sizePx = 800)
+            existing[item.id]?.takeIf { it.isNotBlank() }?.let { cachedLogo ->
+                app.prefetchImage(cachedLogo, item.posterHeaders, sizePx = 0)
+            }
+        }
         val missing = targets.filter { existing[it.id].isNullOrBlank() }
         if (missing.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -4387,6 +4408,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 launch {
                     val logo = runCatching { metadataEnricher.resolveLogoUrl(item) }.getOrNull()
                     if (!logo.isNullOrBlank()) {
+                        app.prefetchImage(logo, item.posterHeaders, sizePx = 0)
                         _uiState.update { st ->
                             st.copy(heroLogoUrls = st.heroLogoUrls + (item.id to logo))
                         }

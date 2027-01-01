@@ -191,8 +191,8 @@ class ScoldStore(context: Context) {
         raw.copy(
             themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
-                it == "Liquid Glass" || it == "Soft Glass" || it == "Smoky Glass" || it == "Frosted Glass" || it == "Solid"
-            } ?: def.uiSurfaceStyle,
+                it == "Liquid Glass" || it == "Solid"
+            } ?: "Liquid Glass",
             gradientPreset = raw.gradientPreset?.ifBlank { def.gradientPreset } ?: def.gradientPreset,
             glassColorTone = raw.glassColorTone?.ifBlank { def.glassColorTone } ?: def.glassColorTone,
             glowIntensity = raw.glowIntensity.coerceIn(0f, 2.0f),
@@ -255,9 +255,11 @@ class ScoldStore(context: Context) {
             }?.takeIf {
                 it in setOf("Cinema Glass", "Stremio", "Nuvio", "YouTube", "Netflix", "Prime Video", "Minimal Clean", "Apple TV")
             } ?: def.playerLayoutStyle,
-            playerSeekBarStyle = raw.playerSeekBarStyle?.takeIf {
+            playerSeekBarStyle = raw.playerSeekBarStyle?.let {
+                if (it == "ColorOS Fluid" || it == "ColorOS Pill") "Frosted Glass" else it
+            }?.takeIf {
                 it in setOf(
-                    "Auto", "ColorOS Fluid", "ColorOS Pill", "Capsule White",
+                    "Auto", "Capsule White",
                     "Accent Glow", "Thin Line", "Segmented", "YouTube Red",
                     "Netflix Red", "Prime Blue", "Stremio Violet", "Neon Pulse", "Frosted Glass"
                 )
