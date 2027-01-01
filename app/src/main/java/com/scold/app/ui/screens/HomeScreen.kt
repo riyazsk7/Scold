@@ -448,6 +448,15 @@ fun HomeScreen(
                                 onToggleMyList = onToggleMyList
                             )
                         }
+                    } else if (!state.settingsLoaded || state.isLoadingHome) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(top = 72.dp, bottom = 16.dp)
+                        ) {
+                            HomeShimmerPlaceholder()
+                        }
                     } else {
                         HomeOnboardingHero(
                             hasInstalledPlugins = state.activeProviders.isNotEmpty(),
@@ -1216,6 +1225,18 @@ fun HomeScreen(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            GlassSourceOptionRow(
+                                label = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
+                                subtitle = "IMDb / Cinemeta trending catalog (no extensions needed)",
+                                isSelected = state.selectedHomeProvider.equals(com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true),
+                                accentColor = ScoldColors.Gold,
+                                isAllIcon = false,
+                                iconUrl = null,
+                                onClick = {
+                                    providerMenuExpanded = false
+                                    onSelectProvider(com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE)
+                                }
+                            )
                             GlassSourceOptionRow(
                                 label = "All Providers",
                                 subtitle = "Combined feed from all active sources",

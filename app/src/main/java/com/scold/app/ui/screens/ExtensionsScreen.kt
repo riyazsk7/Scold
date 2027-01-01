@@ -714,7 +714,7 @@ private fun InstalledAndAvailableTab(
                 )
             }
             items(
-                items = filteredInstalled,
+                items = filteredInstalled.distinctBy { it.uniqueId },
                 key = { "inst_${it.uniqueId}" },
                 contentType = { "installed_card" }
             ) { plugin ->
@@ -741,11 +741,11 @@ private fun InstalledAndAvailableTab(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
                 )
             }
-            itemsIndexed(
-                items = filteredAvailable.take(250),
-                key = { idx, it -> "rem_${idx}_${it.uniqueId}" },
-                contentType = { _, _ -> "remote_card" }
-            ) { _, plugin ->
+            items(
+                items = filteredAvailable.distinctBy { it.uniqueId }.take(250),
+                key = { "rem_${it.uniqueId}" },
+                contentType = { "remote_card" }
+            ) { plugin ->
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     RemotePluginCard(
                         plugin = plugin,

@@ -675,9 +675,13 @@ data class ScoldSettings(
     // 11. App Updates
     val autoCheckAppUpdates: Boolean = true,
     // 12. App Icon
-    val appIcon: String = "Default"
+    val appIcon: String = "Default",
+    // 13. Home Source Persistence
+    val defaultHomeSource: String = "All",
+    val lastHomeSource: String = ""
 ) {
     companion object {
+        const val MOVIE_DATABASE_SOURCE = "Movie Database"
         const val DEFAULT_REPO_DIRECTORY_URL =
             "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json"
         const val OFFICIAL_CLOUDSTREAM_REPO_URL =
@@ -714,6 +718,7 @@ data class PlayerLaunchRequest(
     val nextEpisode: EpisodeItem? = null,
     val allEpisodes: List<EpisodeItem> = emptyList(),
     val isOfflineLocal: Boolean = false,
+    val offlineDownloadId: String? = null,
     val selectedSourceKey: String? = null,
     val selectedStableSourceId: String? = null,
     val logoUrl: String? = null,
@@ -727,7 +732,8 @@ data class PlayerLaunchRequest(
     val loadingStatusText: String = "",
     val episodeRequestId: Long = 0L,
     val openSourcesSidebarToken: Int = 0,
-    val awaitManualSourceSelection: Boolean = false
+    val awaitManualSourceSelection: Boolean = false,
+    val waitForAllSourcesBeforePlay: Boolean = false
 )
 
 private val RATING_NUM_REGEX = Regex("(\\d+(?:\\.\\d+)?)")

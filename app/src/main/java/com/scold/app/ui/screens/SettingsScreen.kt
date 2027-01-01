@@ -321,6 +321,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Card Style, Size & Badges", SettingsSection.Home, "card poster backdrop square size radius quality rating rank top 10", "Card Design & Badges"),
     SettingSearchEntry("Categories Bar & Visible Pills", SettingsSection.Home, "categories bar pills movies tv shows originals sports anime live sort liquid glass", "Categories Bar & Sorting"),
     SettingSearchEntry("Default Home Section & Sorting", SettingsSection.Home, "default section content sorting rating year title", "Categories Bar & Sorting"),
+    SettingSearchEntry("Default Source", SettingsSection.Home, "default home source movie database provider persist switch source", "Categories Bar & Sorting"),
     SettingSearchEntry("Top Source Pill & Search Shortcut", SettingsSection.Home, "source pill position scale search button vignette auto hide brand logo", "Headers, Top Bar & Spacing"),
     SettingSearchEntry("Sections & Visibility", SettingsSection.Home, "continue watching watchlist favorites row visibility", "Sections & Visibility"),
     // Search Screen
@@ -1165,7 +1166,7 @@ fun SettingsScreen(
                             )
                         }
                         SettingsSection.Home -> item {
-                            HomeScreenSectionContent(state.settings, onUpdateSettings)
+                            HomeScreenSectionContent(state.settings, state.activeProviders, onUpdateSettings)
                         }
                         SettingsSection.Search -> item {
                             SearchScreenSectionContent(state.settings, onUpdateSettings)
@@ -3259,6 +3260,7 @@ private fun DownloadsSectionContent(
 @Composable
 private fun HomeScreenSectionContent(
     s: ScoldSettings,
+    activeProviders: List<String>,
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -3572,6 +3574,24 @@ private fun HomeScreenSectionContent(
                 s.defaultHomeSection
             ) { sec ->
                 onUpdate { it.copy(defaultHomeSection = sec) }
+            }
+            Spacer(Modifier.height(8.dp))
+            val sourceOptions = remember(activeProviders, s.defaultHomeSource) {
+                buildList {
+                    add("All")
+                    add(ScoldSettings.MOVIE_DATABASE_SOURCE)
+                    activeProviders.forEach { if (it !in this) add(it) }
+                    if (s.defaultHomeSource.isNotBlank() && s.defaultHomeSource !in this) {
+                        add(s.defaultHomeSource)
+                    }
+                }
+            }
+            DropdownSettingRow(
+                "Default Source",
+                sourceOptions,
+                s.defaultHomeSource.ifBlank { "All" }
+            ) { src ->
+                onUpdate { it.copy(defaultHomeSource = src, lastHomeSource = src) }
             }
         }
 

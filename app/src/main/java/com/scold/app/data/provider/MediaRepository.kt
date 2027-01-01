@@ -596,9 +596,10 @@ class MediaRepository(
                 }
             }
 
-            // Always wait for full source discovery (bounded by timeout) so slow providers
-            // finish and appear in the player sidebar before source selection runs.
-            val timeoutMs = if (fastMode && normalizedPref != null) 20_000L else 18_000L
+            // Wait for full source discovery (bounded by timeout) so slow providers
+            // finish and appear in the player sidebar; initial movie play already starts
+            // immediately on the first emitted stream without waiting for slow siblings.
+            val timeoutMs = 22_000L
             withTimeoutOrNull(timeoutMs) {
                 doneSignal.await()
             }

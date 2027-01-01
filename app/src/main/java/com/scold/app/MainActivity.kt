@@ -909,7 +909,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 onSourceSelected = viewModel::onPlayerSourceSelected,
                 onClose = viewModel::closePlayer,
                 onRememberSubtitleLanguage = viewModel::rememberSubtitleLanguage,
-                onRememberAudioLanguage = viewModel::rememberAudioLanguage
+                onRememberAudioLanguage = viewModel::rememberAudioLanguage,
+                onReloadSources = viewModel::reloadPlayerSources
             )
         }
 

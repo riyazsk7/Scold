@@ -214,4 +214,39 @@ object StreamUrlHelper {
             }
         }.getOrDefault(Http403Diagnosis())
     }
+
+    private val responseCodeRegex = Regex("""Response code:\s*(\d{3})""", RegexOption.IGNORE_CASE)
+
+    fun extractHttpStatusCode(statusCode: Int?, errorMessage: String): Int? {
+        if (statusCode != null && statusCode in 100..599) return statusCode
+        return responseCodeRegex.find(errorMessage)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    /**
+     * HTTP codes that warrant clean fallback/server failover rather than stalling on a broken host.
+     * Covers HTTP 500 (e.g. ts.fuckingfast.net), 502/503/504, 404/410 expired links, 429 rate-limits, etc.
+     */
+    fun shouldFailoverOnHttpStatus(code: Int?): Boolean {
+        if (code == null) return false
+        return code in 500..599 || code in setOf(400, 401, 403, 404, 408, 410, 429, 451)
+    }
+
+    fun isTransientServerError(code: Int?): Boolean {
+        return code != null && code in setOf(500, 502, 503, 504)
+    }
+
+    /**
+     * VOD streams (MP4/MKV/TS/HLS/DASH) should stay seekable even when ExoPlayer transiently
+     * reports `isCurrentMediaItemSeekable == false`. Only block seeking on true live streams.
+     */
+    fun isSeekAllowed(
+        isLiveType: Boolean,
+        isCurrentMediaItemLive: Boolean,
+        isCurrentMediaItemSeekable: Boolean
+    ): Boolean {
+        if (isLiveType) return false
+        if (isCurrentMediaItemLive && !isCurrentMediaItemSeekable) return false
+        return true
+    }
 }
+

@@ -127,7 +127,10 @@ class DownloadManager(
         }
         val item = _downloads.value.firstOrNull { it.id == id }
             ?: return Result.failure(IllegalArgumentException("Download not found"))
-        if (item.status == DownloadStatus.COMPLETED) return Result.success(Unit)
+        if (item.status == DownloadStatus.COMPLETED &&
+            item.localPath.isNotBlank() &&
+            File(item.localPath).exists()
+        ) return Result.success(Unit)
         update(id) { it.copy(status = DownloadStatus.QUEUED, errorMessage = null) }
         startJob(id)
         return Result.success(Unit)
@@ -304,8 +307,9 @@ class DownloadManager(
                     break
                 }
             }
-            if (resp.code in listOf(400, 401, 403) && idx < attempts.lastIndex) {
+            if (resp.code in listOf(400, 401, 403, 500, 502, 503, 504) && idx < attempts.lastIndex) {
                 resp.close()
+                kotlinx.coroutines.delay(450L)
                 continue
             }
             lastResponse = resp
@@ -561,28 +565,44 @@ class DownloadManager(
                 continue
             }
             val partFile = File(dir, "$localName.part")
-            try {
-                executeWithHeaderFallback(client, segUrl, item).use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $idx")
-                    resp.body.byteStream().use { input ->
-                        FileOutputStream(partFile).use { out ->
-                            val buf = ByteArray(32 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val read = input.read(buf)
-                                if (read <= 0) break
-                                out.write(buf, 0, read)
+            var segError: Throwable? = null
+            var segSuccess = false
+            for (attempt in 1..3) {
+                coroutineContext.ensureActive()
+                try {
+                    executeWithHeaderFallback(client, segUrl, item).use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $idx")
+                        resp.body.byteStream().use { input ->
+                            FileOutputStream(partFile).use { out ->
+                                val buf = ByteArray(32 * 1024)
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val read = input.read(buf)
+                                    if (read <= 0) break
+                                    out.write(buf, 0, read)
+                                }
                             }
                         }
                     }
-                }
-                if (!partFile.renameTo(segFile)) {
-                    partFile.copyTo(segFile, overwrite = true)
+                    if (!partFile.renameTo(segFile)) {
+                        partFile.copyTo(segFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    segSuccess = true
+                    break
+                } catch (ce: CancellationException) {
                     partFile.delete()
+                    throw ce
+                } catch (t: Throwable) {
+                    partFile.delete()
+                    segError = t
+                    if (attempt < 3) {
+                        kotlinx.coroutines.delay(500L * attempt)
+                    }
                 }
-            } catch (t: Throwable) {
-                partFile.delete()
-                throw t
+            }
+            if (!segSuccess) {
+                throw segError ?: IllegalStateException("Failed downloading segment $idx")
             }
             val len = segFile.length()
             totalBytes += len

@@ -10,6 +10,7 @@ import com.scold.app.data.model.CastProfileState
 import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.DirectoryRepo
 import com.scold.app.data.model.DownloadItem
+import com.scold.app.data.model.DownloadStatus
 import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.HomeSection
 import com.scold.app.data.model.InstalledPlugin
@@ -239,19 +240,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val cachedHome = withContext(Dispatchers.IO) { store.loadCachedHomeSections() }
             val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
             val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }
-            val initialHeroes = buildHeroCandidates(cachedHome)
+            val initialHomeSource = savedSettings.lastHomeSource
+                .ifBlank { savedSettings.defaultHomeSource }
+                .ifBlank { "All" }
+            val willBootstrapHome = savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty() ||
+                initialHomeSource.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true) ||
+                savedStremioAddons.any { it.enabled && it.hasCatalogs }
+            val isMovieDbInitial = initialHomeSource.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)
+            val initialSections = if (isMovieDbInitial) emptyList() else cachedHome
+            val initialHeroes = buildHeroCandidates(initialSections)
 
             _uiState.update {
                 it.copy(
                     settings = savedSettings,
                     settingsLoaded = true,
+                    selectedHomeProvider = initialHomeSource,
                     selectedHomeCategory = savedSettings.defaultHomeSection.ifBlank { "All" },
+                    isLoadingHome = willBootstrapHome && initialSections.isEmpty(),
                     repos = savedRepos,
                     remotePlugins = cachedRemote,
                     installedPlugins = savedPlugins,
                     stremioAddons = savedStremioAddons,
                     activeProviders = mediaRepo.getProviderNames(),
-                    homeSections = cachedHome,
+                    homeSections = initialSections,
                     heroItems = initialHeroes,
                     heroItem = initialHeroes.firstOrNull(),
                     myList = savedList,
@@ -270,10 +281,14 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 checkForAppUpdates(silent = true)
             }
 
+            if (isMovieDbInitial) {
+                refreshHome(providerFilter = ScoldSettings.MOVIE_DATABASE_SOURCE)
+            }
+
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
                 reloadAllPlugins(silent = true)
-            } else if (savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
-                refreshHome()
+            } else if (!isMovieDbInitial && savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
+                refreshHome(providerFilter = initialHomeSource)
             }
 
             if (savedSettings.autoCheckRepoUpdates && savedRepos.isNotEmpty()) {
@@ -813,42 +828,57 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun installPlugin(remote: RemotePlugin) {
+        if (remote.uniqueId in _uiState.value.busyPluginIds) return
         viewModelScope.launch {
             _uiState.update { it.copy(busyPluginIds = it.busyPluginIds + remote.uniqueId) }
-            val downloadRes = pluginEngine.downloadPlugin(
-                remote = remote,
-                useMirrorFallback = _uiState.value.settings.useMirrorFallback
-            )
-            downloadRes.onSuccess { downloaded ->
-                val loadRes = pluginEngine.loadPlugin(downloaded)
-                val finalPlugin = loadRes.getOrElse { err ->
-                    downloaded.copy(lastError = err.message ?: "Load failed")
+            try {
+                val downloadRes = pluginEngine.downloadPlugin(
+                    remote = remote,
+                    useMirrorFallback = _uiState.value.settings.useMirrorFallback
+                )
+                downloadRes.onSuccess { downloaded ->
+                    val loadRes = pluginEngine.loadPlugin(downloaded)
+                    val finalPlugin = loadRes.getOrElse { err ->
+                        downloaded.copy(lastError = err.message ?: "Load failed")
+                    }
+                    val updated = (_uiState.value.installedPlugins
+                        .filterNot { it.uniqueId == finalPlugin.uniqueId } + finalPlugin)
+                        .distinctBy { it.uniqueId }
+                    withContext(Dispatchers.IO) { store.saveInstalledPlugins(updated) }
+                    _uiState.update {
+                        it.copy(
+                            installedPlugins = updated,
+                            activeProviders = mediaRepo.getProviderNames(),
+                            busyPluginIds = it.busyPluginIds - remote.uniqueId,
+                            statusMessage = if (finalPlugin.lastError == null) {
+                                "Installed ${finalPlugin.name} (${finalPlugin.registeredProviders.size} provider${if (finalPlugin.registeredProviders.size == 1) "" else "s"})"
+                            } else {
+                                "Downloaded ${finalPlugin.name}, load warning: ${finalPlugin.lastError}"
+                            }
+                        )
+                    }
+                    if (finalPlugin.lastError == null) {
+                        refreshHome()
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            busyPluginIds = it.busyPluginIds - remote.uniqueId,
+                            statusMessage = "Install failed for ${remote.name}: ${err.message}"
+                        )
+                    }
                 }
-                val updated = _uiState.value.installedPlugins
-                    .filterNot { it.uniqueId == finalPlugin.uniqueId } + finalPlugin
-                withContext(Dispatchers.IO) { store.saveInstalledPlugins(updated) }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
                 _uiState.update {
                     it.copy(
-                        installedPlugins = updated,
-                        activeProviders = mediaRepo.getProviderNames(),
                         busyPluginIds = it.busyPluginIds - remote.uniqueId,
-                        statusMessage = if (finalPlugin.lastError == null) {
-                            "Installed ${finalPlugin.name} (${finalPlugin.registeredProviders.size} provider${if (finalPlugin.registeredProviders.size == 1) "" else "s"})"
-                        } else {
-                            "Downloaded ${finalPlugin.name}, load warning: ${finalPlugin.lastError}"
-                        }
+                        statusMessage = "Install failed for ${remote.name}: ${t.message ?: t.javaClass.simpleName}"
                     )
                 }
-                if (finalPlugin.lastError == null) {
-                    refreshHome()
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        busyPluginIds = it.busyPluginIds - remote.uniqueId,
-                        statusMessage = "Install failed for ${remote.name}: ${err.message}"
-                    )
-                }
+            } finally {
+                _uiState.update { it.copy(busyPluginIds = it.busyPluginIds - remote.uniqueId) }
             }
         }
     }
@@ -1159,7 +1189,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playOfflineDownload(item: DownloadItem) {
-        val uri = android.net.Uri.fromFile(java.io.File(item.localPath)).toString()
+        val localFile = java.io.File(item.localPath)
+        if (!localFile.exists() || localFile.length() == 0L) {
+            showStatus("Downloaded file is missing — try re-downloading.")
+            return
+        }
+        val uri = android.net.Uri.fromFile(localFile).toString()
         val offlineStream = StreamSource(
             name = "Offline (${item.qualityLabel})",
             source = "Local",
@@ -1167,6 +1202,53 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             qualityLabel = item.qualityLabel,
             isM3u8 = item.isM3u8
         )
+        // Gather all completed downloaded episodes belonging to the same series/movie so the
+        // player sidebar supports switching downloaded episodes and Next Episode / Up Next offline.
+        val relatedDownloads = _uiState.value.downloads
+            .filter {
+                it.status == DownloadStatus.COMPLETED &&
+                    it.localPath.isNotBlank() &&
+                    java.io.File(it.localPath).exists() &&
+                    (it.mediaId == item.mediaId ||
+                        (it.title.equals(item.title, ignoreCase = true) &&
+                            it.providerName.equals(item.providerName, ignoreCase = true)))
+            }
+            .distinctBy { "${it.season ?: 0}_${it.episode ?: 0}_${it.episodeData}" }
+            .sortedWith(compareBy<DownloadItem> { it.season ?: 0 }.thenBy { it.episode ?: 0 })
+
+        val offlineEpisodes = if (relatedDownloads.size > 1 || (item.season != null && item.episode != null)) {
+            relatedDownloads.map { dl ->
+                val epLabel = dl.subtitle.substringAfter("•").trim().ifBlank {
+                    "Episode ${dl.episode ?: 1}"
+                }
+                EpisodeItem(
+                    name = epLabel,
+                    season = dl.season ?: 1,
+                    episode = dl.episode ?: 1,
+                    data = dl.episodeData.ifBlank { "offline://${dl.id}" },
+                    posterUrl = dl.posterUrl,
+                    description = "Downloaded (${dl.qualityLabel})"
+                )
+            }
+        } else emptyList()
+
+        val curIdx = offlineEpisodes.indexOfFirst {
+            it.season == (item.season ?: 1) &&
+                it.episode == (item.episode ?: 1) &&
+                it.data == item.episodeData.ifBlank { "offline://${item.id}" }
+        }
+        val nextOfflineEp = if (curIdx in 0 until offlineEpisodes.lastIndex) offlineEpisodes[curIdx + 1] else null
+
+        val savedResume = if (_uiState.value.settings.resumePlayback) {
+            getSavedEpisodeProgress(
+                mediaId = item.mediaId,
+                episodeData = item.episodeData,
+                season = item.season,
+                episode = item.episode
+            )
+        } else null
+        val savedRec = tempStore.get(item.mediaId)
+
         _uiState.update {
             it.copy(
                 playerRequest = PlayerLaunchRequest(
@@ -1178,12 +1260,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     posterUrl = item.posterUrl,
                     backgroundUrl = item.backgroundUrl,
                     type = item.type,
-                    episodeData = item.episodeData,
+                    episodeData = item.episodeData.ifBlank { "offline://${item.id}" },
                     season = item.season,
                     episode = item.episode,
-                    startPositionMs = 0L,
+                    startPositionMs = savedResume?.first ?: 0L,
                     preloadedStreams = listOf(offlineStream),
-                    isOfflineLocal = true
+                    allEpisodes = offlineEpisodes,
+                    nextEpisode = nextOfflineEp,
+                    isOfflineLocal = true,
+                    offlineDownloadId = item.id,
+                    selectedSourceKey = "Local",
+                    selectedStableSourceId = "local::${item.id}",
+                    savedSubtitleLang = savedRec?.subtitleLang,
+                    savedPlaybackSpeed = savedRec?.playbackSpeed,
+                    savedResizeMode = savedRec?.resizeMode,
+                    sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADED
                 )
             )
         }
@@ -1212,8 +1303,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectHomeProvider(provider: String) {
         homeCategoryJob?.cancel()
+        val updatedSettings = _uiState.value.settings.copy(lastHomeSource = provider)
         _uiState.update {
             it.copy(
+                settings = updatedSettings,
                 selectedHomeProvider = provider,
                 selectedHomeCategory = "All",
                 categoryItems = emptyList(),
@@ -1222,6 +1315,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingCategory = false,
                 isLoadingMoreCategory = false
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveSettings(updatedSettings)
         }
         refreshHome(providerFilter = provider)
     }
@@ -1356,6 +1452,28 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingHome = true, homeErrors = emptyList()) }
+            if (providerFilter.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)) {
+                val sections = runCatching { metadataEnricher.fetchMovieDatabaseHomeSections() }
+                    .getOrDefault(emptyList())
+                val heroCandidates = buildHeroCandidates(sections)
+                val hero = heroCandidates.firstOrNull() ?: sections.firstOrNull()?.items?.firstOrNull()
+                _uiState.update { state ->
+                    if (!state.selectedHomeProvider.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)) {
+                        return@update state
+                    }
+                    state.copy(
+                        homeSections = sections,
+                        homeErrors = if (sections.isEmpty()) {
+                            listOf(ProviderError(ScoldSettings.MOVIE_DATABASE_SOURCE, "Could not load Movie Database catalog"))
+                        } else emptyList(),
+                        heroItems = heroCandidates,
+                        heroItem = hero,
+                        isLoadingHome = false
+                    )
+                }
+                resolveHeroLogos(_uiState.value.heroItems)
+                return@launch
+            }
             val result = mediaRepo.loadHomeSections(providerFilter)
             val heroCandidates = buildHeroCandidates(result.sections)
             val hero = heroCandidates.firstOrNull()
@@ -1863,6 +1981,10 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDetails(item: MediaItem) {
+        if (item.url.startsWith("cinemeta://")) {
+            openRelatedItem(item)
+            return
+        }
         detailsJob?.cancel()
         detailsEnrichJob?.cancel()
         pendingActionJob?.cancel()
@@ -2128,14 +2250,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         showStatus("Searching extensions for \"${credit.title}\"…")
         castCreditJob = viewModelScope.launch {
             val hits = runCatching { mediaRepo.search(credit.title) }.getOrDefault(emptyList())
-            val normTarget = credit.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-            val best = hits.firstOrNull {
-                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                n == normTarget && (credit.year == null || it.year == null || it.year == credit.year)
-            } ?: hits.firstOrNull {
-                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                n == normTarget || (normTarget.isNotEmpty() && (n.contains(normTarget) || normTarget.contains(n)))
-            } ?: hits.firstOrNull()
+            val best = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+                candidates = hits,
+                targetTitle = credit.title,
+                targetYear = credit.year,
+                targetType = credit.type
+            )
 
             if (best != null) {
                 dismissCastProfile()
@@ -2157,10 +2277,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         typeHint: String = "",
         onDone: (Boolean) -> Unit = {}
     ) {
-        val cleanTitle = title
-            .replace(Regex("""\[[^\]]*\]|\((?:19|20)\d{2}\)"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        val cleanTitle = com.scold.app.data.provider.TitleMatcher.cleanTitle(title)
         if (cleanTitle.isBlank() || targetProvider.isBlank()) {
             onDone(false)
             return
@@ -2176,19 +2293,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { mediaRepo.search(shortTitle, targetProvider) }.getOrDefault(emptyList())
                     } else emptyList()
                 }
-            val normTarget = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "")
-            val wantSeries = typeHint.contains("series", true) || typeHint.contains("tv", true) || typeHint.contains("anime", true)
-            val best = hits.maxByOrNull { candidate ->
-                val normCand = candidate.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                var score = 0
-                if (normCand == normTarget) score += 100
-                else if (normTarget.isNotEmpty() && normCand.contains(normTarget)) score += 60
-                else if (normTarget.isNotEmpty() && normTarget.contains(normCand)) score += 45
-                if (yearHint != null && candidate.year == yearHint) score += 25
-                val candSeries = candidate.type.contains("series", true) || candidate.type.contains("tv", true) || candidate.type.contains("anime", true)
-                if (typeHint.isNotBlank() && candSeries == wantSeries) score += 15
-                score
-            }
+            val best = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+                candidates = hits,
+                targetTitle = cleanTitle,
+                targetYear = yearHint,
+                targetType = typeHint
+            )
 
             if (best != null) {
                 _uiState.update { it.copy(isSwitchingSource = false, switchingTargetProvider = null) }
@@ -2292,14 +2402,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         showStatus("Opening \"${item.title}\"…")
         castCreditJob = viewModelScope.launch {
             val hits = runCatching { mediaRepo.search(item.title) }.getOrDefault(emptyList())
-            val normTarget = item.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-            val best = hits.firstOrNull {
-                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                n == normTarget && (item.year == null || it.year == null || it.year == item.year)
-            } ?: hits.firstOrNull {
-                val n = it.title.lowercase().replace(Regex("[^a-z0-9]+"), "")
-                n == normTarget || (normTarget.isNotEmpty() && (n.contains(normTarget) || normTarget.contains(n)))
-            } ?: hits.firstOrNull()
+            val best = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+                candidates = hits,
+                targetTitle = item.title,
+                targetYear = item.year,
+                targetType = item.type
+            )
             if (best != null) {
                 openDetails(best)
             } else {
@@ -2395,16 +2503,40 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             if (req.preloadedStreams.any { it.url.trim().trimEnd('/') == normalizedUrl }) return@update st
             shouldProbeSize = stream.sizeLabel.isNullOrBlank() && !stream.isM3u8 && !stream.isDash
             val updatedStreams = req.preloadedStreams + stream
+            val matchedSticky = if (req.waitForAllSourcesBeforePlay && (!stickyKey.isNullOrBlank() || targetStableId.isNotBlank())) {
+                findMatchingStream(
+                    sortedStreams = updatedStreams,
+                    savedKey = stickyKey.orEmpty(),
+                    targetHost = targetHost,
+                    targetQuality = targetQuality,
+                    providerName = providerName,
+                    targetStableId = targetStableId
+                ) != null
+            } else false
+            val nextWaitFlag = if (matchedSticky) false else req.waitForAllSourcesBeforePlay
+            val orderedStreams = if (matchedSticky) {
+                val match = findMatchingStream(
+                    sortedStreams = updatedStreams,
+                    savedKey = stickyKey.orEmpty(),
+                    targetHost = targetHost,
+                    targetQuality = targetQuality,
+                    providerName = providerName,
+                    targetStableId = targetStableId
+                )
+                if (match != null) listOf(match) + updatedStreams.filterNot { it.url == match.url }
+                else updatedStreams
+            } else updatedStreams
             // Keep LOADING state active until ALL sources finish discovering!
             st.copy(
                 playerRequest = req.copy(
-                    preloadedStreams = updatedStreams,
+                    preloadedStreams = orderedStreams,
                     selectedSourceKey = stickyKey ?: req.selectedSourceKey,
                     selectedStableSourceId = targetStableId.takeIf { it.isNotBlank() } ?: req.selectedStableSourceId,
                     isLoadingStreams = true,
                     sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                     streamLoadError = null,
-                    loadingStatusText = "Found ${updatedStreams.size} source${if (updatedStreams.size == 1) "" else "s"} · loading more…"
+                    loadingStatusText = "Found ${orderedStreams.size} source${if (orderedStreams.size == 1) "" else "s"} · loading more…",
+                    waitForAllSourcesBeforePlay = nextWaitFlag
                 )
             )
         }
@@ -2435,6 +2567,103 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             if (expectedRequestId != null && req.episodeRequestId != expectedRequestId) return@update st
             if (req.preloadedSubtitles.any { it.url == sub.url }) return@update st
             st.copy(playerRequest = req.copy(preloadedSubtitles = req.preloadedSubtitles + sub))
+        }
+    }
+
+    /**
+     * Reloads/discovers all remaining online sources for the currently playing movie or episode
+     * without stopping or resetting playback position. Also powers "Load Online Sources" inside
+     * the offline download player sidebar.
+     */
+    fun reloadPlayerSources(currentRequest: PlayerLaunchRequest) {
+        val data = currentRequest.episodeData
+        if (data.isBlank() || data.startsWith("offline://") || currentRequest.providerName.isBlank()) {
+            showStatus("No online episode reference available to reload sources.")
+            return
+        }
+        directPlayJob?.cancel()
+        val requestId = nextSourceRequestId()
+        _uiState.update { st ->
+            val req = st.playerRequest ?: return@update st
+            if (req.mediaId != currentRequest.mediaId) return@update st
+            st.copy(
+                playerRequest = req.copy(
+                    isLoadingStreams = true,
+                    sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
+                    streamLoadError = null,
+                    loadingStatusText = "Reloading all sources…",
+                    episodeRequestId = requestId,
+                    waitForAllSourcesBeforePlay = false
+                )
+            )
+        }
+        directPlayJob = viewModelScope.launch {
+            val res = mediaRepo.loadLinks(
+                data = data,
+                providerName = currentRequest.providerName,
+                fastMode = false,
+                preferredSourceKey = currentRequest.selectedSourceKey,
+                onStreamFound = { stream ->
+                    if (requestId != activeSourceRequestId) return@loadLinks
+                    val normUrl = stream.url.trim().trimEnd('/')
+                    _uiState.update { st ->
+                        val req = st.playerRequest ?: return@update st
+                        if (req.episodeRequestId != requestId || req.mediaId != currentRequest.mediaId) return@update st
+                        if (req.preloadedStreams.any { it.url.trim().trimEnd('/') == normUrl }) return@update st
+                        val merged = req.preloadedStreams + stream
+                        st.copy(
+                            playerRequest = req.copy(
+                                preloadedStreams = merged,
+                                isLoadingStreams = true,
+                                sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
+                                loadingStatusText = "Found ${merged.size} source${if (merged.size == 1) "" else "s"} · loading more…"
+                            )
+                        )
+                    }
+                },
+                onSubtitleFound = { sub ->
+                    appendLivePlayerSubtitle(sub, currentRequest.mediaId, requestId)
+                }
+            )
+            if (requestId != activeSourceRequestId) return@launch
+            res.onSuccess { (streams, subs) ->
+                _uiState.update { st ->
+                    val req = st.playerRequest ?: return@update st
+                    if (req.episodeRequestId != requestId || req.mediaId != currentRequest.mediaId) return@update st
+                    val mergedSubs = (req.preloadedSubtitles + subs).distinctBy { it.url }
+                    val mergedStreams = (req.preloadedStreams + streams).distinctBy { it.url.trim().trimEnd('/') }
+                    st.copy(
+                        playerRequest = req.copy(
+                            preloadedStreams = mergedStreams,
+                            preloadedSubtitles = mergedSubs,
+                            isLoadingStreams = false,
+                            sourceLoadState = if (mergedStreams.isNotEmpty()) {
+                                com.scold.app.data.model.SourceLoadState.LOADED
+                            } else {
+                                com.scold.app.data.model.SourceLoadState.EMPTY
+                            },
+                            loadingStatusText = ""
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { st ->
+                    val req = st.playerRequest ?: return@update st
+                    if (req.episodeRequestId != requestId || req.mediaId != currentRequest.mediaId) return@update st
+                    st.copy(
+                        playerRequest = req.copy(
+                            isLoadingStreams = false,
+                            sourceLoadState = if (req.preloadedStreams.isNotEmpty()) {
+                                com.scold.app.data.model.SourceLoadState.LOADED
+                            } else {
+                                com.scold.app.data.model.SourceLoadState.ERROR
+                            },
+                            streamLoadError = if (req.preloadedStreams.isEmpty()) err.message ?: "Failed to reload sources" else null,
+                            loadingStatusText = ""
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -3533,11 +3762,28 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playEpisodeFromPlayer(currentRequest: PlayerLaunchRequest, target: EpisodeItem) {
+        if (currentRequest.isOfflineLocal) {
+            val matchedDl = _uiState.value.downloads.firstOrNull { dl ->
+                dl.status == DownloadStatus.COMPLETED &&
+                    dl.localPath.isNotBlank() &&
+                    java.io.File(dl.localPath).exists() &&
+                    (dl.mediaId == currentRequest.mediaId ||
+                        (dl.title.equals(currentRequest.title, ignoreCase = true) &&
+                            dl.providerName.equals(currentRequest.providerName, ignoreCase = true))) &&
+                    ((target.data.isNotBlank() && dl.episodeData == target.data) ||
+                        target.data == "offline://${dl.id}" ||
+                        ((dl.season ?: 1) == target.season && (dl.episode ?: 1) == target.episode))
+            }
+            if (matchedDl != null) {
+                playOfflineDownload(matchedDl)
+                return
+            }
+        }
         directPlayJob?.cancel()
         val requestId = nextSourceRequestId()
         val tempRec = tempStore.get(currentRequest.mediaId)
         val stickyEnabled = _uiState.value.settings.stickySourceAcrossEpisodes
-        val prevKey = if (stickyEnabled) {
+        val prevKey = if (stickyEnabled && !currentRequest.isOfflineLocal) {
             currentRequest.selectedSourceKey?.takeIf { it.isNotBlank() }
                 ?: resolveStickySourceKey(
                     mediaId = currentRequest.mediaId,
@@ -3545,7 +3791,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     isEpisodeChange = true
                 )
         } else null
-        val prevStableId = if (stickyEnabled) {
+        val prevStableId = if (stickyEnabled && !currentRequest.isOfflineLocal) {
             currentRequest.selectedStableSourceId?.takeIf { it.isNotBlank() }
                 ?: tempRec?.stableSourceId?.takeIf { it.isNotBlank() }
                 ?: ""
@@ -3569,6 +3815,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 preferredSourceId = prevStableId
             )
         } else null
+        val shouldWaitForSticky = !prevKey.isNullOrBlank() || prevStableId.isNotBlank()
 
         // Switch immediately to the new episode in LOADING state (never show unavailable warning while loading!)
         val immediateReq = currentRequest.copy(
@@ -3580,6 +3827,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             preloadedStreams = emptyList(),
             preloadedSubtitles = emptyList(),
             nextEpisode = afterNext,
+            isOfflineLocal = false,
+            offlineDownloadId = null,
             selectedSourceKey = prevKey,
             selectedStableSourceId = prevStableId.takeIf { it.isNotBlank() },
             savedSubtitleLang = tempRec?.subtitleLang ?: currentRequest.savedSubtitleLang,
@@ -3590,7 +3839,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             streamLoadError = null,
             loadingStatusText = "Loading sources for S${target.season} E${target.episode}…",
             episodeRequestId = requestId,
-            awaitManualSourceSelection = false
+            awaitManualSourceSelection = false,
+            waitForAllSourcesBeforePlay = shouldWaitForSticky
         )
         _uiState.update { st ->
             if (st.playerRequest?.mediaId != currentRequest.mediaId) st

@@ -149,6 +149,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -243,6 +246,7 @@ fun PlayerOverlay(
     onSourceSelected: (PlayerLaunchRequest, StreamSource) -> Unit,
     onRememberSubtitleLanguage: (String) -> Unit = {},
     onRememberAudioLanguage: (String) -> Unit = {},
+    onReloadSources: (PlayerLaunchRequest) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -436,12 +440,14 @@ fun PlayerOverlay(
 
     val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, trackSelector) {
         val (minBuf, maxBuf, startBuf, rebuf) = when (settings.bufferingProfile) {
-            "Low Latency" -> listOf(5_000, 22_000, 1_000, 2_000)
-            "Smooth" -> listOf(25_000, 90_000, 3_000, 5_000)
-            else -> listOf(15_000, 55_000, 1_500, 3_000)
+            "Low Latency" -> listOf(8_000, 35_000, 1_200, 2_500)
+            "Smooth" -> listOf(30_000, 120_000, 2_500, 4_500)
+            else -> listOf(20_000, 80_000, 1_500, 3_500)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
+            .setBackBuffer(15_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -456,6 +462,17 @@ fun PlayerOverlay(
                 playWhenReady = true
                 playbackParameters = PlaybackParameters(settings.defaultPlaybackSpeed)
             }
+    }
+
+    val extractorsFactory = remember {
+        DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
     }
 
     val latestRequest by rememberUpdatedState(request)
@@ -498,10 +515,14 @@ fun PlayerOverlay(
 
     val performSeekTo: (Long, Boolean) -> Boolean = { rawTargetMs, showFeedbackIfUnseekable ->
         val dur = safePlayerDurationMs()
-        val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+        val seekable = StreamUrlHelper.isSeekAllowed(
+            isLiveType = isLiveStream,
+            isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
+            isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
+        )
         if (!seekable) {
             if (showFeedbackIfUnseekable) {
-                Toast.makeText(context, "Seeking is not supported for this stream", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Seeking is not supported for live streams", Toast.LENGTH_SHORT).show()
             }
             false
         } else {
@@ -638,9 +659,11 @@ fun PlayerOverlay(
             return@LaunchedEffect
         }
 
-        // Wait until source discovery completes before starting playback so previous source matching
-        // completes cleanly and never starts an unrelated stream before discovery finishes.
-        if (isStillDiscovering && lastPreparedMediaKey.isEmpty()) {
+        // When switching episodes with a sticky source, wait until discovery completes (or sticky
+        // match arrives) before starting playback so we never start an unrelated stream prematurely.
+        // For movies / initial play without a strict wait flag, start playback immediately on first
+        // stream while remaining sources keep populating live in the sidebar.
+        if (isStillDiscovering && lastPreparedMediaKey.isEmpty() && request.waitForAllSourcesBeforePlay) {
             isBuffering = true
             bufferingStalled = false
             playerError = null
@@ -679,7 +702,9 @@ fun PlayerOverlay(
         isBuffering = exoPlayer.playWhenReady
         bufferingStalled = false
 
-        val dataSourceFactory = if (request.isOfflineLocal || stream.url.startsWith("file://")) {
+        val isLocalStream = stream.url.startsWith("file://") ||
+            (request.isOfflineLocal && !stream.url.startsWith("http", ignoreCase = true))
+        val dataSourceFactory = if (isLocalStream) {
             DefaultDataSource.Factory(context)
         } else {
             val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
@@ -735,7 +760,7 @@ fun PlayerOverlay(
             }
         }
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
         val mediaSource = mediaSourceFactory.createMediaSource(
             buildMediaItem(stream, selectedSubtitleUrl, request, forceAutoMime)
         )
@@ -788,7 +813,11 @@ fun PlayerOverlay(
                 if (dur > 0L && dur != C.TIME_UNSET) {
                     durationMs = dur
                 }
-                val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+                val seekable = StreamUrlHelper.isSeekAllowed(
+                    isLiveType = isLiveStream,
+                    isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
+                    isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
+                )
                 isMediaSeekable = seekable
                 val resumeTarget = pendingResumeSeekMs
                 if (resumeTarget != null && seekable && durationMs > resumeTarget + 1_500L && exoPlayer.playbackState == Player.STATE_READY) {
@@ -895,7 +924,11 @@ fun PlayerOverlay(
                     if (dur > 0L && dur != C.TIME_UNSET) {
                         durationMs = dur
                     }
-                    isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+                    isMediaSeekable = StreamUrlHelper.isSeekAllowed(
+                        isLiveType = isLiveStream,
+                        isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
+                        isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
+                    )
                     playerError = null
                     recoveryNote = null
                     bufferingStalled = false
@@ -1045,9 +1078,15 @@ fun PlayerOverlay(
                     return
                 }
 
-                // Also fail over cleanly on expired/missing/rate-limited HTTP errors (404/410/429/502/503)
-                if (!request.isOfflineLocal && statusCode in setOf(404, 410, 429, 502, 503, 504)) {
-                    switchToNextServerOrFail("Server unavailable (HTTP $statusCode)", error)
+                // Also fail over cleanly on HTTP 500/5xx (e.g. ts.fuckingfast.net), 404/410/429/400/408/451
+                val resolvedStatus = StreamUrlHelper.extractHttpStatusCode(statusCode, msgBlob)
+                if (!request.isOfflineLocal && StreamUrlHelper.shouldFailoverOnHttpStatus(resolvedStatus)) {
+                    if (StreamUrlHelper.isTransientServerError(resolvedStatus) && headerFallbackMode == 0) {
+                        recoveryNote = "Server error ($resolvedStatus) — retrying cleanly…"
+                        headerFallbackMode = 1
+                        return
+                    }
+                    switchToNextServerOrFail("Server unavailable (HTTP $resolvedStatus)", error)
                     return
                 }
 
@@ -1088,14 +1127,20 @@ fun PlayerOverlay(
                     forceAutoMime = true
                     return
                 }
-                val shouldShowPopup = settings.sourceUnavailableBehavior == "Popup" &&
-                    (!request.selectedSourceKey.isNullOrBlank() || !settings.autoTryNextServer)
-                if (!shouldShowPopup &&
-                    settings.autoTryNextServer &&
-                    request.preloadedStreams.size > 1 &&
-                    triedServersCount < request.preloadedStreams.size
+                // For unspecified/unexpected runtime errors (e.g. HubCloud MGT Server), try a clean
+                // header-free fallback once before failing over to the next working server.
+                if (!request.isOfflineLocal &&
+                    error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED &&
+                    headerFallbackMode == 0
                 ) {
-                    switchToNextServerOrFail("Server unavailable", error)
+                    recoveryNote = "Retrying stream connection…"
+                    headerFallbackMode = 1
+                    return
+                }
+                val hasUntriedServer = request.preloadedStreams.size > 1 &&
+                    triedServersCount < request.preloadedStreams.size
+                if (!request.isOfflineLocal && settings.autoTryNextServer && hasUntriedServer) {
+                    switchToNextServerOrFail(formatPlaybackError(error, activeStream), error)
                     return
                 }
 
@@ -1126,7 +1171,11 @@ fun PlayerOverlay(
                 if (dur > 0L && dur != C.TIME_UNSET && dur != durationMs) durationMs = dur
                 val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                 if (curBuf != bufferedMs) bufferedMs = curBuf
-                val seekable = exoPlayer.isCurrentMediaItemSeekable && !isLiveStream
+                val seekable = StreamUrlHelper.isSeekAllowed(
+                    isLiveType = isLiveStream,
+                    isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
+                    isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
+                )
                 if (seekable != isMediaSeekable) isMediaSeekable = seekable
                 if (!inSeekLock && !isDraggingSlider) {
                     val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -2705,6 +2754,9 @@ fun PlayerOverlay(
             onRetryStream = {
                 activeMenuTab = null
                 retryCounter++
+            },
+            onReloadSources = {
+                onReloadSources(latestRequest)
             }
         )
     }
@@ -2972,6 +3024,11 @@ private fun formatPlaybackError(error: PlaybackException, stream: StreamSource?)
         error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "Unsupported stream format"
         error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Invalid playlist / HLS manifest"
         error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Stream URL expired or not found (404)"
+        error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED -> {
+            val detail = causeMsg.ifBlank { error.cause?.javaClass?.simpleName.orEmpty() }
+            if (detail.isNotBlank()) "Stream error: ${detail.take(120)}"
+            else error.localizedMessage?.take(140) ?: "Stream temporarily unavailable"
+        }
         else -> error.localizedMessage?.take(140) ?: "Source error"
     }
     return if (host.isNotBlank() && !codeLabel.contains(host)) "$codeLabel\nHost: $host" else codeLabel

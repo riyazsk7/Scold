@@ -943,6 +943,136 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         collected.distinctBy { normalizeKey(it.title) }
     }
 
+    /**
+     * Fetches curated "Movie Database" (Cinemeta / IMDb public zero-API-key) home rails so users
+     * can browse trending movies, series, and genres directly from the Home Switch Source tab.
+     */
+    suspend fun fetchMovieDatabaseHomeSections(): List<com.scold.app.data.model.HomeSection> =
+        withContext(Dispatchers.IO) {
+            data class FeedSpec(val title: String, val kind: String, val genre: String? = null)
+            val specs = listOf(
+                FeedSpec("Trending Movies", "movie"),
+                FeedSpec("Trending Series", "series"),
+                FeedSpec("Action & Adventure", "movie", "Action"),
+                FeedSpec("Sci-Fi & Fantasy", "movie", "Sci-Fi"),
+                FeedSpec("Comedy", "movie", "Comedy"),
+                FeedSpec("Crime & Drama", "series", "Crime"),
+                FeedSpec("Animation", "series", "Animation")
+            )
+            coroutineScope {
+                specs.map { spec ->
+                    async(Dispatchers.IO) {
+                        val items = fetchMovieDatabaseCatalogPage(
+                            kind = spec.kind,
+                            genre = spec.genre,
+                            page = 1
+                        )
+                        if (items.isEmpty()) null
+                        else com.scold.app.data.model.HomeSection(
+                            title = spec.title,
+                            providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
+                            items = items,
+                            feedName = spec.genre ?: spec.title,
+                            feedData = "${spec.kind}|${spec.genre.orEmpty()}"
+                        )
+                    }
+                }.mapNotNull { it.await() }
+            }
+        }
+
+    suspend fun fetchMovieDatabaseCatalogPage(
+        kind: String,
+        genre: String? = null,
+        page: Int = 1
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        val safeKind = if (kind.equals("series", ignoreCase = true)) "series" else "movie"
+        val skip = ((page - 1).coerceAtLeast(0)) * 20
+        val url = if (!genre.isNullOrBlank()) {
+            "https://v3-cinemeta.strem.io/catalog/$safeKind/top/genre=${encode(genre)}&skip=$skip.json"
+        } else {
+            "https://v3-cinemeta.strem.io/catalog/$safeKind/top/skip=$skip.json"
+        }
+        val metas = getJson(url, timeoutSec = 7L)?.asJsonObjectOrNull()?.getAsJsonArray("metas")
+            ?: return@withContext emptyList()
+        val out = mutableListOf<MediaItem>()
+        for (el in metas) {
+            val obj = el.asJsonObjectOrNull() ?: continue
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: continue
+            val imdbId = obj.str("id")?.takeIf { it.isNotBlank() } ?: continue
+            val poster = normalizeImageUrl(obj.str("poster"))
+                ?: "https://images.metahub.space/poster/medium/$imdbId/img"
+            val bg = normalizeImageUrl(obj.str("background"))
+                ?: "https://images.metahub.space/background/medium/$imdbId/img"
+            val year = obj.str("releaseInfo")?.let {
+                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
+            } ?: obj.str("year")?.let {
+                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
+            }
+            val rating = obj.str("imdbRating")?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+            val genres = obj.getAsJsonArray("genres")?.mapNotNull { it.asStringOrNull() }.orEmpty()
+            out.add(
+                MediaItem(
+                    title = name,
+                    url = "cinemeta://$safeKind/$imdbId",
+                    providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
+                    type = if (safeKind == "series") "Series" else "Movie",
+                    posterUrl = poster,
+                    backgroundUrl = bg,
+                    year = year,
+                    rating = rating,
+                    plot = obj.str("description"),
+                    tags = genres
+                )
+            )
+        }
+        out.distinctBy { it.id }
+    }
+
+    suspend fun searchMovieDatabase(query: String): List<MediaItem> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val enc = encode(clean).replace("+", "%20")
+        coroutineScope {
+            val mv = async(Dispatchers.IO) { fetchCinemetaSearch("movie", enc) }
+            val tv = async(Dispatchers.IO) { fetchCinemetaSearch("series", enc) }
+            (mv.await() + tv.await()).distinctBy { it.id }
+        }
+    }
+
+    private fun fetchCinemetaSearch(kind: String, encodedQuery: String): List<MediaItem> {
+        val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=$encodedQuery.json"
+        val metas = getJson(url, timeoutSec = 6L)?.asJsonObjectOrNull()?.getAsJsonArray("metas")
+            ?: return emptyList()
+        val out = mutableListOf<MediaItem>()
+        for (el in metas) {
+            val obj = el.asJsonObjectOrNull() ?: continue
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: continue
+            val imdbId = obj.str("id")?.takeIf { it.isNotBlank() } ?: continue
+            val poster = normalizeImageUrl(obj.str("poster"))
+                ?: "https://images.metahub.space/poster/medium/$imdbId/img"
+            val bg = normalizeImageUrl(obj.str("background"))
+                ?: "https://images.metahub.space/background/medium/$imdbId/img"
+            val year = obj.str("releaseInfo")?.let {
+                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
+            }
+            val rating = obj.str("imdbRating")?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+            out.add(
+                MediaItem(
+                    title = name,
+                    url = "cinemeta://$kind/$imdbId",
+                    providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
+                    type = if (kind == "series") "Series" else "Movie",
+                    posterUrl = poster,
+                    backgroundUrl = bg,
+                    year = year,
+                    rating = rating,
+                    plot = obj.str("description")
+                )
+            )
+        }
+        return out
+    }
+
     companion object {
         fun normalizeImageUrl(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()

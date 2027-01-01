@@ -113,4 +113,91 @@ class ScoldFixesTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun titleMatcher_preventsSwitchingToUnrelatedMovies() {
+        val darkShadows1966 = com.scold.app.data.model.MediaItem(
+            title = "Dark Shadows",
+            url = "https://example.com/ds-1966",
+            providerName = "Movies4u",
+            year = 1966,
+            type = "TvSeries"
+        )
+        val darkShadows2012 = com.scold.app.data.model.MediaItem(
+            title = "Dark Shadows",
+            url = "https://example.com/ds-2012",
+            providerName = "Movies4u",
+            year = 2012,
+            type = "Movie"
+        )
+        val unrelatedMovie = com.scold.app.data.model.MediaItem(
+            title = "The Dark Knight",
+            url = "https://example.com/tdk",
+            providerName = "Movies4u",
+            year = 2008,
+            type = "Movie"
+        )
+        val completelyDifferent = com.scold.app.data.model.MediaItem(
+            title = "Random Thriller",
+            url = "https://example.com/random",
+            providerName = "Movies4u",
+            year = 2024,
+            type = "Movie"
+        )
+
+        val exactSeries = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+            candidates = listOf(completelyDifferent, unrelatedMovie, darkShadows2012, darkShadows1966),
+            targetTitle = "Dark Shadows",
+            targetYear = 1966,
+            targetType = "TvSeries"
+        )
+        assertNotNull(exactSeries)
+        assertEquals(darkShadows1966.url, exactSeries?.url)
+
+        // Must NOT jump to an unrelated movie when the target doesn't exist on that provider
+        val noMatch = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+            candidates = listOf(completelyDifferent, unrelatedMovie),
+            targetTitle = "Dark Shadows",
+            targetYear = 1966,
+            targetType = "TvSeries"
+        )
+        assertNull(noMatch)
+
+        // Short title must not falsely match longer unrelated title
+        val shortNoMatch = com.scold.app.data.provider.TitleMatcher.findBestMatch(
+            candidates = listOf(darkShadows2012),
+            targetTitle = "Dark",
+            targetYear = 2017,
+            targetType = "TvSeries"
+        )
+        assertNull(shortNoMatch)
+    }
+
+    @Test
+    fun streamUrlHelper_handlesHttp500FailoverAndVodSeekability() {
+        assertEquals(500, com.scold.app.data.provider.StreamUrlHelper.extractHttpStatusCode(null, "Server blocked request (Response code: 500)"))
+        assertEquals(403, com.scold.app.data.provider.StreamUrlHelper.extractHttpStatusCode(403, ""))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.shouldFailoverOnHttpStatus(500))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.shouldFailoverOnHttpStatus(502))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.shouldFailoverOnHttpStatus(503))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.shouldFailoverOnHttpStatus(404))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isTransientServerError(500))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isTransientServerError(404))
+
+        // VOD stays seekable even if ExoPlayer transiently reports isCurrentMediaItemSeekable = false
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isSeekAllowed(isLiveType = false, isCurrentMediaItemLive = false, isCurrentMediaItemSeekable = false))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isSeekAllowed(isLiveType = false, isCurrentMediaItemLive = false, isCurrentMediaItemSeekable = true))
+        // True live streams block seeking
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isSeekAllowed(isLiveType = true, isCurrentMediaItemLive = true, isCurrentMediaItemSeekable = false))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isSeekAllowed(isLiveType = false, isCurrentMediaItemLive = true, isCurrentMediaItemSeekable = false))
+    }
+
+    @Test
+    fun scoldSettings_hasMovieDatabaseConstantAndDefaultSource() {
+        val defaults = com.scold.app.data.model.ScoldSettings()
+        assertEquals("Movie Database", com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE)
+        assertEquals("All", defaults.defaultHomeSource)
+        assertEquals("", defaults.lastHomeSource)
+    }
 }
+

@@ -258,7 +258,8 @@ internal fun PlayerSidebarOverlay(
     onChangeSpeed: (Float) -> Unit,
     onChangeResizeMode: (Int) -> Unit,
     onOpenExternal: (StreamSource) -> Unit,
-    onRetryStream: () -> Unit
+    onRetryStream: () -> Unit,
+    onReloadSources: () -> Unit = {}
 ) {
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
@@ -560,6 +561,40 @@ internal fun PlayerSidebarOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (tab == PlayerMenuTab.Sources) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSourcesLoading) accent.copy(alpha = 0.24f)
+                                                else if (isLight) Color.Black.copy(alpha = 0.06f)
+                                                else Color.White.copy(alpha = 0.10f)
+                                            )
+                                            .border(
+                                                0.65.dp,
+                                                if (isSourcesLoading) accent.copy(alpha = 0.65f) else ScoldColors.Border,
+                                                CircleShape
+                                            )
+                                            .liquidClickable(pressedScale = 0.90f, haptic = true) {
+                                                if (!isSourcesLoading) onReloadSources()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSourcesLoading) {
+                                            androidx.compose.material3.CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = accentBright
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Rounded.Refresh,
+                                                contentDescription = "Reload sources",
+                                                tint = textPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                     val activeSortLabel = when (sourceSortField) {
                                         "Quality" -> if (sourceSortDesc) "Quality ↓" else "Quality ↑"
                                         "Size" -> if (sourceSortDesc) "Size ↓" else "Size ↑"
@@ -805,6 +840,47 @@ internal fun PlayerSidebarOverlay(
                                                 color = textPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else if (request.isOfflineLocal && request.episodeData.isNotBlank() && dedupedStreams.none { !it.url.startsWith("file://") }) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(accent.copy(alpha = if (isLight) 0.12f else 0.18f), RoundedCornerShape(12.dp))
+                                                .border(0.7.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                                                .liquidClickable(pressedScale = 0.97f, haptic = true) { onReloadSources() }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Cloud,
+                                                contentDescription = null,
+                                                tint = accentBright,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Load Online Sources",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = textPrimary
+                                                )
+                                                Text(
+                                                    text = "Stream higher quality or switch servers online",
+                                                    fontSize = 10.sp,
+                                                    color = textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = accentBright,
+                                                modifier = Modifier.size(15.dp)
                                             )
                                         }
                                     }

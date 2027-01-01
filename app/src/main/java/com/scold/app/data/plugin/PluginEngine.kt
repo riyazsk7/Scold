@@ -63,7 +63,11 @@ class PluginEngine(
 
             var lastError: Throwable? = null
             var downloaded = false
-            val client = clientProvider()
+            val client = clientProvider().newBuilder()
+                .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
             for (url in candidates) {
                 try {
                     val request = Request.Builder()
@@ -114,6 +118,10 @@ class PluginEngine(
                 error("Downloaded file for ${remote.name} is not a valid .cs3 extension archive")
             }
 
+            if (targetFile.exists()) {
+                runCatching { targetFile.setWritable(true) }
+                runCatching { targetFile.delete() }
+            }
             if (!tmpFile.renameTo(targetFile)) {
                 tmpFile.copyTo(targetFile, overwrite = true)
                 tmpFile.delete()
@@ -214,7 +222,7 @@ class PluginEngine(
                         }
                     }
                     // Android 14+ W^X enforces read-only DEX files on every load
-                    dexFile.setReadOnly()
+                    runCatching { dexFile.setReadOnly() }
                     dexPaths.add(dexFile.absolutePath)
 
                     // Extract any secondary DEX files (classes2.dex, etc.) if present in multi-dex extensions
@@ -231,13 +239,13 @@ class PluginEngine(
                                             input.copyTo(output)
                                         }
                                     }
-                                    tmpExtra.setReadOnly()
+                                    runCatching { tmpExtra.setReadOnly() }
                                     if (!tmpExtra.renameTo(extraDex)) {
                                         tmpExtra.copyTo(extraDex, overwrite = true)
                                         tmpExtra.delete()
                                     }
                                 }
-                                extraDex.setReadOnly()
+                                runCatching { extraDex.setReadOnly() }
                                 dexPaths.add(extraDex.absolutePath)
                                 dexIdx++
                             }
@@ -282,13 +290,16 @@ class PluginEngine(
                         }
                     }
 
-                    // Many CloudStream plugins initialize Handlers/WebView/context helpers in load(),
+                    // Prefer live AppCompatActivity (e.g. MainActivity) over Application context so
+                    // extensions like AK47SportsProvider that cast Context -> AppCompatActivity work.
+                    val loadContext: Context = com.lagradost.cloudstream3.CommonActivity.activity ?: context
+                    // Many CloudStream plugins initialize Handlers/WebView/UI helpers in load(),
                     // so try Main thread first and fall back to IO if a plugin performs synchronous network I/O.
                     try {
                         val mainErr = try {
                             withContext(Dispatchers.Main.immediate) {
                                 if (basePlugin is Plugin) {
-                                    basePlugin.load(context)
+                                    basePlugin.load(loadContext)
                                 } else {
                                     basePlugin.load()
                                 }
@@ -306,7 +317,7 @@ class PluginEngine(
                         if (mainErr != null) {
                             rollbackAddedProviders()
                             if (basePlugin is Plugin) {
-                                basePlugin.load(context)
+                                basePlugin.load(loadContext)
                             } else {
                                 basePlugin.load()
                             }
@@ -347,11 +358,13 @@ class PluginEngine(
                     throw ce
                 } catch (t: Throwable) {
                     Log.e(tag, "Failed to load extension ${installed.name} (v${installed.version})", t)
-                    val friendly = when (t) {
-                        is NoClassDefFoundError -> "Missing runtime class: ${t.message ?: t.javaClass.simpleName}"
-                        is ClassNotFoundException -> "Class not found: ${t.message ?: t.javaClass.simpleName}"
-                        is VerifyError -> "Incompatible extension bytecode: ${t.message ?: "verification failed"}"
-                        is LinkageError -> "Extension linkage error: ${t.message ?: t.javaClass.simpleName}"
+                    val friendly = when {
+                        t is ClassCastException && (t.message.orEmpty().contains("AppCompatActivity") || t.message.orEmpty().contains("Activity")) ->
+                            "Extension requires an active screen context — toggle off and on to retry."
+                        t is NoClassDefFoundError -> "Missing runtime class: ${t.message ?: t.javaClass.simpleName}"
+                        t is ClassNotFoundException -> "Class not found: ${t.message ?: t.javaClass.simpleName}"
+                        t is VerifyError -> "Incompatible extension bytecode: ${t.message ?: "verification failed"}"
+                        t is LinkageError -> "Extension linkage error: ${t.message ?: t.javaClass.simpleName}"
                         else -> t.message ?: t.javaClass.simpleName
                     }
                     Result.failure(IllegalStateException(friendly, t))
