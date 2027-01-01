@@ -118,6 +118,7 @@ import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
 import com.scold.app.ui.components.LiquidGlassPanel
 import com.scold.app.ui.components.LiquidGlassPill
+import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.LiquidMotion
 import com.scold.app.ui.components.MediaPosterCard
 import com.scold.app.ui.components.ScoldImage
@@ -372,8 +373,17 @@ fun DetailsOverlay(
                 val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
                 val showDetailsAmbient = ScoldColors.glowEnabled && glowAmt > 0.02f && ScoldColors.surfaceStyle != "Solid"
 
+                val glassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
+                val detailsHazeState = remember { dev.chrisbanes.haze.HazeState() }
+                val detailsLayerBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+
                 // Full-screen ambient backdrop using low-res bilinear-upscaled artwork + soft radial gradients
-                // (identical visual glow without 3 full-width RenderEffect blurs at 60-120fps)
+                // Wrapped in scoped Haze/Backdrop source so Details buttons, sheets, and popups blur the movie art.
+                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                    config = glassCfg,
+                    hazeState = detailsHazeState,
+                    layerBackdrop = detailsLayerBackdrop
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showDetailsAmbient) {
                         val backdropAlpha = (0.38f * glowAmt.coerceAtMost(1.5f)).coerceAtMost(0.58f)
@@ -469,7 +479,14 @@ fun DetailsOverlay(
                 ) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBackdropSource(
+                            hazeState = detailsHazeState,
+                            layerBackdrop = detailsLayerBackdrop,
+                            config = glassCfg,
+                            zIndex = 0f
+                        ),
                     contentPadding = PaddingValues(bottom = 72.dp)
                 ) {
                     // 1. Edge-to-Edge Immersive Hero with Zero Visible Bottom Edge
@@ -1764,6 +1781,7 @@ fun DetailsOverlay(
                     }
                 }
             }
+        }
         }
 
         // Scroll-aware floating glass top bar + subtle non-blocking sync line

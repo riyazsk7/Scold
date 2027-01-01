@@ -83,11 +83,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.scold.app.data.model.ScoldSettings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import com.scold.app.ui.components.DockItemSpec
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
 import com.scold.app.ui.components.LiquidGlassDock
 import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.screens.DetailsOverlay
@@ -153,6 +157,7 @@ class MainActivity : AppCompatActivity() {
                         s.gradientStyle != value.gradientStyle ||
                         s.glassColorTone != value.glassColorTone ||
                         s.glassRefractionStrength != value.glassRefractionStrength ||
+                        s.liquidGlassConfig != value.liquidGlassConfig ||
                         s.dynamicColors != value.dynamicColors ||
                         s.backgroundStyle != value.backgroundStyle ||
                         s.fontScale != value.fontScale ||
@@ -385,10 +390,40 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
         openExternalPlayer(context, stream, title)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Ultra-realistic adaptive Liquid Glass ambient backdrop across every page
-        LiquidAtmosphereBackdrop(subtleOrbs = true)
-        // Optional Popular Movie Art / User Custom Image background layer (Appearance settings)
+    val glassConfig = remember(
+        state.settings.liquidGlassConfig,
+        state.settings.glassRefractionStrength,
+        state.settings.uiSurfaceStyle,
+        ScoldColors.isLightMode
+    ) {
+        com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            settings = state.settings,
+            appIsLight = ScoldColors.isLightMode
+        )
+    }
+    val appHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val appLayerBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+
+    com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+        config = glassConfig,
+        hazeState = appHazeState,
+        layerBackdrop = appLayerBackdrop
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Single shared source layer for Haze real-time blur & Kyant0 AGSL lens refraction
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .glassBackdropSource(
+                        hazeState = appHazeState,
+                        layerBackdrop = appLayerBackdrop,
+                        config = glassConfig,
+                        zIndex = 0f
+                    )
+            ) {
+                // Ultra-realistic adaptive Liquid Glass ambient backdrop across every page
+                LiquidAtmosphereBackdrop(subtleOrbs = true)
+                // Optional Popular Movie Art / User Custom Image background layer (Appearance settings)
         val bgMode = state.settings.appBgImageMode
         if (bgMode != "None" && !showPlayer) {
             val popularPool = remember(state.heroItems, state.homeSections) {
@@ -589,6 +624,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 )
             }
         }
+            }
 
         // Slide-in In-Home "View more" Unlimited Section Page
         AnimatedVisibility(
@@ -920,37 +956,45 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             )
         }
 
-        // Source Unavailable AlertDialog
+        // Source Unavailable Liquid Glass Modal (real Haze blur + Backdrop refraction)
         state.sourceUnavailablePrompt?.let { prompt ->
-            AlertDialog(
-                onDismissRequest = viewModel::dismissSourceUnavailable,
-                containerColor = if (ScoldColors.surfaceStyle == "Solid") ScoldColors.SurfaceElevated
-                else ScoldColors.SurfaceElevated.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(28.dp),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            com.scold.app.ui.components.LiquidModalBackdrop(
+                onDismiss = viewModel::dismissSourceUnavailable
+            ) {
+                LiquidGlassPanel(
+                    shape = RoundedCornerShape(28.dp),
+                    cornerRadiusForSheen = 28.dp,
+                    elevated = true,
+                    preferRefraction = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(ScoldColors.Warning.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("!", color = ScoldColors.Warning, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(ScoldColors.Warning.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("!", color = ScoldColors.Warning, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            }
+                            Text(
+                                text = "Source not available",
+                                color = ScoldColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
                         }
-                        Text(
-                            text = "Source not available",
-                            color = ScoldColors.TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                    }
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = prompt.message,
                             color = ScoldColors.TextSecondary,
@@ -965,57 +1009,58 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                    }
-                },
-                confirmButton = {
-                    if (prompt.availableStreams.isNotEmpty() && prompt.isEpisodeChange) {
-                        Button(
-                            onClick = viewModel::openSourcePickerFromPrompt,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF07080B)
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Choose Source", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
-                    } else if (prompt.availableStreams.isNotEmpty()) {
-                        Button(
-                            onClick = viewModel::acceptBestAvailableFromPrompt,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF07080B)
-                            )
-                        ) {
-                            Text("Play Best", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
-                    } else {
-                        Button(
-                            onClick = viewModel::dismissSourceUnavailable,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF07080B)
-                            )
-                        ) {
-                            Text("OK", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                },
-                dismissButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (prompt.availableStreams.isNotEmpty() && !prompt.isEpisodeChange) {
-                            TextButton(onClick = viewModel::openSourcePickerFromPrompt) {
-                                Text("Switch Source", color = ScoldColors.CrimsonBright, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            if (prompt.availableStreams.isNotEmpty() && !prompt.isEpisodeChange) {
+                                TextButton(onClick = viewModel::openSourcePickerFromPrompt) {
+                                    Text("Switch Source", color = ScoldColors.CrimsonBright, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                }
                             }
-                        }
-                        TextButton(onClick = viewModel::dismissSourceUnavailable) {
-                            Text("Cancel", color = ScoldColors.TextSecondary, fontSize = 12.sp)
+                            TextButton(onClick = viewModel::dismissSourceUnavailable) {
+                                Text("Cancel", color = ScoldColors.TextSecondary, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            if (prompt.availableStreams.isNotEmpty() && prompt.isEpisodeChange) {
+                                Button(
+                                    onClick = viewModel::openSourcePickerFromPrompt,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = Color(0xFF07080B)
+                                    )
+                                ) {
+                                    Text("Choose Source", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            } else if (prompt.availableStreams.isNotEmpty()) {
+                                Button(
+                                    onClick = viewModel::acceptBestAvailableFromPrompt,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = Color(0xFF07080B)
+                                    )
+                                ) {
+                                    Text("Play Best", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            } else {
+                                Button(
+                                    onClick = viewModel::dismissSourceUnavailable,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = Color(0xFF07080B)
+                                    )
+                                ) {
+                                    Text("OK", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
-            )
+            }
         }
 
         // Translucent Liquid Glass Toast Capsule
@@ -1072,5 +1117,6 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 }
             )
         }
+    }
     }
 }

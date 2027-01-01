@@ -237,5 +237,48 @@ class ScoldFixesTest {
         assertEquals("480p", deduped[0].qualityLabel)
         assertEquals("1080p", deduped[1].qualityLabel)
     }
+
+    @Test
+    fun liquidGlassConfig_resolvesProfilesAndApiFallbacks() {
+        val base = com.scold.app.data.model.ScoldSettings()
+        assertEquals(4, com.scold.app.ui.components.GlassPerformanceProfile.options.size)
+
+        val high34 = com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            base.copy(liquidGlassConfig = base.liquidGlassConfig.copy(renderQuality = "High Quality", batterySaver = false)),
+            appIsLight = false,
+            sdkInt = 34
+        )
+        assertTrue(high34.canHardwareBlur)
+        assertTrue(high34.canBackdropRefract)
+        assertTrue(high34.effectiveChromaticAberration)
+        assertTrue(high34.shouldRecordLayerBackdrop)
+
+        val balanced31 = com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            base.copy(liquidGlassConfig = base.liquidGlassConfig.copy(renderQuality = "Balanced", batterySaver = false)),
+            appIsLight = false,
+            sdkInt = 31
+        )
+        assertTrue(balanced31.canHardwareBlur)
+        assertFalse(balanced31.canBackdropRefract)
+        assertFalse(balanced31.shouldRecordLayerBackdrop)
+
+        val legacy29 = com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            base.copy(liquidGlassConfig = base.liquidGlassConfig.copy(renderQuality = "High Quality")),
+            appIsLight = true,
+            sdkInt = 29
+        )
+        assertFalse(legacy29.canHardwareBlur)
+        assertFalse(legacy29.canBackdropRefract)
+        assertTrue(legacy29.isLightGlass)
+
+        val saver = com.scold.app.ui.components.LiquidGlassConfig.fromSettings(
+            base.copy(liquidGlassConfig = base.liquidGlassConfig.copy(renderQuality = "High Quality", batterySaver = true)),
+            appIsLight = false,
+            sdkInt = 34
+        )
+        assertFalse(saver.canHardwareBlur)
+        assertFalse(saver.canBackdropRefract)
+        assertEquals(0f, saver.effectiveBlurRadiusDp, 0.001f)
+    }
 }
 

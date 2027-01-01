@@ -52,6 +52,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.scold.app.ui.theme.ScoldColors
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 
 /**
  * Shared physics and motion constants inspired by iOS 26/27 Liquid Glass.
@@ -678,6 +682,7 @@ fun LiquidGlassPanel(
     accentTinted: Boolean = false,
     accentColor: Color = ScoldColors.Crimson,
     borderWidth: Dp = 0.9.dp,
+    preferRefraction: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val spec = rememberGlassSpec(
@@ -685,33 +690,17 @@ fun LiquidGlassPanel(
         accentTinted = accentTinted,
         accentColor = accentColor
     )
-    val showSheen = ScoldColors.surfaceStyle == "Liquid Glass" && ScoldColors.opticalSheenEnabled
-    val spreadFactor = ScoldColors.glowSpread.coerceIn(0.4f, 2.2f)
-    val shadowMod = if (ScoldColors.shadowsEnabled && !ScoldColors.isAmoledMode) {
-        val baseElev = if (elevated) {
-            (spec.shadowElevation.value * (0.65f + 0.35f * ScoldColors.glowIntensity.coerceIn(0.2f, 1.8f)) * (0.6f + 0.4f * spreadFactor)).dp
-        } else {
-            (6f * (0.7f + 0.3f * spreadFactor)).dp
-        }
-        modifier.shadow(
-            elevation = baseElev.coerceIn(2.dp, 36.dp),
-            shape = shape,
-            clip = false,
-            ambientColor = ScoldColors.GlassShadowColor.copy(alpha = if (ScoldColors.isLightMode) 0.30f else 0.72f),
-            spotColor = Color.Black.copy(alpha = if (ScoldColors.isLightMode) 0.28f else 0.85f)
-        )
-    } else modifier
-    val base = shadowMod
-        .clip(shape)
-        .background(spec.fillBrush, shape)
-        .border(borderWidth, spec.borderBrush, shape)
-    val finalMod = if (showSheen) {
-        base.liquidInnerSheen(
-            cornerRadius = cornerRadiusForSheen,
-            topAlpha = if (elevated) 0.21f else 0.14f,
-            isLight = ScoldColors.isLightMode
-        )
-    } else base
+    val finalMod = modifier.unifiedGlassSurface(
+        shape = shape,
+        cornerRadiusForSheen = cornerRadiusForSheen,
+        elevated = elevated,
+        accentTinted = accentTinted,
+        accentColor = accentColor,
+        preferRefraction = preferRefraction,
+        borderWidth = borderWidth,
+        fallbackFillBrush = spec.fillBrush,
+        fallbackBorderBrush = spec.borderBrush
+    )
     Box(modifier = finalMod, content = content)
 }
 
@@ -840,20 +829,21 @@ fun LiquidGlassPill(
             Brush.verticalGradient(listOf(borderCol, borderCol))
         }
     }
-    val showSheen = style == "Liquid Glass" && gradOn
-    val base = modifier
-        .adaptiveShadow(
-            elevation = if (selected) 9.dp else 5.dp,
+    val finalMod = modifier
+        .unifiedGlassSurface(
             shape = CircleShape,
-            ambientAlpha = if (selected) 0.62f else 0.45f
+            cornerRadiusForSheen = 24.dp,
+            elevated = selected,
+            accentTinted = selected,
+            accentColor = accentColor,
+            preferRefraction = selected,
+            borderWidth = 0.85.dp,
+            fallbackFillBrush = fill,
+            fallbackBorderBrush = border
         )
-        .clip(CircleShape)
-        .background(fill, CircleShape)
-        .border(0.85.dp, border, CircleShape)
-        .let { if (showSheen) it.liquidInnerSheen(cornerRadius = 24.dp, topAlpha = if (selected) 0.24f else 0.15f, isLight = isLight) else it }
-    val finalMod = if (onClick != null) {
-        base.liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onClick)
-    } else base
+        .let { m ->
+            if (onClick != null) m.liquidClickable(pressedScale = 0.94f, haptic = true, onClick = onClick) else m
+        }
     Box(modifier = finalMod, contentAlignment = Alignment.Center, content = content)
 }
 
@@ -967,20 +957,42 @@ fun LiquidAtmosphereBackdrop(
 /**
  * Reusable Liquid Glass dimmed backdrop for floating dialogs & pickers.
  */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun LiquidModalBackdrop(
     onDismiss: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier = Modifier
+    val cfg = LocalLiquidGlassConfig.current
+    val hazeState = LocalHazeState.current
+    val isLight = cfg.isLightGlass
+    val scrimColor = if (isLight) Color(0x520E121B) else Color(0x9E000000)
+    val baseMod = if (hazeState != null && cfg.canHardwareBlur) {
+        val blurDp = (cfg.effectiveBlurRadiusDp * 0.72f).coerceIn(6f, 24f).dp
+        val style = HazeStyle(
+            backgroundColor = Color.Transparent,
+            tints = listOf(HazeTint(scrimColor)),
+            blurRadius = blurDp,
+            fallbackTint = HazeTint(scrimColor)
+        )
+        Modifier
             .fillMaxSize()
-            .background(if (ScoldColors.isLightMode) Color(0x660E121B) else Color(0xB3000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            ),
+            .hazeEffect(state = hazeState, style = style) {
+                blurEnabled = true
+                blurRadius = blurDp
+                inputScale = HazeInputScale.Fixed(cfg.profile.hazeScale.coerceIn(0.35f, 0.85f))
+            }
+    } else {
+        Modifier
+            .fillMaxSize()
+            .background(if (isLight) Color(0x660E121B) else Color(0xB3000000))
+    }
+    Box(
+        modifier = baseMod.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onDismiss
+        ),
         contentAlignment = Alignment.Center,
         content = content
     )

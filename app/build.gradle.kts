@@ -36,8 +36,8 @@ android {
         applicationId = "com.scold.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 58
-        versionName = "3.28.0"
+        versionCode = 59
+        versionName = "3.29.0"
 
         val releaseNotesFile = rootProject.file("RELEASE_NOTES.md")
         val releaseNotesRaw = if (releaseNotesFile.exists()) {
@@ -137,7 +137,7 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.01.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -145,6 +145,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
+
+    // Unified Liquid Glass (Kyant0/AndroidLiquidGlass) + Real-Time Background Blur (chrisbanes/haze)
+    implementation("io.github.kyant0:backdrop:1.0.4")
+    implementation("dev.chrisbanes.haze:haze:1.7.2")
+    implementation("dev.chrisbanes.haze:haze-materials:1.7.2")
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.core:core-splashscreen:1.0.1")

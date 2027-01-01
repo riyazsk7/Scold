@@ -390,6 +390,23 @@ data class CloudSyncConfig(
         get() = firebaseProjectId.isNotBlank() && firebaseApiKey.isNotBlank()
 }
 
+data class LiquidGlassSettings(
+    val enabled: Boolean = true,
+    val backgroundBlurEnabled: Boolean = true,
+    val blurRadiusDp: Float = 20f, // 0..40 dp
+    val transparency: Float = 0.68f, // 0.15..0.95 (lower = more transparent)
+    val tintStrength: Float = 0.22f, // 0.0..0.70
+    val borderIntensity: Float = 1.0f, // 0.0..2.0
+    val highlightIntensity: Float = 1.0f, // 0.0..2.0
+    val shadowIntensity: Float = 1.0f, // 0.0..2.0
+    val cornerRadiusDp: Int = 24, // 8..36 dp
+    val animationDurationMs: Int = 260, // 80..600 ms
+    val animationIntensity: Float = 1.0f, // 0.0..1.5
+    val renderQuality: String = "Balanced", // High Quality, Balanced, Performance, Battery Saver
+    val batterySaver: Boolean = false,
+    val themeMode: String = "Auto" // Auto, Light, Dark
+)
+
 data class UserAccount(
     val email: String,
     val displayName: String = "",
@@ -443,7 +460,9 @@ data class ScoldSettings(
     val glassColorTone: String = "Crystal Clear", // Dark Translucent, Light Translucent, Crystal Clear, etc.
     val detailsAmbientEnabled: Boolean = true,
     val detailsPosterBlurEnabled: Boolean = true,
-    val glassRefractionStrength: Float = 0.3f, // 0.3..1.5 specular & chromatic rim intensity
+    val glassRefractionStrength: Float = 0.65f, // 0.3..1.5 specular & lens refraction intensity
+    // Unified Liquid Glass (AndroidLiquidGlass + Haze) Engine Configuration (nested to stay under JVM 255-slot limit)
+    val liquidGlassConfig: LiquidGlassSettings = LiquidGlassSettings(),
     // Dock & Fluid Navigation Customization
     val dockStyle: String = "Split Capsule", // Floating Pill, Unified Bar, Full Width, Minimal, Split Capsule, Cyber Bar, Soft Glass, Floating Tray
     val dockSize: String = "Large", // Compact, Standard, Large

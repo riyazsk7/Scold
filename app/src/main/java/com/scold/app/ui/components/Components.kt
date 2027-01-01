@@ -147,34 +147,34 @@ fun GlassCircleButton(
 ) {
     val pearl = ScoldColors.GlassPearlHighlight
     val amber = ScoldColors.GlassAmberRim
+    val fallbackFill = Brush.verticalGradient(
+        listOf(
+            containerColor.copy(alpha = (containerColor.alpha + 0.14f).coerceAtMost(0.95f)),
+            containerColor.copy(alpha = (containerColor.alpha * 0.88f).coerceAtLeast(0.18f)),
+            ScoldColors.GlassWarmTint.copy(alpha = (containerColor.alpha * 0.72f).coerceAtLeast(0.16f))
+        )
+    )
+    val fallbackBorder = Brush.linearGradient(
+        listOf(
+            pearl.copy(alpha = 0.44f),
+            amber.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.10f),
+            pearl.copy(alpha = 0.22f)
+        )
+    )
     Box(
         modifier = modifier
             .size(size)
-            .adaptiveShadow(elevation = 10.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.80f)
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        containerColor.copy(alpha = (containerColor.alpha + 0.14f).coerceAtMost(0.95f)),
-                        containerColor.copy(alpha = (containerColor.alpha * 0.88f).coerceAtLeast(0.18f)),
-                        ScoldColors.GlassWarmTint.copy(alpha = (containerColor.alpha * 0.72f).coerceAtLeast(0.16f))
-                    )
-                ),
-                CircleShape
+            .unifiedGlassSurface(
+                shape = CircleShape,
+                cornerRadiusForSheen = size / 2,
+                elevated = true,
+                preferRefraction = true,
+                surfaceAlphaOverride = containerColor.alpha.coerceIn(0.28f, 0.90f),
+                borderWidth = 0.85.dp,
+                fallbackFillBrush = fallbackFill,
+                fallbackBorderBrush = fallbackBorder
             )
-            .border(
-                0.85.dp,
-                Brush.linearGradient(
-                    listOf(
-                        pearl.copy(alpha = 0.44f),
-                        amber.copy(alpha = 0.22f),
-                        Color.White.copy(alpha = 0.10f),
-                        pearl.copy(alpha = 0.22f)
-                    )
-                ),
-                CircleShape
-            )
-            .adaptiveGlassSheen(cornerRadius = size / 2, topAlpha = 0.24f)
             .liquidClickable(pressedScale = 0.90f, haptic = true, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1213,15 +1213,22 @@ fun AddRepoDialog(
     onAdd: (String) -> Unit
 ) {
     var urlText by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Text("Add CloudStream Repository", style = MaterialTheme.typography.titleLarge)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LiquidModalBackdrop(onDismiss = onDismiss) {
+        LiquidGlassPanel(
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusForSheen = 28.dp,
+            elevated = true,
+            preferRefraction = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Add CloudStream Repository", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Paste any repo.json, plugins.json, GitHub repo URL, cloudstreamrepo:// link, or shortcode (official, mega, phisher, csx, cnc, dogior, luna).",
                     style = MaterialTheme.typography.bodyMedium
@@ -1243,31 +1250,34 @@ fun AddRepoDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (urlText.isNotBlank()) {
-                        onAdd(urlText.trim())
-                        onDismiss()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = ScoldColors.TextSecondary)
                     }
-                },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ScoldColors.TextPrimary,
-                    contentColor = ScoldColors.Background
-                )
-            ) {
-                Text("Add Repo", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = ScoldColors.TextSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (urlText.isNotBlank()) {
+                                onAdd(urlText.trim())
+                                onDismiss()
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        )
+                    ) {
+                        Text("Add Repo", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -1276,15 +1286,22 @@ fun AddStremioAddonDialog(
     onAdd: (String) -> Unit
 ) {
     var urlText by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Text("Install Stremio Add-on", style = MaterialTheme.typography.titleLarge)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LiquidModalBackdrop(onDismiss = onDismiss) {
+        LiquidGlassPanel(
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusForSheen = 28.dp,
+            elevated = true,
+            preferRefraction = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Install Stremio Add-on", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Paste any Stremio add-on installation URL (https://.../manifest.json, stremio://..., or a configure link).",
                     style = MaterialTheme.typography.bodyMedium
@@ -1318,31 +1335,34 @@ fun AddStremioAddonDialog(
                     color = ScoldColors.TextMuted,
                     lineHeight = 15.sp
                 )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (urlText.isNotBlank()) {
-                        onAdd(urlText.trim())
-                        onDismiss()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = ScoldColors.TextSecondary)
                     }
-                },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ScoldColors.TextPrimary,
-                    contentColor = ScoldColors.Background
-                )
-            ) {
-                Text("Install Add-on", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = ScoldColors.TextSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (urlText.isNotBlank()) {
+                                onAdd(urlText.trim())
+                                onDismiss()
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoldColors.TextPrimary,
+                            contentColor = ScoldColors.Background
+                        )
+                    ) {
+                        Text("Install Add-on", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 /**

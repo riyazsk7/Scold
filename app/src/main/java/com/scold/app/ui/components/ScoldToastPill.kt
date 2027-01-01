@@ -62,12 +62,17 @@ fun ScoldToastPill(
 
     when (style) {
         "Dynamic Island" -> {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF060709),
-                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.16f)),
-                shadowElevation = 14.dp,
-                modifier = modifier
+            Box(
+                modifier = modifier.unifiedGlassSurface(
+                    shape = CircleShape,
+                    cornerRadiusForSheen = 28.dp,
+                    elevated = true,
+                    preferRefraction = true,
+                    surfaceAlphaOverride = 0.88f,
+                    borderWidth = 0.9.dp,
+                    fallbackFillBrush = Brush.verticalGradient(listOf(Color(0xF008090C), Color(0xF5050608))),
+                    fallbackBorderBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
+                )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
@@ -102,8 +107,14 @@ fun ScoldToastPill(
         "Minimal Flat" -> {
             Box(
                 modifier = modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bgElevated, RoundedCornerShape(10.dp))
+                    .unifiedGlassSurface(
+                        shape = RoundedCornerShape(12.dp),
+                        cornerRadiusForSheen = 12.dp,
+                        elevated = false,
+                        preferRefraction = false,
+                        surfaceAlphaOverride = 0.82f,
+                        fallbackFillBrush = Brush.verticalGradient(listOf(bgElevated, bgElevated))
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Text(

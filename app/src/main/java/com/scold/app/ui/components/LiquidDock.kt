@@ -325,7 +325,7 @@ fun LiquidGlassDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Main sliding dock pill / bar
+        // Main sliding dock pill / bar powered by AndroidLiquidGlass (AGSL lens refraction) + Haze blur fallback
         Surface(
             shape = dockShape,
             color = Color.Transparent,
@@ -333,21 +333,16 @@ fun LiquidGlassDock(
             modifier = Modifier
                 .weight(1f)
                 .height(baseHeight)
-                .adaptiveShadow(
-                    elevation = dockElevation,
+                .unifiedGlassSurface(
                     shape = dockShape,
-                    ambientAlpha = 0.72f,
-                    spotAlpha = 0.80f
+                    cornerRadiusForSheen = cornerRadius,
+                    elevated = true,
+                    preferRefraction = !isPreview && !isMinimal,
+                    surfaceAlphaOverride = userAlpha,
+                    borderWidth = if (isMinimal) 0.dp else borderWidth,
+                    fallbackFillBrush = dockFill,
+                    fallbackBorderBrush = if (isMinimal) null else dockBorder
                 )
-                .clip(dockShape)
-                .background(dockFill, dockShape)
-                .let { mod ->
-                    if (!isMinimal) mod.border(borderWidth, dockBorder, dockShape) else mod
-                }
-                .let { mod ->
-                    if (showSheen) mod.liquidInnerSheen(cornerRadius = cornerRadius, topAlpha = 0.21f, isLight = isLight)
-                    else mod
-                }
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -773,17 +768,16 @@ fun LiquidGlassDock(
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .size(baseHeight)
-                    .adaptiveShadow(
-                        elevation = dockElevation,
+                    .unifiedGlassSurface(
                         shape = gearShape,
-                        ambientAlpha = 0.72f,
-                        spotAlpha = 0.80f
+                        cornerRadiusForSheen = baseHeight / 2,
+                        elevated = true,
+                        preferRefraction = !isPreview && !isMinimal,
+                        surfaceAlphaOverride = userAlpha,
+                        borderWidth = if (isMinimal) 0.dp else borderWidth,
+                        fallbackFillBrush = dockFill,
+                        fallbackBorderBrush = if (isMinimal) null else dockBorder
                     )
-                    .clip(gearShape)
-                    .background(dockFill, gearShape)
-                    .let { mod ->
-                        if (!isMinimal) mod.border(borderWidth, dockBorder, gearShape) else mod
-                    }
                     .liquidClickable(pressedScale = 0.90f, haptic = settings.dockHaptics, onClick = onSettingsClick)
             ) {
                 Box(contentAlignment = Alignment.Center) {

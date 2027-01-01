@@ -1861,8 +1861,121 @@ private fun AppearanceSectionContent(
                 valueLabel = "${(s.glassRefractionStrength * 100f).roundToInt()}%",
                 value = s.glassRefractionStrength,
                 valueRange = 0.3f..1.5f,
-                subtitle = "Controls specular meniscus rim, crown sheen & optical dispersion"
+                subtitle = "Controls AGSL lens bending, specular meniscus rim & dispersion"
             ) { v -> onUpdate { it.copy(glassRefractionStrength = v) } }
+            Spacer(Modifier.height(14.dp))
+            Text("Liquid Glass & Haze Engine", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Combines AndroidLiquidGlass (AGSL lens refraction) + Haze (real-time background blur) with zero duplicate blur passes.",
+                fontSize = 10.5.sp,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            com.scold.app.ui.components.LiquidGlassLivePreview()
+            Spacer(Modifier.height(10.dp))
+            val lg = s.liquidGlassConfig
+            ToggleRow(
+                "Enable Liquid Glass",
+                "Master switch for optical glass rendering across all screens",
+                lg.enabled
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(enabled = v)) } }
+            ToggleRow(
+                "Background Blur (Haze)",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real-time GPU blur behind bars, sheets, dialogs & cards"
+                else "Requires Android 12+ (uses translucent glass fallback)",
+                lg.backgroundBlurEnabled
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(backgroundBlurEnabled = v)) } }
+            ToggleRow(
+                "Battery Saver Mode",
+                "Disables real-time GPU blur & refraction shaders to save power",
+                lg.batterySaver
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(batterySaver = v)) } }
+            Spacer(Modifier.height(6.dp))
+            ChipSelector(
+                "Rendering Quality Profile",
+                com.scold.app.ui.components.GlassPerformanceProfile.options,
+                if (lg.batterySaver) "Battery Saver" else lg.renderQuality
+            ) { q ->
+                onUpdate {
+                    it.copy(
+                        liquidGlassConfig = it.liquidGlassConfig.copy(
+                            renderQuality = q,
+                            batterySaver = q == "Battery Saver"
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ChipSelector(
+                "Glass Theme",
+                listOf("Auto", "Light", "Dark"),
+                lg.themeMode
+            ) { tm -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(themeMode = tm)) } }
+            Spacer(Modifier.height(8.dp))
+            SliderSettingRow(
+                title = "Blur Intensity",
+                valueLabel = "${lg.blurRadiusDp.roundToInt()} dp",
+                value = lg.blurRadiusDp,
+                valueRange = 0f..40f,
+                subtitle = "Background blur radius for Haze and Backdrop layers"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(blurRadiusDp = v)) } }
+            SliderSettingRow(
+                title = "Glass Transparency",
+                valueLabel = "${(lg.transparency * 100f).roundToInt()}%",
+                value = lg.transparency,
+                valueRange = 0.15f..0.95f,
+                subtitle = "Lower values reveal more of the blurred background"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(transparency = v)) } }
+            SliderSettingRow(
+                title = "Glass Tint Strength",
+                valueLabel = "${(lg.tintStrength * 100f).roundToInt()}%",
+                value = lg.tintStrength,
+                valueRange = 0f..0.70f,
+                subtitle = "Balances tint wash over blurred content"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(tintStrength = v)) } }
+            SliderSettingRow(
+                title = "Border Intensity",
+                valueLabel = "${(lg.borderIntensity * 100f).roundToInt()}%",
+                value = lg.borderIntensity,
+                valueRange = 0f..2.0f,
+                subtitle = "Adjusts edge glass rim & bevel brightness"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(borderIntensity = v)) } }
+            SliderSettingRow(
+                title = "Highlight Intensity",
+                valueLabel = "${(lg.highlightIntensity * 100f).roundToInt()}%",
+                value = lg.highlightIntensity,
+                valueRange = 0f..2.0f,
+                subtitle = "Controls specular light reflection & inner highlight"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(highlightIntensity = v)) } }
+            SliderSettingRow(
+                title = "Shadow Intensity",
+                valueLabel = "${(lg.shadowIntensity * 100f).roundToInt()}%",
+                value = lg.shadowIntensity,
+                valueRange = 0f..2.0f,
+                subtitle = "Adjusts natural floating depth shadows"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(shadowIntensity = v)) } }
+            SliderSettingRow(
+                title = "Glass Corner Radius",
+                valueLabel = "${lg.cornerRadiusDp} dp",
+                value = lg.cornerRadiusDp.toFloat(),
+                valueRange = 8f..36f,
+                subtitle = "Global rounding for unified glass cards & previews"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(cornerRadiusDp = v.roundToInt())) } }
+            SliderSettingRow(
+                title = "Animation Duration",
+                valueLabel = "${lg.animationDurationMs} ms",
+                value = lg.animationDurationMs.toFloat(),
+                valueRange = 80f..600f,
+                subtitle = "Smooth transition speed for blur & transparency changes"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(animationDurationMs = v.roundToInt())) } }
+            SliderSettingRow(
+                title = "Animation Intensity",
+                valueLabel = "${(lg.animationIntensity * 100f).roundToInt()}%",
+                value = lg.animationIntensity,
+                valueRange = 0f..1.5f,
+                subtitle = "Strength of glass press scale & transition motion"
+            ) { v -> onUpdate { it.copy(liquidGlassConfig = it.liquidGlassConfig.copy(animationIntensity = v)) } }
             Spacer(Modifier.height(10.dp))
             ToggleRow(
                 "Dynamic colors (Material You)",

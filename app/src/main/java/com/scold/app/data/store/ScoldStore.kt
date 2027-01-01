@@ -160,6 +160,34 @@ class ScoldStore(context: Context) {
     @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
     private fun sanitizeSettings(raw: ScoldSettings): ScoldSettings = runCatching {
         val def = ScoldSettings()
+        val rawLg = raw.liquidGlassConfig ?: com.scold.app.data.model.LiquidGlassSettings()
+        val defLg = com.scold.app.data.model.LiquidGlassSettings()
+        val cleanLg = rawLg.copy(
+            blurRadiusDp = if (rawLg.blurRadiusDp.isNaN() || rawLg.blurRadiusDp < 0f) defLg.blurRadiusDp
+                else rawLg.blurRadiusDp.coerceIn(0f, 40f),
+            transparency = if (rawLg.transparency.isNaN() || rawLg.transparency <= 0f) defLg.transparency
+                else rawLg.transparency.coerceIn(0.15f, 0.95f),
+            tintStrength = if (rawLg.tintStrength.isNaN() || rawLg.tintStrength < 0f) defLg.tintStrength
+                else rawLg.tintStrength.coerceIn(0f, 0.70f),
+            borderIntensity = if (rawLg.borderIntensity.isNaN() || rawLg.borderIntensity < 0f) defLg.borderIntensity
+                else rawLg.borderIntensity.coerceIn(0f, 2.0f),
+            highlightIntensity = if (rawLg.highlightIntensity.isNaN() || rawLg.highlightIntensity < 0f) defLg.highlightIntensity
+                else rawLg.highlightIntensity.coerceIn(0f, 2.0f),
+            shadowIntensity = if (rawLg.shadowIntensity.isNaN() || rawLg.shadowIntensity < 0f) defLg.shadowIntensity
+                else rawLg.shadowIntensity.coerceIn(0f, 2.0f),
+            cornerRadiusDp = if (rawLg.cornerRadiusDp <= 0) defLg.cornerRadiusDp
+                else rawLg.cornerRadiusDp.coerceIn(8, 36),
+            animationDurationMs = if (rawLg.animationDurationMs <= 0) defLg.animationDurationMs
+                else rawLg.animationDurationMs.coerceIn(80, 600),
+            animationIntensity = if (rawLg.animationIntensity.isNaN() || rawLg.animationIntensity < 0f) defLg.animationIntensity
+                else rawLg.animationIntensity.coerceIn(0f, 1.5f),
+            renderQuality = rawLg.renderQuality?.takeIf {
+                it in setOf("High Quality", "Balanced", "Performance", "Battery Saver")
+            } ?: defLg.renderQuality,
+            themeMode = rawLg.themeMode?.takeIf {
+                it in setOf("Auto", "Light", "Dark")
+            } ?: defLg.themeMode
+        )
         raw.copy(
             themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
@@ -170,6 +198,7 @@ class ScoldStore(context: Context) {
             glowIntensity = raw.glowIntensity.coerceIn(0f, 2.0f),
             glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
                 else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
+            liquidGlassConfig = cleanLg,
             dockStyle = raw.dockStyle?.takeIf {
                 it in setOf(
                     "Floating Pill", "Unified Bar", "Full Width", "Minimal",
