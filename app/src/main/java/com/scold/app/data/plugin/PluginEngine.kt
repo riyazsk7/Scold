@@ -185,6 +185,7 @@ class PluginEngine(
                         }
                     }
 
+                    val dexPaths = mutableListOf<String>()
                     if (!dexFile.exists() || dexFile.length() == 0L) {
                         val tmpDex = File(dexCacheDir, "$safeKey.dex.tmp")
                         try {
@@ -214,9 +215,37 @@ class PluginEngine(
                     }
                     // Android 14+ W^X enforces read-only DEX files on every load
                     dexFile.setReadOnly()
+                    dexPaths.add(dexFile.absolutePath)
+
+                    // Extract any secondary DEX files (classes2.dex, etc.) if present in multi-dex extensions
+                    runCatching {
+                        ZipFile(cs3File).use { zip ->
+                            var dexIdx = 2
+                            while (true) {
+                                val entry = zip.getEntry("classes$dexIdx.dex") ?: break
+                                val extraDex = File(dexCacheDir, "${safeKey}_$dexIdx.dex")
+                                if (!extraDex.exists() || extraDex.length() == 0L) {
+                                    val tmpExtra = File(dexCacheDir, "${safeKey}_$dexIdx.dex.tmp")
+                                    zip.getInputStream(entry).use { input ->
+                                        FileOutputStream(tmpExtra).use { output ->
+                                            input.copyTo(output)
+                                        }
+                                    }
+                                    tmpExtra.setReadOnly()
+                                    if (!tmpExtra.renameTo(extraDex)) {
+                                        tmpExtra.copyTo(extraDex, overwrite = true)
+                                        tmpExtra.delete()
+                                    }
+                                }
+                                extraDex.setReadOnly()
+                                dexPaths.add(extraDex.absolutePath)
+                                dexIdx++
+                            }
+                        }
+                    }
 
                     val classLoader = DexClassLoader(
-                        dexFile.absolutePath,
+                        dexPaths.joinToString(File.pathSeparator),
                         optDir.absolutePath,
                         null,
                         context.classLoader
@@ -317,7 +346,15 @@ class PluginEngine(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
-                    Result.failure(t)
+                    Log.e(tag, "Failed to load extension ${installed.name} (v${installed.version})", t)
+                    val friendly = when (t) {
+                        is NoClassDefFoundError -> "Missing runtime class: ${t.message ?: t.javaClass.simpleName}"
+                        is ClassNotFoundException -> "Class not found: ${t.message ?: t.javaClass.simpleName}"
+                        is VerifyError -> "Incompatible extension bytecode: ${t.message ?: "verification failed"}"
+                        is LinkageError -> "Extension linkage error: ${t.message ?: t.javaClass.simpleName}"
+                        else -> t.message ?: t.javaClass.simpleName
+                    }
+                    Result.failure(IllegalStateException(friendly, t))
                 }
             }
         }

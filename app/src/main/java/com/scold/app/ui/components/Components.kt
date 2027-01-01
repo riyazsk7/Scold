@@ -188,21 +188,32 @@ fun GlassCircleButton(
 }
 
 /**
- * Upgrades known low-resolution poster/backdrop thumbnail URLs (TMDB, MetaHub, TVmaze)
- * to crisp high-definition variants without altering custom provider URLs.
+ * Selects appropriate high-clarity thumbnail dimensions for known CDNs (TMDB, MetaHub)
+ * based on target [sizePx] instead of downloading multi-megabyte `/original/` assets for small posters.
  */
-fun upgradeArtworkUrl(raw: String?): String? {
+fun upgradeArtworkUrl(raw: String?, sizePx: Int? = null): String? {
     val url = raw?.trim().orEmpty()
     if (url.isBlank()) return null
+    val target = sizePx?.takeIf { it > 0 } ?: 440
     return when {
-        url.contains("image.tmdb.org/t/p/") ->
-            url.replace(Regex("/t/p/(w92|w154|w185|w300|w342|w500|w780)/"), "/t/p/original/")
-        url.contains("images.metahub.space/poster/small/") ->
-            url.replace("/poster/small/", "/poster/medium/")
-        url.contains("images.metahub.space/background/small/") ->
-            url.replace("/background/small/", "/background/large/")
-        url.contains("images.metahub.space/background/medium/") ->
-            url.replace("/background/medium/", "/background/large/")
+        url.contains("image.tmdb.org/t/p/") -> {
+            val tmdbSize = when {
+                target <= 220 -> "w185"
+                target <= 420 -> "w342"
+                target <= 640 -> "w500"
+                target <= 1000 -> "w780"
+                else -> "w1280"
+            }
+            url.replace(Regex("/t/p/(w92|w154|w185|w300|w342|w500|w780|w1280|original)/"), "/t/p/$tmdbSize/")
+        }
+        url.contains("images.metahub.space/poster/") -> {
+            val mhSize = if (target <= 300) "small" else if (target <= 700) "medium" else "large"
+            url.replace(Regex("/poster/(small|medium|large)/"), "/poster/$mhSize/")
+        }
+        url.contains("images.metahub.space/background/") -> {
+            val mhSize = if (target <= 640) "medium" else "large"
+            url.replace(Regex("/background/(small|medium|large)/"), "/background/$mhSize/")
+        }
         url.startsWith("//") -> "https:$url"
         else -> url
     }
@@ -219,8 +230,11 @@ fun ScoldImage(
     sizePx: Int? = null
 ) {
     val context = LocalContext.current
-    val resolvedUrl = remember(url) { upgradeArtworkUrl(url) }
-    if (resolvedUrl.isNullOrBlank()) {
+    val decodeCap = sizePx?.takeIf { it > 0 } ?: 440
+    val resolvedUrl = remember(url, decodeCap) { upgradeArtworkUrl(url, decodeCap) }
+    var loadFailed by remember(resolvedUrl) { mutableStateOf(false) }
+
+    if (resolvedUrl.isNullOrBlank() || loadFailed) {
         Box(
             modifier = modifier.background(ScoldColors.SurfaceElevated),
             contentAlignment = Alignment.Center
@@ -228,20 +242,26 @@ fun ScoldImage(
             Icon(
                 imageVector = Icons.Rounded.Movie,
                 contentDescription = null,
-                tint = ScoldColors.TextMuted.copy(alpha = 0.55f),
-                modifier = Modifier.size(28.dp)
+                tint = ScoldColors.TextMuted.copy(alpha = 0.50f),
+                modifier = Modifier.size(26.dp)
             )
         }
     } else {
-        val request = remember(resolvedUrl, headers, sizePx) {
+        val cacheKey = remember(resolvedUrl, decodeCap) { "$resolvedUrl#$decodeCap" }
+        val request = remember(resolvedUrl, headers, decodeCap, cacheKey) {
             ImageRequest.Builder(context)
                 .data(resolvedUrl)
+                .memoryCacheKey(cacheKey)
+                .diskCacheKey(resolvedUrl)
+                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                .networkCachePolicy(coil.request.CachePolicy.ENABLED)
                 .crossfade(false)
                 .precision(coil.size.Precision.INEXACT)
                 .allowHardware(true)
+                .allowRgb565(true)
+                .size(decodeCap)
                 .apply {
-                    val decodeCap = sizePx?.takeIf { it > 0 } ?: 720
-                    size(decodeCap)
                     if (headers.isNotEmpty()) {
                         headers.forEach { (k, v) ->
                             if (k.isNotBlank() && v.isNotBlank()) addHeader(k, v)
@@ -255,6 +275,7 @@ fun ScoldImage(
             contentDescription = contentDescription,
             contentScale = contentScale,
             alignment = alignment,
+            onError = { loadFailed = true },
             modifier = modifier.background(ScoldColors.SurfaceElevated)
         )
     }

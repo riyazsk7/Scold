@@ -337,12 +337,20 @@ internal fun PlayerSidebarOverlay(
                 )
         ) {
             val tab = activeTab ?: PlayerMenuTab.Quality
+            val isSourcesLoading = request.isLoadingStreams ||
+                request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
+            val dedupedStreams = remember(request.preloadedStreams) {
+                request.preloadedStreams.distinctBy { it.url.trim().trimEnd('/') }
+            }
             val countLabel = when (tab) {
                 PlayerMenuTab.Quality -> {
-                    val tiers = request.preloadedStreams.map { it.qualityLabel }.distinct().size
-                    "$tiers tier${if (tiers == 1) "" else "s"}"
+                    val tiers = dedupedStreams.map { it.qualityLabel }.distinct().size
+                    if (isSourcesLoading && tiers == 0) "Loading…" else "$tiers tier${if (tiers == 1) "" else "s"}"
                 }
-                PlayerMenuTab.Sources -> "${request.preloadedStreams.size} source${if (request.preloadedStreams.size == 1) "" else "s"}"
+                PlayerMenuTab.Sources -> {
+                    if (isSourcesLoading) "${dedupedStreams.size} found…"
+                    else "${dedupedStreams.size} source${if (dedupedStreams.size == 1) "" else "s"}"
+                }
                 PlayerMenuTab.Episodes -> "${request.allEpisodes.size} ep${if (request.allEpisodes.size == 1) "" else "s"}"
                 PlayerMenuTab.Subtitles -> "${request.preloadedSubtitles.size} track${if (request.preloadedSubtitles.size == 1) "" else "s"}"
                 PlayerMenuTab.Audio -> "${audioTracks.size.coerceAtLeast(1)} track${if (audioTracks.size <= 1) "" else "s"}"
@@ -771,6 +779,36 @@ internal fun PlayerSidebarOverlay(
                                 }
 
                                 Column(modifier = Modifier.fillMaxSize()) {
+                                    // Live source discovery indicator while providers are still resolving
+                                    if (isSourcesLoading) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(accent.copy(alpha = if (isLight) 0.12f else 0.18f), RoundedCornerShape(12.dp))
+                                                .border(0.7.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            androidx.compose.material3.CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                strokeWidth = 2.dp,
+                                                color = accentBright
+                                            )
+                                            Text(
+                                                text = if (dedupedStreams.isEmpty()) "Discovering all available sources…"
+                                                else "Loading remaining sources… (${dedupedStreams.size} found)",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
                                     // Source Category Filter Chips
                                     if (categories.size > 1) {
                                         LazyRow(
@@ -846,7 +884,15 @@ internal fun PlayerSidebarOverlay(
                                         filteredWithIndex.map { it.value.qualityLabel }.distinct().size > 1
 
                                     if (filteredWithIndex.isEmpty()) {
-                                        SidebarEmptyState("No sources match \"$selectedCategory\".")
+                                        val emptyMessage = when {
+                                            isSourcesLoading -> "Fetching sources from providers…"
+                                            request.sourceLoadState == com.scold.app.data.model.SourceLoadState.ERROR ->
+                                                request.streamLoadError ?: "Failed to load sources."
+                                            request.preloadedStreams.isEmpty() ->
+                                                request.streamLoadError ?: "No playable sources found for this episode."
+                                            else -> "No sources match \"$selectedCategory\"."
+                                        }
+                                        SidebarEmptyState(emptyMessage)
                                     } else {
                                         LazyColumn(
                                             state = sourcesListState,

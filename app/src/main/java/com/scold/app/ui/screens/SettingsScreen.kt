@@ -297,6 +297,7 @@ private val ALL_SETTING_ENTRIES = listOf(
     SettingSearchEntry("Header Brand Logo", SettingsSection.Appearance, "header brand logo wordmark mark", "Header Brand Logo"),
     SettingSearchEntry("Reload / Loading Icon Style", SettingsSection.Appearance, "reload loading spinner icon animation pull refresh", "Pull-to-Refresh Icon"),
     SettingSearchEntry("Startup Animation Style", SettingsSection.Appearance, "startup splash intro launch opening animation preview", "Opening Animation"),
+    SettingSearchEntry("App Icon (Multiple Launcher Icons)", SettingsSection.Appearance, "app icon launcher logo style amoled crimson gold arctic violet", "App Icon"),
     // Dock & Navigation
     SettingSearchEntry("Dock Style", SettingsSection.Dock, "dock pill bar unified minimal split capsule cyber soft glass floating tray", "Style & Indicator"),
     SettingSearchEntry("Dock Size", SettingsSection.Dock, "dock size compact standard large", "Style & Indicator"),
@@ -1328,6 +1329,7 @@ private fun AppearanceSectionContent(
     onUpdate: ((ScoldSettings) -> ScoldSettings) -> Unit,
     onPreviewStartupAnimation: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("UI Surface Theme") {
             Text(
@@ -1520,8 +1522,17 @@ private fun AppearanceSectionContent(
                     contentAlignment = Alignment.Center
                 ) {
                     if (previewModel != null) {
+                        val previewReq = remember(previewModel) {
+                            coil.request.ImageRequest.Builder(context)
+                                .data(previewModel)
+                                .size(540)
+                                .precision(coil.size.Precision.INEXACT)
+                                .allowHardware(true)
+                                .allowRgb565(true)
+                                .build()
+                        }
                         coil.compose.AsyncImage(
-                            model = previewModel,
+                            model = previewReq,
                             contentDescription = "Background preview",
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier
@@ -1583,6 +1594,15 @@ private fun AppearanceSectionContent(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(popularArtUrls) { idx, artUrl ->
                             val selected = (s.appBgPopularIndex % popularArtUrls.size) == idx
+                            val thumbReq = remember(artUrl) {
+                                coil.request.ImageRequest.Builder(context)
+                                    .data(com.scold.app.ui.components.upgradeArtworkUrl(artUrl, 200))
+                                    .size(200)
+                                    .precision(coil.size.Precision.INEXACT)
+                                    .allowHardware(true)
+                                    .allowRgb565(true)
+                                    .build()
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(width = 66.dp, height = 44.dp)
@@ -1595,7 +1615,7 @@ private fun AppearanceSectionContent(
                                     .clickable { onUpdate { it.copy(appBgPopularIndex = idx) } }
                             ) {
                                 coil.compose.AsyncImage(
-                                    model = artUrl,
+                                    model = thumbReq,
                                     contentDescription = null,
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -2100,6 +2120,162 @@ private fun AppearanceSectionContent(
                 }
             }
         }
+
+        SettingsCard("App Icon") {
+            Text(
+                "Choose a launcher icon style for Scold. Switching preserves all app data and settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            val iconOptions = com.scold.app.data.icon.AppIconManager.options
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                iconOptions.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { opt ->
+                            val selected = s.appIcon.equals(opt.id, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (selected) ScoldColors.Crimson.copy(alpha = if (ScoldColors.isLightMode) 0.14f else 0.18f)
+                                        else ScoldColors.SurfaceElevated.copy(alpha = 0.65f),
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .border(
+                                        width = if (selected) 1.6.dp else 0.8.dp,
+                                        color = if (selected) ScoldColors.Crimson else ScoldColors.Border,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable {
+                                        if (!selected) onUpdate { it.copy(appIcon = opt.id) }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ScoldAppIconPreview(
+                                    option = opt,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = opt.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = ScoldColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = opt.subtitle,
+                                        fontSize = 9.5.sp,
+                                        color = ScoldColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(ScoldColors.Crimson),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = ScoldColors.OnAccent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Some Android launchers cache icons and may take a few seconds to update your home screen.",
+                fontSize = 10.5.sp,
+                color = ScoldColors.TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScoldAppIconPreview(
+    option: com.scold.app.data.icon.AppIconOption,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+    ) {
+        val w = size.width
+        val h = size.height
+        val s = w / 108f
+        // Outer & inner adaptive background
+        drawRect(color = Color(option.bgBottomHex))
+        drawCircle(
+            color = Color(option.bgTopHex),
+            radius = 48f * s,
+            center = androidx.compose.ui.geometry.Offset(54f * s, 54f * s)
+        )
+        // Top ribbon bar
+        drawRoundRect(
+            color = Color(option.fgTopHex),
+            topLeft = androidx.compose.ui.geometry.Offset(30f * s, 32f * s),
+            size = androidx.compose.ui.geometry.Size(46f * s, 14f * s),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * s, 4f * s)
+        )
+        drawRoundRect(
+            color = Color(option.fgTopHex),
+            topLeft = androidx.compose.ui.geometry.Offset(30f * s, 36f * s),
+            size = androidx.compose.ui.geometry.Size(12f * s, 18f * s),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * s, 4f * s)
+        )
+        // Diagonal ribbon spine
+        val spine = androidx.compose.ui.graphics.Path().apply {
+            moveTo(34f * s, 44f * s)
+            lineTo(74f * s, 56f * s)
+            lineTo(74f * s, 66f * s)
+            lineTo(34f * s, 54f * s)
+            close()
+        }
+        drawPath(path = spine, color = Color(option.fgMidHex))
+        // Bottom ribbon bar
+        drawRoundRect(
+            color = Color(option.fgBottomHex),
+            topLeft = androidx.compose.ui.geometry.Offset(32f * s, 62f * s),
+            size = androidx.compose.ui.geometry.Size(46f * s, 14f * s),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * s, 4f * s)
+        )
+        drawRoundRect(
+            color = Color(option.fgBottomHex),
+            topLeft = androidx.compose.ui.geometry.Offset(66f * s, 54f * s),
+            size = androidx.compose.ui.geometry.Size(12f * s, 18f * s),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * s, 4f * s)
+        )
+        // Center play triangle accent
+        val play = androidx.compose.ui.graphics.Path().apply {
+            moveTo(50f * s, 48.5f * s)
+            lineTo(59f * s, 54f * s)
+            lineTo(50f * s, 59.5f * s)
+            close()
+        }
+        drawPath(path = play, color = Color(option.playAccentHex).copy(alpha = 0.92f))
     }
 }
 

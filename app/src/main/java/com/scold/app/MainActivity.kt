@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -117,7 +117,7 @@ enum class ScoldTab(
 
 private enum class SubOverlay { None, Repos, Settings, Profile }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     private val viewModel: ScoldViewModel by viewModels()
     private val isInPipModeState = androidx.compose.runtime.mutableStateOf(false)
 
@@ -406,8 +406,19 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 val bgAlpha = state.settings.appBgOpacity.coerceIn(0.05f, 0.85f)
                 val bgDim = state.settings.appBgDimAlpha.coerceIn(0f, 0.90f)
                 Box(modifier = Modifier.fillMaxSize()) {
+                    val bgRequest = remember(bgSource) {
+                        coil.request.ImageRequest.Builder(context)
+                            .data(bgSource)
+                            .size(960)
+                            .precision(coil.size.Precision.INEXACT)
+                            .allowHardware(true)
+                            .allowRgb565(true)
+                            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .build()
+                    }
                     coil.compose.AsyncImage(
-                        model = bgSource,
+                        model = bgRequest,
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier
@@ -950,7 +961,18 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     }
                 },
                 confirmButton = {
-                    if (prompt.availableStreams.isNotEmpty()) {
+                    if (prompt.availableStreams.isNotEmpty() && prompt.isEpisodeChange) {
+                        Button(
+                            onClick = viewModel::openSourcePickerFromPrompt,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF07080B)
+                            )
+                        ) {
+                            Text("Choose Source", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    } else if (prompt.availableStreams.isNotEmpty()) {
                         Button(
                             onClick = viewModel::acceptBestAvailableFromPrompt,
                             shape = CircleShape,
