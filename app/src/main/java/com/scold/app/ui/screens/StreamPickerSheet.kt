@@ -235,9 +235,32 @@ internal fun StreamPickerBottomSheet(
         }
     }
 
-    var selectedCategory by remember(streams) { mutableStateOf("All") }
-    var sortField by remember(streams) { mutableStateOf(StreamSortField.Quality) }
-    var sortDescending by remember(streams) { mutableStateOf(true) }
+    val persistedPickerSettings = remember { com.scold.app.ScoldApp.instance.store.loadSettings() }
+    var selectedCategory by remember { mutableStateOf(persistedPickerSettings.lastStreamPickerCategory.ifBlank { "All" }) }
+    var sortField by remember {
+        mutableStateOf(
+            if (persistedPickerSettings.lastStreamPickerSort.equals("Size", ignoreCase = true)) StreamSortField.Size
+            else StreamSortField.Quality
+        )
+    }
+    var sortDescending by remember { mutableStateOf(persistedPickerSettings.lastStreamPickerSortDesc) }
+    LaunchedEffect(selectedCategory, sortField, sortDescending) {
+        val store = com.scold.app.ScoldApp.instance.store
+        val cur = store.loadSettings()
+        val sortStr = if (sortField == StreamSortField.Size) "Size" else "Quality"
+        if (cur.lastStreamPickerCategory != selectedCategory ||
+            cur.lastStreamPickerSort != sortStr ||
+            cur.lastStreamPickerSortDesc != sortDescending
+        ) {
+            store.saveSettings(
+                cur.copy(
+                    lastStreamPickerCategory = selectedCategory,
+                    lastStreamPickerSort = sortStr,
+                    lastStreamPickerSortDesc = sortDescending
+                )
+            )
+        }
+    }
 
     val directCount = remember(streams) { streams.count { isDirectStream(it) } }
     val hlsCount = remember(streams) { streams.count { it.isM3u8 } }

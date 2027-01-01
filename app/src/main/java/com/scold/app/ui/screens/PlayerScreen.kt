@@ -440,14 +440,17 @@ fun PlayerOverlay(
 
     val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, trackSelector) {
         val (minBuf, maxBuf, startBuf, rebuf) = when (settings.bufferingProfile) {
-            "Low Latency" -> listOf(8_000, 35_000, 1_200, 2_500)
-            "Smooth" -> listOf(30_000, 120_000, 2_500, 4_500)
-            else -> listOf(20_000, 80_000, 1_500, 3_500)
+            "Low Latency" -> listOf(8_000, 45_000, 800, 1_800)
+            "Smooth" -> listOf(35_000, 140_000, 1_400, 3_000)
+            else -> listOf(22_000, 110_000, 1_000, 2_200)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
-            .setBackBuffer(15_000, true)
+            .setBackBuffer(20_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateEstimate(50_000_000L)
             .build()
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -458,6 +461,7 @@ fun PlayerOverlay(
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+            .setBandwidthMeter(bandwidthMeter)
             .build().apply {
                 playWhenReady = true
                 playbackParameters = PlaybackParameters(settings.defaultPlaybackSpeed)
@@ -467,7 +471,6 @@ fun PlayerOverlay(
     val extractorsFactory = remember {
         DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
@@ -528,7 +531,7 @@ fun PlayerOverlay(
         } else {
             val clamped = if (dur > 0L) rawTargetMs.coerceIn(0L, dur) else rawTargetMs.coerceAtLeast(0L)
             lastSeekTargetMs = clamped
-            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 900L
+            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 3_500L
             positionMs = clamped
             exoPlayer.seekTo(clamped)
             if (readyEpisodeKey == currentEpisodeKey && dur > 0L) {
@@ -1791,6 +1794,8 @@ fun PlayerOverlay(
 
             @Composable
             fun ActionIconWithOptionalLabel(id: String, @Suppress("UNUSED_PARAMETER") forceLabel: Boolean = false) {
+                if (id == "episodes" && request.allEpisodes.isEmpty()) return
+                if (id == "next" && request.allEpisodes.isEmpty() && request.nextEpisode == null) return
                 PlayerActionRegistry.get(id)?.let { spec ->
                     Box(
                         contentAlignment = Alignment.Center,
@@ -2619,7 +2624,8 @@ fun PlayerOverlay(
             onSelectTab = { activeMenuTab = it },
             onClose = { activeMenuTab = null },
             onSelectAutoQuality = {
-                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
+                val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val curDur = safePlayerDurationMs()
                 autoQualityMode = true
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2634,12 +2640,15 @@ fun PlayerOverlay(
                 playerError = null
                 bufferingStalled = false
                 activeStreamIndex = 0
-                activeStreamUrl = request.preloadedStreams.firstOrNull()?.url
-                request.preloadedStreams.firstOrNull()?.let { onSourceSelected(request, it) }
+                val first = request.preloadedStreams.firstOrNull()
+                activeStreamUrl = first?.url
                 activeMenuTab = null
+                saveCurrentProgressSafe(request, curPos, curDur, true)
+                first?.let { onSourceSelected(request, it) }
             },
             onSelectQualityGroup = { firstIdx, stream ->
-                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
+                val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val curDur = safePlayerDurationMs()
                 autoQualityMode = false
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2655,11 +2664,13 @@ fun PlayerOverlay(
                 bufferingStalled = false
                 activeStreamIndex = firstIdx
                 activeStreamUrl = stream.url
-                onSourceSelected(request, stream)
                 activeMenuTab = null
+                saveCurrentProgressSafe(request, curPos, curDur, true)
+                onSourceSelected(request, stream)
             },
             onSelectSource = { idx, stream ->
-                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
+                val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val curDur = safePlayerDurationMs()
                 autoQualityMode = false
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -2675,8 +2686,9 @@ fun PlayerOverlay(
                 bufferingStalled = false
                 activeStreamIndex = idx
                 activeStreamUrl = stream.url
-                onSourceSelected(request, stream)
                 activeMenuTab = null
+                saveCurrentProgressSafe(request, curPos, curDur, true)
+                onSourceSelected(request, stream)
             },
             onSelectEpisode = { ep ->
                 val selected = ep.season == request.season &&

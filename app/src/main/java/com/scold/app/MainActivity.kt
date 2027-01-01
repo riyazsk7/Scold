@@ -268,6 +268,12 @@ class MainActivity : AppCompatActivity() {
             viewModel.addRepository(data)
         } else if (data.startsWith("stremio://", ignoreCase = true)) {
             viewModel.addStremioAddon(data)
+        } else if (data.startsWith("scold://tmdb-auth", ignoreCase = true)) {
+            val uri = intent.data
+            val approved = uri?.getQueryParameter("approved")?.equals("true", ignoreCase = true) == true
+            val denied = uri?.getQueryParameter("denied")?.equals("true", ignoreCase = true) == true
+            val token = uri?.getQueryParameter("request_token").orEmpty()
+            viewModel.completeTmdbBrowserAuth(token = token, approved = approved, denied = denied)
         }
     }
 }

@@ -678,7 +678,16 @@ data class ScoldSettings(
     val appIcon: String = "Default",
     // 13. Home Source Persistence
     val defaultHomeSource: String = "All",
-    val lastHomeSource: String = ""
+    val lastHomeSource: String = "",
+    // 14. TMDB Browser Auth
+    val tmdbSessionId: String = "",
+    val tmdbAccountName: String = "",
+    // 15. Persisted Download & Stream Picker Options
+    val lastDownloadQuality: String = "Auto",
+    val lastDownloadSource: String = "Auto",
+    val lastStreamPickerCategory: String = "All",
+    val lastStreamPickerSort: String = "Quality",
+    val lastStreamPickerSortDesc: Boolean = true
 ) {
     companion object {
         const val TMDB_SOURCE = "TMDB"

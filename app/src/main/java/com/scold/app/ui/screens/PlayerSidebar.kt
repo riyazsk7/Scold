@@ -341,7 +341,7 @@ internal fun PlayerSidebarOverlay(
             val isSourcesLoading = request.isLoadingStreams ||
                 request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
             val dedupedStreams = remember(request.preloadedStreams) {
-                request.preloadedStreams.distinctBy { it.url.trim().trimEnd('/') }
+                com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(request.preloadedStreams)
             }
             val countLabel = when (tab) {
                 PlayerMenuTab.Quality -> {
@@ -358,7 +358,14 @@ internal fun PlayerSidebarOverlay(
                 PlayerMenuTab.More -> "Controls"
             }
 
-            val visibleTabs = PlayerMenuTab.entries
+            val visibleTabs = remember(request.allEpisodes.isNotEmpty()) {
+                if (request.allEpisodes.isNotEmpty()) PlayerMenuTab.entries
+                else PlayerMenuTab.entries.filterNot { it == PlayerMenuTab.Episodes }
+            }
+            val effectiveTab = if (tab !in visibleTabs) PlayerMenuTab.Quality else tab
+            LaunchedEffect(tab, visibleTabs) {
+                if (tab !in visibleTabs) onSelectTab(PlayerMenuTab.Quality)
+            }
 
             Column(
                 modifier = Modifier
@@ -381,7 +388,7 @@ internal fun PlayerSidebarOverlay(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // 1. Floating Icon-Only Theme-Adaptive Glass Tab Bar with iOS Finger-Slide Capsule
-                val selectedIdx = visibleTabs.indexOf(tab).coerceAtLeast(0)
+                val selectedIdx = visibleTabs.indexOf(effectiveTab).coerceAtLeast(0)
                 var isDraggingTab by remember { mutableStateOf(false) }
                 var dragTabPos by remember { mutableFloatStateOf(selectedIdx.toFloat()) }
                 val haptics = LocalHapticFeedback.current
@@ -709,7 +716,7 @@ internal fun PlayerSidebarOverlay(
                         HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.65f), thickness = 0.7.dp)
 
                         // Tab Body
-                        when (tab) {
+                        when (effectiveTab) {
                             PlayerMenuTab.Quality -> {
                                 val grouped = remember(request.preloadedStreams) {
                                     request.preloadedStreams

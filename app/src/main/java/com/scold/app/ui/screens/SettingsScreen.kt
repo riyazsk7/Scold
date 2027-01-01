@@ -3595,14 +3595,106 @@ private fun HomeScreenSectionContent(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "TMDB API Key / Token",
+                "TMDB Connection",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ScoldColors.TextPrimary
             )
             Text(
-                "Required for The Movie Database home catalog. Supports free TMDB v3 API key or v4 Read Access Token.",
+                "Primary: Connect your TMDB account in browser. Secondary: Paste a v3 API key or v4 Read Access Token.",
                 fontSize = 10.5.sp,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val isTmdbConnected = s.tmdbSessionId.isNotBlank()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        if (s.tmdbApiKey.isNotBlank()) {
+                            scope.launch {
+                                val res = com.scold.app.ScoldApp.instance.metadataEnricher
+                                    .createTmdbRequestToken(s.tmdbApiKey)
+                                res.onSuccess { token ->
+                                    val authUrl = "https://www.themoviedb.org/authenticate/$token?redirect_to=scold://tmdb-auth"
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(authUrl)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }.onFailure {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://www.themoviedb.org/settings/api")
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://www.themoviedb.org/settings/api")
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF01B4E4),
+                        contentColor = Color(0xFF0D253F)
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isTmdbConnected) {
+                            "Connected${s.tmdbAccountName.takeIf { it.isNotBlank() }?.let { " (@$it)" }.orEmpty()}"
+                        } else if (s.tmdbApiKey.isNotBlank()) {
+                            "Connect via Browser"
+                        } else {
+                            "Open TMDB in Browser"
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isTmdbConnected) {
+                    OutlinedButton(
+                        onClick = {
+                            onUpdate { it.copy(tmdbSessionId = "", tmdbAccountName = "") }
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Disconnect", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Option 2: API Key / v4 Read Access Token",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = ScoldColors.TextSecondary
             )
             Spacer(Modifier.height(6.dp))

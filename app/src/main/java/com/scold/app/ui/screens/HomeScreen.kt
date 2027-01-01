@@ -1050,6 +1050,23 @@ fun HomeScreen(
                                             modifier = Modifier.size((14.5f * pScale).dp)
                                         )
                                     }
+                                } else if (state.selectedHomeProvider.equals(com.scold.app.data.model.ScoldSettings.TMDB_SOURCE, ignoreCase = true)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = (32f * pScale).dp, height = pillIconBox)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF0D253F)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.foundation.Image(
+                                            painter = androidx.compose.ui.res.painterResource(com.scold.app.R.drawable.ic_tmdb_logo),
+                                            contentDescription = "TMDB",
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 3.dp, vertical = 2.dp),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                        )
+                                    }
                                 } else {
                                     com.scold.app.ui.components.ProviderPngIcon(
                                         iconUrl = activeSourceIconUrl,

@@ -295,14 +295,17 @@ fun DetailsOverlay(
                 )
                 val inMyList = state.myList.any { it.id == mediaId }
                 val cwItem = state.continueWatching.firstOrNull { it.id == mediaId }
-                val hasEpisodes = details.episodes.isNotEmpty()
+                val playableEpisodes = remember(details.episodes) {
+                    details.episodes.filter { it.data.isNotBlank() }
+                }
+                val hasEpisodes = playableEpisodes.isNotEmpty()
                 val castMembers = remember(details.castMembers, details.cast) {
                     if (details.castMembers.isNotEmpty()) details.castMembers
                     else details.cast.map { CastMember(name = it, role = "Cast") }
                 }
                 val hasCast = castMembers.isNotEmpty()
-                val seasons = remember(details.episodes) {
-                    details.episodes.map { it.season }.distinct().sorted()
+                val seasons = remember(playableEpisodes) {
+                    playableEpisodes.map { it.season }.distinct().sorted()
                 }
                 var selectedSeason by remember(seasons) {
                     mutableIntStateOf(cwItem?.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1)
@@ -349,20 +352,20 @@ fun DetailsOverlay(
                     }
                 }
 
-                val visibleEpisodes = remember(details.episodes, selectedSeason, reverseEpisodes) {
-                    val base = details.episodes.filter { it.season == selectedSeason }
+                val visibleEpisodes = remember(playableEpisodes, selectedSeason, reverseEpisodes) {
+                    val base = playableEpisodes.filter { it.season == selectedSeason }
                     if (reverseEpisodes) base.reversed() else base
                 }
 
-                val resumeEp = remember(details.episodes, cwItem) {
+                val resumeEp = remember(playableEpisodes, cwItem) {
                     if (cwItem?.episodeData != null) {
-                        details.episodes.firstOrNull { it.data == cwItem.episodeData }
+                        playableEpisodes.firstOrNull { it.data == cwItem.episodeData }
                     } else null
                 }
                 val primaryEp = if (details.movieDataUrl == null) {
-                    resumeEp ?: details.episodes.firstOrNull()
+                    resumeEp ?: playableEpisodes.firstOrNull()
                 } else null
-                val primaryData = primaryEp?.data ?: details.movieDataUrl ?: details.episodes.firstOrNull()?.data
+                val primaryData = primaryEp?.data ?: details.movieDataUrl ?: playableEpisodes.firstOrNull()?.data
 
                 val heroBackdrop = details.backgroundUrl ?: details.posterUrl
 
@@ -639,7 +642,7 @@ fun DetailsOverlay(
                                         }
                                     }
 
-                                    // Transparent crisp Title PNG Logo; bold text ONLY when PNG is unavailable
+                                    // Show only PNG title logo (no text title fallback on hero)
                                     ScoldLogoImage(
                                         url = details.logoUrl,
                                         title = details.title,
@@ -648,17 +651,7 @@ fun DetailsOverlay(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 38.dp, max = 68.dp),
-                                        fallback = {
-                                            Text(
-                                                text = details.title,
-                                                color = ScoldColors.TextPrimary,
-                                                fontSize = 22.sp,
-                                                lineHeight = 26.sp,
-                                                fontWeight = FontWeight.Black,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        fallback = {}
                                     )
                                 }
                             }
@@ -683,7 +676,7 @@ fun DetailsOverlay(
                                 add(
                                     Triple(
                                         Icons.Rounded.Tv,
-                                        "${details.episodes.size} eps",
+                                        "${playableEpisodes.size} eps",
                                         "${seasons.size} season${if (seasons.size == 1) "" else "s"}"
                                     )
                                 )
@@ -857,7 +850,7 @@ fun DetailsOverlay(
                                     icon = Icons.Rounded.Download,
                                     contentDescription = "Download",
                                     onClick = {
-                                        if (details.episodes.size > 1) {
+                                        if (playableEpisodes.size > 1) {
                                             showBatchDownloadSheet = true
                                         } else if (!primaryData.isNullOrBlank()) {
                                             onPlayClicked(details, primaryData, primaryEp, true, false)
@@ -1321,7 +1314,7 @@ fun DetailsOverlay(
                                                     border = BorderStroke(0.6.dp, ScoldColors.Border)
                                                 ) {
                                                     Text(
-                                                        text = "${seasons.size} Season${if (seasons.size == 1) "" else "s"} • ${details.episodes.size} Ep${if (details.episodes.size == 1) "" else "s"}",
+                                                        text = "${seasons.size} Season${if (seasons.size == 1) "" else "s"} • ${playableEpisodes.size} Ep${if (playableEpisodes.size == 1) "" else "s"}",
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Medium,
                                                         color = ScoldColors.TextSecondary,
@@ -1582,9 +1575,9 @@ fun DetailsOverlay(
                 }
 
                 // Slide-up Batch Episode Download Sheet (triggered ONLY by marked header Download icon)
-                if (showBatchDownloadSheet && details.episodes.isNotEmpty()) {
+                if (showBatchDownloadSheet && playableEpisodes.isNotEmpty()) {
                     BatchEpisodeDownloadSheet(
-                        details = details,
+                        details = details.copy(episodes = playableEpisodes),
                         existingDownloads = state.downloads,
                         onScanEpisodeStreams = onScanEpisodeStreams,
                         onConfirmBatchDownload = { eps, quality, source ->

@@ -297,7 +297,7 @@ class PluginEngine(
                     // so try Main thread first and fall back to IO if a plugin performs synchronous network I/O.
                     try {
                         val mainErr = try {
-                            withContext(Dispatchers.Main.immediate) {
+                            withContext(Dispatchers.Main) {
                                 if (basePlugin is Plugin) {
                                     basePlugin.load(loadContext)
                                 } else {

@@ -115,6 +115,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
 
     @Volatile
+    lateinit var downloadHttpClient: OkHttpClient
+        private set
+
+    @Volatile
     private var activeUserAgent: String = ScoldSettings.DEFAULT_USER_AGENT
 
     lateinit var store: ScoldStore
@@ -148,6 +152,14 @@ class ScoldApp : Application(), ImageLoaderFactory {
         maxRequests = 128
         maxRequestsPerHost = 16
     }
+    private val playerDispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 16
+    }
+    private val downloadDispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 16
+    }
     private val imageDispatcher = okhttp3.Dispatcher().apply {
         maxRequests = 32
         maxRequestsPerHost = 8
@@ -170,6 +182,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         httpClient = buildHttpClient(initialSettings)
         playerHttpClient = buildPlayerHttpClient(initialSettings)
         playerFallbackHttpClient = buildPlayerFallbackHttpClient(initialSettings)
+        downloadHttpClient = playerHttpClient.newBuilder()
+            .dispatcher(downloadDispatcher)
+            .connectionPool(sharedPool)
+            .build()
         cachedImageClient = buildImageHttpClient(httpClient)
         applyClientToCloudStream(httpClient)
 
@@ -190,7 +206,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         downloadManager = DownloadManager(
             context = this,
             store = store,
-            clientProvider = { playerHttpClient },
+            clientProvider = { downloadHttpClient },
             fallbackClientProvider = { playerFallbackHttpClient },
             userAgentProvider = { activeUserAgent }
         )
@@ -311,6 +327,10 @@ class ScoldApp : Application(), ImageLoaderFactory {
         httpClient = buildHttpClient(settings)
         playerHttpClient = buildPlayerHttpClient(settings)
         playerFallbackHttpClient = buildPlayerFallbackHttpClient(settings)
+        downloadHttpClient = playerHttpClient.newBuilder()
+            .dispatcher(downloadDispatcher)
+            .connectionPool(sharedPool)
+            .build()
         cachedImageClient = buildImageHttpClient(httpClient)
         applyClientToCloudStream(httpClient)
     }
@@ -364,6 +384,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         // Dedicated high-throughput streaming client: pooled HTTP/2 keep-alive connections,
         // strips foreign Referer/Origin/Cookie across cross-origin redirects to prevent CDN 403s.
         return OkHttpClient.Builder()
+            .dispatcher(playerDispatcher)
             .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
@@ -421,6 +442,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         // Cookie-free HTTP/1.1 client for strict Cloudflare/R2/Pixeldrain/workers.dev 401/403 recovery
         return OkHttpClient.Builder()
+            .dispatcher(playerDispatcher)
+            .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_1_1))
             .cookieJar(CookieJar.NO_COOKIES)
             .connectTimeout(timeout, TimeUnit.SECONDS)

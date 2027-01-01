@@ -198,6 +198,44 @@ class ScoldFixesTest {
         assertEquals("TMDB", com.scold.app.data.model.ScoldSettings.TMDB_SOURCE)
         assertEquals("All", defaults.defaultHomeSource)
         assertEquals("", defaults.lastHomeSource)
+        assertEquals("", defaults.tmdbSessionId)
+        assertEquals("Auto", defaults.lastDownloadQuality)
+        assertEquals("Auto", defaults.lastDownloadSource)
+        assertEquals("All", defaults.lastStreamPickerCategory)
+        assertEquals("Quality", defaults.lastStreamPickerSort)
+        assertTrue(defaults.lastStreamPickerSortDesc)
+    }
+
+    @Test
+    fun streamUrlHelper_dedupesIdenticalEntriesWithRotatedTokens() {
+        val a = StreamSource(
+            name = "Vidtube DUB",
+            source = "Vidtube",
+            url = "https://cdn.example.com/hls/abc/master.m3u8?token=aaa111&exp=1000",
+            quality = 480,
+            qualityLabel = "480p",
+            isM3u8 = true
+        )
+        val b = StreamSource(
+            name = "Vidtube DUB",
+            source = "Vidtube",
+            url = "https://cdn.example.com/hls/abc/master.m3u8?token=bbb222&exp=2000",
+            quality = 480,
+            qualityLabel = "480p",
+            isM3u8 = true
+        )
+        val c = StreamSource(
+            name = "Vidtube DUB",
+            source = "Vidtube",
+            url = "https://cdn.example.com/hls/abc/master.m3u8?token=ccc333&exp=3000",
+            quality = 1080,
+            qualityLabel = "1080p",
+            isM3u8 = true
+        )
+        val deduped = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(listOf(a, b, c))
+        assertEquals(2, deduped.size)
+        assertEquals("480p", deduped[0].qualityLabel)
+        assertEquals("1080p", deduped[1].qualityLabel)
     }
 }
 

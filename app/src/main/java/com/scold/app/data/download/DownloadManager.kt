@@ -14,13 +14,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlin.coroutines.coroutineContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,6 +35,8 @@ import java.io.RandomAccessFile
 import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Background offline video downloader for Scold.
@@ -351,6 +358,23 @@ class DownloadManager(
             response = executeWithHeaderFallback(client, item.streamUrl, item, 0L)
         }
 
+        // Fast-path: when starting fresh on a large server supporting byte-ranges, download in 4 parallel chunks
+        val acceptsRanges = response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
+        val totalLen = response.body.contentLength()
+        if (existingBytes == 0L && response.code == 200 && acceptsRanges && totalLen >= 8L * 1024L * 1024L) {
+            val probeOk = runCatching {
+                response.close()
+                downloadDirectParallel(client, item, target, totalLen, parts = 4)
+            }.isSuccess
+            if (probeOk) return
+            // Fallback seamlessly to single-stream download with 256KB buffer if parallel fails
+            runCatching { target.delete() }
+            executeWithHeaderFallback(client, item.streamUrl, item, 0L).use { freshResp ->
+                writeDirectStream(freshResp, target, item, 0L, resumed = false)
+            }
+            return
+        }
+
         response.use { resp ->
             val contentRangeHeader = resp.header("Content-Range")
             val rangeStartMatches = if (resp.code == 206 && existingBytes > 0L && !contentRangeHeader.isNullOrBlank()) {
@@ -369,6 +393,117 @@ class DownloadManager(
 
             val resumed = resp.code == 206 && existingBytes > 0L && rangeStartMatches
             writeDirectStream(resp, target, item, if (resumed) existingBytes else 0L, resumed)
+        }
+    }
+
+    private suspend fun downloadDirectParallel(
+        client: OkHttpClient,
+        item: DownloadItem,
+        target: File,
+        totalBytes: Long,
+        parts: Int
+    ) {
+        val partFiles = Array(parts) { idx -> File(downloadsRoot, "${item.id}.part$idx") }
+        val totalDownloaded = AtomicLong(0L)
+        val lastEmitMs = AtomicLong(System.currentTimeMillis())
+        val lastEmitBytes = AtomicLong(0L)
+        val chunkSize = (totalBytes + parts - 1) / parts
+
+        update(item.id) {
+            it.copy(localPath = target.absolutePath, bytesDownloaded = 0L, totalBytes = totalBytes)
+        }
+
+        try {
+            coroutineScope {
+                (0 until parts).map { idx ->
+                    async(Dispatchers.IO) {
+                        val start = idx * chunkSize
+                        val end = minOf(totalBytes - 1, (idx + 1) * chunkSize - 1)
+                        if (start > end) return@async
+                        val partFile = partFiles[idx]
+                        val req = Request.Builder()
+                            .url(item.streamUrl)
+                            .apply {
+                                val ua = userAgentProvider()
+                                item.headers.forEach { (k, v) ->
+                                    val clean = v.replace("\r", "").replace("\n", "").trim()
+                                    if (k.isNotBlank() && clean.isNotBlank()) header(k.trim(), clean)
+                                }
+                                if (item.referer.isNotBlank() && item.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                                    header("Referer", item.referer.trim())
+                                }
+                                if (item.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                                    header("User-Agent", ua)
+                                }
+                                header("Range", "bytes=$start-$end")
+                            }
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (resp.code != 206) {
+                                error("Server ignored Range request (HTTP ${resp.code})")
+                            }
+                            resp.body.byteStream().use { input ->
+                                FileOutputStream(partFile).use { out ->
+                                    val buf = ByteArray(256 * 1024)
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+                                        val read = input.read(buf)
+                                        if (read <= 0) break
+                                        out.write(buf, 0, read)
+                                        val cur = totalDownloaded.addAndGet(read.toLong())
+                                        val now = System.currentTimeMillis()
+                                        val prev = lastEmitMs.get()
+                                        if (now - prev >= 600L && lastEmitMs.compareAndSet(prev, now)) {
+                                            val prevBytes = lastEmitBytes.getAndSet(cur)
+                                            val speed = ((cur - prevBytes).coerceAtLeast(0L) * 1000L) / (now - prev).coerceAtLeast(1L)
+                                            update(item.id, persist = false) {
+                                                it.copy(
+                                                    bytesDownloaded = cur,
+                                                    totalBytes = totalBytes,
+                                                    speedBytesPerSec = speed
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            // Merge completed parts sequentially into target
+            FileOutputStream(target).use { out ->
+                val mergeBuf = ByteArray(512 * 1024)
+                for (part in partFiles) {
+                    if (!part.exists()) continue
+                    part.inputStream().use { input ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val r = input.read(mergeBuf)
+                            if (r <= 0) break
+                            out.write(mergeBuf, 0, r)
+                        }
+                    }
+                }
+            }
+            partFiles.forEach { runCatching { it.delete() } }
+
+            update(item.id) {
+                it.copy(
+                    localPath = target.absolutePath,
+                    bytesDownloaded = maxOf(target.length(), totalBytes),
+                    totalBytes = maxOf(target.length(), totalBytes),
+                    speedBytesPerSec = 0L,
+                    status = DownloadStatus.COMPLETED
+                )
+            }
+        } catch (ce: CancellationException) {
+            partFiles.forEach { runCatching { it.delete() } }
+            throw ce
+        } catch (t: Throwable) {
+            partFiles.forEach { runCatching { it.delete() } }
+            throw t
         }
     }
 
@@ -414,7 +549,7 @@ class DownloadManager(
         resp.body.byteStream().use { input ->
             RandomAccessFile(target, "rw").use { raf ->
                 if (resumed) raf.seek(startOffset) else raf.setLength(0L)
-                val buf = ByteArray(64 * 1024)
+                val buf = ByteArray(256 * 1024)
                 while (true) {
                     coroutineContext.ensureActive()
                     val read = input.read(buf)
@@ -423,7 +558,7 @@ class DownloadManager(
                     downloaded += read
                     bytesSinceEmit += read
                     val now = System.currentTimeMillis()
-                    if (now - lastEmit >= 650L) {
+                    if (now - lastEmit >= 600L) {
                         val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
                         update(item.id, persist = false) {
                             it.copy(
@@ -542,10 +677,10 @@ class DownloadManager(
         }
 
         val localPlaylist = File(dir, "playlist.m3u8")
-        var totalBytes = 0L
-        var doneCount = 0
-        var lastEmit = System.currentTimeMillis()
-        var bytesSinceEmit = 0L
+        val totalBytes = AtomicLong(0L)
+        val doneCount = AtomicInteger(0)
+        val lastEmitMs = AtomicLong(System.currentTimeMillis())
+        val lastEmitBytes = AtomicLong(0L)
 
         update(item.id) {
             it.copy(
@@ -555,84 +690,90 @@ class DownloadManager(
             )
         }
 
-        for ((idx, pair) in segmentEntries.withIndex()) {
-            val (localName, segUrl) = pair
-            coroutineContext.ensureActive()
-            val segFile = File(dir, localName)
-            if (segFile.exists() && segFile.length() > 0L) {
-                totalBytes += segFile.length()
-                doneCount++
-                continue
-            }
-            val partFile = File(dir, "$localName.part")
-            var segError: Throwable? = null
-            var segSuccess = false
-            for (attempt in 1..3) {
-                coroutineContext.ensureActive()
-                try {
-                    executeWithHeaderFallback(client, segUrl, item).use { resp ->
-                        if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $idx")
-                        resp.body.byteStream().use { input ->
-                            FileOutputStream(partFile).use { out ->
-                                val buf = ByteArray(32 * 1024)
-                                while (true) {
-                                    coroutineContext.ensureActive()
-                                    val read = input.read(buf)
-                                    if (read <= 0) break
-                                    out.write(buf, 0, read)
+        val segSemaphore = Semaphore(6)
+        coroutineScope {
+            segmentEntries.mapIndexed { idx, pair ->
+                async(Dispatchers.IO) {
+                    segSemaphore.withPermit {
+                        val (localName, segUrl) = pair
+                        coroutineContext.ensureActive()
+                        val segFile = File(dir, localName)
+                        if (segFile.exists() && segFile.length() > 0L) {
+                            totalBytes.addAndGet(segFile.length())
+                            doneCount.incrementAndGet()
+                            return@withPermit
+                        }
+                        val partFile = File(dir, "$localName.part")
+                        var segError: Throwable? = null
+                        var segSuccess = false
+                        for (attempt in 1..3) {
+                            coroutineContext.ensureActive()
+                            try {
+                                executeWithHeaderFallback(client, segUrl, item).use { resp ->
+                                    if (!resp.isSuccessful) error("HTTP ${resp.code} on segment $idx")
+                                    resp.body.byteStream().use { input ->
+                                        FileOutputStream(partFile).use { out ->
+                                            val buf = ByteArray(64 * 1024)
+                                            while (true) {
+                                                coroutineContext.ensureActive()
+                                                val read = input.read(buf)
+                                                if (read <= 0) break
+                                                out.write(buf, 0, read)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!partFile.renameTo(segFile)) {
+                                    partFile.copyTo(segFile, overwrite = true)
+                                    partFile.delete()
+                                }
+                                segSuccess = true
+                                break
+                            } catch (ce: CancellationException) {
+                                partFile.delete()
+                                throw ce
+                            } catch (t: Throwable) {
+                                partFile.delete()
+                                segError = t
+                                if (attempt < 3) {
+                                    kotlinx.coroutines.delay(450L * attempt)
                                 }
                             }
                         }
-                    }
-                    if (!partFile.renameTo(segFile)) {
-                        partFile.copyTo(segFile, overwrite = true)
-                        partFile.delete()
-                    }
-                    segSuccess = true
-                    break
-                } catch (ce: CancellationException) {
-                    partFile.delete()
-                    throw ce
-                } catch (t: Throwable) {
-                    partFile.delete()
-                    segError = t
-                    if (attempt < 3) {
-                        kotlinx.coroutines.delay(500L * attempt)
+                        if (!segSuccess) {
+                            throw segError ?: IllegalStateException("Failed downloading segment $idx")
+                        }
+                        val curBytes = totalBytes.addAndGet(segFile.length())
+                        val curDone = doneCount.incrementAndGet()
+                        val now = System.currentTimeMillis()
+                        val prev = lastEmitMs.get()
+                        if (curDone == segmentEntries.size || (now - prev >= 600L && lastEmitMs.compareAndSet(prev, now))) {
+                            val prevBytes = lastEmitBytes.getAndSet(curBytes)
+                            val speed = ((curBytes - prevBytes).coerceAtLeast(0L) * 1000L) / (now - prev).coerceAtLeast(1L)
+                            update(item.id, persist = (curDone == segmentEntries.size)) {
+                                it.copy(
+                                    segmentsDone = curDone,
+                                    segmentsTotal = segmentEntries.size,
+                                    bytesDownloaded = curBytes,
+                                    totalBytes = curBytes,
+                                    speedBytesPerSec = speed
+                                )
+                            }
+                        }
                     }
                 }
-            }
-            if (!segSuccess) {
-                throw segError ?: IllegalStateException("Failed downloading segment $idx")
-            }
-            val len = segFile.length()
-            totalBytes += len
-            bytesSinceEmit += len
-            doneCount++
-            val now = System.currentTimeMillis()
-            if (now - lastEmit >= 650L || idx == segmentEntries.lastIndex) {
-                val speed = (bytesSinceEmit * 1000L) / (now - lastEmit).coerceAtLeast(1L)
-                update(item.id, persist = (idx == segmentEntries.lastIndex)) {
-                    it.copy(
-                        segmentsDone = doneCount,
-                        segmentsTotal = segmentEntries.size,
-                        bytesDownloaded = totalBytes,
-                        totalBytes = totalBytes,
-                        speedBytesPerSec = speed
-                    )
-                }
-                lastEmit = now
-                bytesSinceEmit = 0L
-            }
+            }.awaitAll()
         }
 
+        val finalBytes = totalBytes.get()
         localPlaylist.writeText(rewrittenLines.joinToString("\n"))
         update(item.id) {
             it.copy(
                 localPath = localPlaylist.absolutePath,
                 segmentsDone = segmentEntries.size,
                 segmentsTotal = segmentEntries.size,
-                bytesDownloaded = totalBytes,
-                totalBytes = totalBytes,
+                bytesDownloaded = finalBytes,
+                totalBytes = finalBytes,
                 speedBytesPerSec = 0L,
                 status = DownloadStatus.COMPLETED
             )

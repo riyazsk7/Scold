@@ -1056,6 +1056,74 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         out.distinctBy { it.id }
     }
 
+    suspend fun createTmdbRequestToken(tmdbApiKey: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = tmdbApiKey.trim()
+            if (cleanKey.isBlank()) error("Enter your TMDB API key/token first to start browser sign-in.")
+            val json = getTmdbJson("https://api.themoviedb.org/3/authentication/token/new", cleanKey, timeoutSec = 10L)
+                ?.asJsonObjectOrNull()
+                ?: error("Could not reach TMDB authentication endpoint.")
+            if (json.get("success")?.asBoolean != true) {
+                error(json.str("status_message") ?: "TMDB rejected the request token.")
+            }
+            json.str("request_token")?.takeIf { it.isNotBlank() }
+                ?: error("TMDB returned an empty request token.")
+        }
+    }
+
+    suspend fun exchangeTmdbSession(tmdbApiKey: String, requestToken: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = tmdbApiKey.trim()
+            val cleanToken = requestToken.trim()
+            if (cleanKey.isBlank() || cleanToken.isBlank()) error("Missing TMDB API key or request token.")
+            val isBearer = cleanKey.length > 40 || cleanKey.startsWith("eyJ")
+            val url = if (isBearer) {
+                "https://api.themoviedb.org/3/authentication/session/new"
+            } else {
+                "https://api.themoviedb.org/3/authentication/session/new?api_key=${encode(cleanKey)}"
+            }
+            val jsonType = with(okhttp3.MediaType.Companion) {
+                "application/json; charset=utf-8".toMediaTypeOrNull()
+            }
+            val body = with(okhttp3.RequestBody.Companion) {
+                """{"request_token":"$cleanToken"}""".toRequestBody(jsonType)
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(body)
+                .apply {
+                    if (isBearer) header("Authorization", "Bearer $cleanKey")
+                    header("Accept", "application/json")
+                }
+                .build()
+            val raw = clientProvider().newCall(req).execute().use { resp ->
+                resp.body.string()
+            }
+            val json = JsonParser.parseString(raw).asJsonObjectOrNull()
+                ?: error("Invalid response from TMDB.")
+            if (json.get("success")?.asBoolean != true) {
+                error(json.str("status_message") ?: "TMDB session authorization failed.")
+            }
+            json.str("session_id")?.takeIf { it.isNotBlank() }
+                ?: error("TMDB did not return a session ID.")
+        }
+    }
+
+    suspend fun fetchTmdbAccountName(tmdbApiKey: String, sessionId: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = tmdbApiKey.trim()
+            val cleanSid = sessionId.trim()
+            if (cleanKey.isBlank() || cleanSid.isBlank()) return@runCatching null
+            val json = getTmdbJson(
+                "https://api.themoviedb.org/3/account?session_id=${encode(cleanSid)}",
+                cleanKey,
+                timeoutSec = 8L
+            )?.asJsonObjectOrNull() ?: return@runCatching null
+            json.str("username")?.takeIf { it.isNotBlank() }
+                ?: json.str("name")?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
     companion object {
         fun normalizeImageUrl(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()

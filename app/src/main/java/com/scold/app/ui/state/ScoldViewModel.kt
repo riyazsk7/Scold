@@ -319,6 +319,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
+                kotlinx.coroutines.delay(450L)
                 reloadAllPlugins(silent = true)
             } else if (!isTmdbInitial && savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
                 refreshHome(providerFilter = initialHomeSource)
@@ -839,13 +840,14 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun reloadAllPlugins(silent: Boolean = false) {
         viewModelScope.launch {
             val current = _uiState.value.installedPlugins
-            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
             val updated = coroutineScope {
                 current.map { plugin ->
                     async(Dispatchers.IO) {
                         if (!plugin.enabled) return@async plugin
                         gate.acquire()
                         try {
+                            kotlinx.coroutines.delay(20L)
                             pluginEngine.loadPlugin(plugin).getOrElse { err ->
                                 plugin.copy(lastError = err.message ?: "Failed to load")
                             }
@@ -2539,6 +2541,16 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         directPlayJob = null
     }
 
+    /**
+     * In-memory session cache holding loaded streams/subtitles per (provider, episodeData)
+     * until the APK process closes, powering instant Details "Select Source" & Download tabs.
+     */
+    private val episodeStreamsCache =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<List<StreamSource>, List<SubtitleItem>>>()
+
+    private fun streamsCacheKey(providerName: String, data: String): String =
+        "${providerName.trim().lowercase()}::${data.trim()}"
+
     private fun appendLivePlayerStream(
         stream: StreamSource,
         mediaId: String,
@@ -2559,24 +2571,51 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         durationMs: Long
     ) {
         if (requestId != activeSourceRequestId) return
-        val normalizedUrl = stream.url.trim().trimEnd('/')
+        val hasStickyTarget = !stickyKey.isNullOrBlank() || targetStableId.isNotBlank() || targetHost.isNotBlank()
         _uiState.update { st ->
             val req = st.playerRequest ?: return@update st
             if (req.episodeRequestId != requestId || req.mediaId != mediaId) return@update st
             if (episodeData.isNotBlank() && req.episodeData.isNotBlank() && req.episodeData != episodeData) return@update st
-            if (req.preloadedStreams.any { it.url.trim().trimEnd('/') == normalizedUrl }) return@update st
-            val updatedStreams = req.preloadedStreams + stream
-            // Keep LOADING & waitForAllSourcesBeforePlay active until ALL sources finish discovering
-            // so the player always starts with the complete, properly ranked/sticky source list.
+            val updatedStreams = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(req.preloadedStreams + stream)
+            if (updatedStreams.size == req.preloadedStreams.size) return@update st
+
+            // If previous/sticky source is found during scan, move it to index 0 and start streaming
+            // immediately while remaining sources continue scanning in background!
+            val matchedSticky = if (hasStickyTarget && req.waitForAllSourcesBeforePlay) {
+                findMatchingStream(
+                    sortedStreams = updatedStreams,
+                    savedKey = stickyKey.orEmpty(),
+                    targetHost = targetHost,
+                    targetQuality = targetQuality,
+                    providerName = providerName,
+                    targetStableId = targetStableId
+                )
+            } else null
+
+            val finalStreams = if (matchedSticky != null) {
+                listOf(matchedSticky) + updatedStreams.filterNot { it.url == matchedSticky.url }
+            } else updatedStreams
+
+            val shouldKeepWaiting = req.waitForAllSourcesBeforePlay && matchedSticky == null
+
+            if (episodeData.isNotBlank() && providerName.isNotBlank()) {
+                episodeStreamsCache[streamsCacheKey(providerName, episodeData)] = finalStreams to req.preloadedSubtitles
+            }
+
             st.copy(
                 playerRequest = req.copy(
-                    preloadedStreams = updatedStreams,
+                    preloadedStreams = finalStreams,
                     selectedSourceKey = stickyKey ?: req.selectedSourceKey,
                     selectedStableSourceId = targetStableId.takeIf { it.isNotBlank() } ?: req.selectedStableSourceId,
                     isLoadingStreams = true,
                     sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                     streamLoadError = null,
-                    loadingStatusText = "Found ${updatedStreams.size} source${if (updatedStreams.size == 1) "" else "s"} · loading more…"
+                    waitForAllSourcesBeforePlay = shouldKeepWaiting,
+                    loadingStatusText = if (matchedSticky != null) {
+                        "Playing previous source · scanning remaining…"
+                    } else {
+                        "Found ${finalStreams.size} source${if (finalStreams.size == 1) "" else "s"} · loading more…"
+                    }
                 )
             )
         }
@@ -2599,8 +2638,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Reloads/discovers all remaining online sources for the currently playing movie or episode
-     * without stopping or resetting playback position. Also powers "Load Online Sources" inside
-     * the offline download player sidebar.
+     * without stopping or resetting playback position. Uses smart deduplication so identical
+     * entries never duplicate, and displays "All sources loaded" when no new sources exist.
      */
     fun reloadPlayerSources(currentRequest: PlayerLaunchRequest) {
         val data = currentRequest.episodeData
@@ -2610,11 +2649,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
         directPlayJob?.cancel()
         val requestId = nextSourceRequestId()
+        val beforeCount = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(currentRequest.preloadedStreams).size
         _uiState.update { st ->
             val req = st.playerRequest ?: return@update st
             if (req.mediaId != currentRequest.mediaId) return@update st
             st.copy(
                 playerRequest = req.copy(
+                    preloadedStreams = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(req.preloadedStreams),
                     isLoadingStreams = true,
                     sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                     streamLoadError = null,
@@ -2632,12 +2673,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 preferredSourceKey = currentRequest.selectedSourceKey,
                 onStreamFound = { stream ->
                     if (requestId != activeSourceRequestId) return@loadLinks
-                    val normUrl = stream.url.trim().trimEnd('/')
                     _uiState.update { st ->
                         val req = st.playerRequest ?: return@update st
                         if (req.episodeRequestId != requestId || req.mediaId != currentRequest.mediaId) return@update st
-                        if (req.preloadedStreams.any { it.url.trim().trimEnd('/') == normUrl }) return@update st
-                        val merged = req.preloadedStreams + stream
+                        val merged = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(req.preloadedStreams + stream)
+                        if (merged.size == req.preloadedStreams.size) return@update st
+                        episodeStreamsCache[streamsCacheKey(currentRequest.providerName, data)] = merged to req.preloadedSubtitles
                         st.copy(
                             playerRequest = req.copy(
                                 preloadedStreams = merged,
@@ -2654,11 +2695,16 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (requestId != activeSourceRequestId) return@launch
             res.onSuccess { (streams, subs) ->
+                var addedCount = 0
                 _uiState.update { st ->
                     val req = st.playerRequest ?: return@update st
                     if (req.episodeRequestId != requestId || req.mediaId != currentRequest.mediaId) return@update st
                     val mergedSubs = (req.preloadedSubtitles + subs).distinctBy { it.url }
-                    val mergedStreams = (req.preloadedStreams + streams).distinctBy { it.url.trim().trimEnd('/') }
+                    val mergedStreams = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(req.preloadedStreams + streams)
+                    addedCount = (mergedStreams.size - beforeCount).coerceAtLeast(0)
+                    if (mergedStreams.isNotEmpty()) {
+                        episodeStreamsCache[streamsCacheKey(currentRequest.providerName, data)] = mergedStreams to mergedSubs
+                    }
                     st.copy(
                         playerRequest = req.copy(
                             preloadedStreams = mergedStreams,
@@ -2669,9 +2715,14 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                             } else {
                                 com.scold.app.data.model.SourceLoadState.EMPTY
                             },
-                            loadingStatusText = ""
+                            loadingStatusText = if (addedCount == 0 && mergedStreams.isNotEmpty()) "All sources loaded" else ""
                         )
                     )
+                }
+                if (addedCount == 0) {
+                    showStatus("All sources loaded")
+                } else {
+                    showStatus("Loaded $addedCount new source${if (addedCount == 1) "" else "s"}")
                 }
             }.onFailure { err ->
                 _uiState.update { st ->
@@ -2943,6 +2994,27 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             val label = if (episode != null) {
                 "S${episode.season} E${episode.episode} • ${episode.name}"
             } else details.title
+            val cacheKey = streamsCacheKey(details.providerName, data)
+            val cached = episodeStreamsCache[cacheKey]?.takeIf { it.first.isNotEmpty() }
+            if (cached != null) {
+                val sortedCached = sortByPreferredQuality(
+                    com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(cached.first)
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoadingStreams = false,
+                        streamError = null,
+                        streamPickerVisible = true,
+                        streamPickerDownloadMode = downloadMode,
+                        pendingStreamTitle = label,
+                        pendingEpisodeData = data,
+                        pendingEpisodeItem = episode,
+                        foundStreams = sortedCached,
+                        foundSubtitles = cached.second
+                    )
+                }
+                return@launch
+            }
 
             _uiState.update {
                 it.copy(
@@ -2964,22 +3036,32 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 onStreamFound = { stream ->
                     _uiState.update { cur ->
                         if (cur.pendingEpisodeData != data) return@update cur
-                        if (cur.foundStreams.any { it.url == stream.url }) return@update cur
-                        cur.copy(
-                            foundStreams = sortByPreferredQuality(cur.foundStreams + stream)
-                        )
+                        val merged = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(cur.foundStreams + stream)
+                        if (merged.size == cur.foundStreams.size) return@update cur
+                        val sortedLive = sortByPreferredQuality(merged)
+                        episodeStreamsCache[cacheKey] = sortedLive to cur.foundSubtitles
+                        cur.copy(foundStreams = sortedLive)
                     }
                 },
                 onSubtitleFound = { sub ->
                     _uiState.update { cur ->
                         if (cur.pendingEpisodeData != data) return@update cur
                         if (cur.foundSubtitles.any { it.url == sub.url }) return@update cur
-                        cur.copy(foundSubtitles = cur.foundSubtitles + sub)
+                        val subs = cur.foundSubtitles + sub
+                        if (cur.foundStreams.isNotEmpty()) {
+                            episodeStreamsCache[cacheKey] = cur.foundStreams to subs
+                        }
+                        cur.copy(foundSubtitles = subs)
                     }
                 }
             )
             res.onSuccess { (streams, subtitles) ->
-                val sorted = sortByPreferredQuality(streams)
+                val sorted = sortByPreferredQuality(
+                    com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(streams)
+                )
+                if (sorted.isNotEmpty()) {
+                    episodeStreamsCache[cacheKey] = sorted to subtitles
+                }
                 _uiState.update { cur ->
                     if (cur.pendingEpisodeData != data) return@update cur
                     cur.copy(
@@ -4368,4 +4450,38 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun openAppUpdateDialog() = appUpdateManager.openAlertDialog()
 
     fun dismissAppUpdateDialog() = appUpdateManager.dismissAlertDialog(rememberDismissal = true)
+
+    fun completeTmdbBrowserAuth(token: String, approved: Boolean, denied: Boolean) {
+        if (denied || !approved || token.isBlank()) {
+            showStatus("TMDB browser authorization cancelled.")
+            return
+        }
+        val apiKey = _uiState.value.settings.tmdbApiKey.trim()
+        if (apiKey.isBlank()) {
+            showStatus("Enter your TMDB API key/token in Settings first.")
+            return
+        }
+        viewModelScope.launch {
+            showStatus("Finishing TMDB browser sign-in…")
+            val sessionRes = metadataEnricher.exchangeTmdbSession(apiKey, token)
+            sessionRes.onSuccess { sessionId ->
+                val accountName = metadataEnricher.fetchTmdbAccountName(apiKey, sessionId).orEmpty()
+                updateSettings {
+                    it.copy(
+                        tmdbSessionId = sessionId,
+                        tmdbAccountName = accountName
+                    )
+                }
+                showStatus(
+                    if (accountName.isNotBlank()) "Connected TMDB (@$accountName)"
+                    else "TMDB connected via browser!"
+                )
+                if (_uiState.value.selectedHomeProvider.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)) {
+                    refreshHome(providerFilter = ScoldSettings.TMDB_SOURCE)
+                }
+            }.onFailure { err ->
+                showStatus(err.message ?: "TMDB browser sign-in failed")
+            }
+        }
+    }
 }

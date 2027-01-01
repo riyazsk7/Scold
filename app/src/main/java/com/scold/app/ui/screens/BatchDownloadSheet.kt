@@ -145,11 +145,14 @@ fun BatchEpisodeDownloadSheet(
         }
     }
 
-    var selectedQuality by remember { mutableStateOf("Auto") }
-    var selectedSource by remember { mutableStateOf("Auto") }
+    val initialSettings = remember { com.scold.app.ScoldApp.instance.store.loadSettings() }
+    var selectedQuality by remember { mutableStateOf(initialSettings.lastDownloadQuality.ifBlank { "Auto" }) }
+    var selectedSource by remember { mutableStateOf(initialSettings.lastDownloadSource.ifBlank { "Auto" }) }
     var isScanning by remember { mutableStateOf(false) }
+    var discoveredStreams by remember { mutableStateOf<List<StreamSource>>(emptyList()) }
     var discoveredQualities by remember { mutableStateOf<List<String>>(emptyList()) }
     var discoveredSources by remember { mutableStateOf<List<String>>(emptyList()) }
+    var probedSizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var scanNote by remember { mutableStateOf<String?>(null) }
 
     val runScan: () -> Unit = {
@@ -161,7 +164,9 @@ fun BatchEpisodeDownloadSheet(
                 scanNote = null
                 val res = onScanEpisodeStreams(details, sampleEp)
                 isScanning = false
-                res.onSuccess { streams ->
+                res.onSuccess { rawStreams ->
+                    val streams = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(rawStreams)
+                    discoveredStreams = streams
                     val qs = streams.map { it.qualityLabel }
                         .filter { it.isNotBlank() && !it.equals("Auto", true) }
                         .distinct()
@@ -170,11 +175,35 @@ fun BatchEpisodeDownloadSheet(
                         .distinct()
                     discoveredQualities = qs
                     discoveredSources = srcs
+                    // Keep previously selected quality/source if available in this source; otherwise fall back to Auto
+                    if (selectedQuality != "Auto" && qs.none { it.equals(selectedQuality, true) }) {
+                        selectedQuality = "Auto"
+                    }
+                    if (selectedSource != "Auto" && srcs.none { it.equals(selectedSource, true) }) {
+                        selectedSource = "Auto"
+                    }
                     scanNote = if (streams.isNotEmpty()) {
                         "Detected ${streams.size} stream${if (streams.size == 1) "" else "s"} from S${sampleEp.season} E${sampleEp.episode}"
                     } else "No streams found on S${sampleEp.season} E${sampleEp.episode} — will try best available per episode"
+                    // Probe real HTTP Content-Length sizes for accurate total size estimate
+                    val toProbe = streams.filter {
+                        it.sizeBytes <= 0L && !it.isM3u8 && !it.isDash && it.url.startsWith("http", true)
+                    }.take(12)
+                    if (toProbe.isNotEmpty()) {
+                        val sizeMap = probedSizes.toMutableMap()
+                        val app = com.scold.app.ScoldApp.instance
+                        toProbe.forEach { s ->
+                            val probed = runCatching {
+                                app.mediaRepository.probeStreamSize(s, app.httpClient)
+                            }.getOrNull()
+                            if (probed != null && probed.second > 0L) {
+                                sizeMap[s.url] = probed.second
+                            }
+                        }
+                        probedSizes = sizeMap
+                    }
                 }.onFailure {
-                    scanNote = "Scan failed — you can still pick preferred quality & download"
+                    scanNote = "Scan failed — retry to inspect available qualities & sizes"
                 }
             }
         }
@@ -185,13 +214,36 @@ fun BatchEpisodeDownloadSheet(
     }
 
     val qualityOptions = remember(discoveredQualities) {
-        (listOf("Auto") + discoveredQualities + listOf("4K", "1080p", "720p", "480p")).distinct()
+        (listOf("Auto") + discoveredQualities).distinct()
     }
     val sourceOptions = remember(discoveredSources) {
         (listOf("Auto") + discoveredSources).distinct()
     }
 
     val selectedCount = details.episodes.count { it.data in selectedEpisodeKeys }
+    val matchingSampleSizeBytes = remember(discoveredStreams, probedSizes, selectedQuality, selectedSource) {
+        val candidates = discoveredStreams.filter { s ->
+            val qOk = selectedQuality == "Auto" || s.qualityLabel.equals(selectedQuality, true)
+            val sOk = selectedSource == "Auto" || cleanBatchSourceLabel(s).equals(selectedSource, true)
+            qOk && sOk
+        }.ifEmpty { discoveredStreams }
+        candidates.map { s ->
+            when {
+                s.sizeBytes > 0L -> s.sizeBytes
+                probedSizes.containsKey(s.url) -> probedSizes[s.url] ?: 0L
+                else -> 0L
+            }
+        }.filter { it > 0L }.average().takeIf { !it.isNaN() && it > 0.0 }?.toLong() ?: 0L
+    }
+    val estimatedTotalLabel = remember(matchingSampleSizeBytes, selectedCount) {
+        if (matchingSampleSizeBytes <= 0L || selectedCount <= 0) null
+        else {
+            val total = matchingSampleSizeBytes * selectedCount
+            val gb = total.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            if (gb >= 1.0) String.format(java.util.Locale.US, "~%.2f GB", gb)
+            else String.format(java.util.Locale.US, "~%.0f MB", total.toDouble() / (1024.0 * 1024.0))
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -558,6 +610,14 @@ fun BatchEpisodeDownloadSheet(
                         onClick = {
                             val chosenEps = details.episodes.filter { it.data in selectedEpisodeKeys }
                             if (chosenEps.isNotEmpty()) {
+                                val store = com.scold.app.ScoldApp.instance.store
+                                val cur = store.loadSettings()
+                                store.saveSettings(
+                                    cur.copy(
+                                        lastDownloadQuality = selectedQuality,
+                                        lastDownloadSource = selectedSource
+                                    )
+                                )
                                 onConfirmBatchDownload(chosenEps, selectedQuality, selectedSource)
                                 onDismiss()
                             }
@@ -578,7 +638,8 @@ fun BatchEpisodeDownloadSheet(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (selectedCount > 0) {
-                                "Download $selectedCount Episode${if (selectedCount == 1) "" else "s"} ($selectedQuality · $selectedSource)"
+                                val sizePart = estimatedTotalLabel?.let { " · $it" }.orEmpty()
+                                "Download $selectedCount Ep${if (selectedCount == 1) "" else "s"} ($selectedQuality · $selectedSource$sizePart)"
                             } else "Select at least 1 episode",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp,

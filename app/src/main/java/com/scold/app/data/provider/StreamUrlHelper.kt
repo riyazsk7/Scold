@@ -248,5 +248,57 @@ object StreamUrlHelper {
         if (isCurrentMediaItemLive && !isCurrentMediaItemSeekable) return false
         return true
     }
+
+    private val EPHEMERAL_QUERY_PARAMS = setOf(
+        "token", "t", "exp", "expires", "expiry", "sig", "signature", "hash",
+        "hmac", "auth", "md5", "ts", "timestamp", "st", "e", "s", "k", "nonce",
+        "x-amz-signature", "x-amz-date", "x-amz-credential", "x-amz-security-token"
+    )
+
+    /**
+     * Canonical key for deduplicating stream entries across reloads/providers.
+     * Collapses identical server entries (e.g. "Vidtube DUB 480p") that only differ by
+     * ephemeral CDN signature/expiry query tokens while preserving genuinely distinct
+     * servers, qualities, or media IDs.
+     */
+    fun canonicalDedupeKey(stream: com.scold.app.data.model.StreamSource): String {
+        val rawUrl = stream.url.trim().trimEnd('/')
+        val nameNorm = stream.name.trim().lowercase().replace(Regex("\\s+"), " ")
+        val srcNorm = stream.source.trim().lowercase().replace(Regex("\\s+"), " ")
+        val qNorm = stream.qualityLabel.trim().lowercase().replace(Regex("\\s+"), " ")
+        val uri = runCatching { URI(rawUrl) }.getOrNull()
+        if (uri == null || uri.host.isNullOrBlank()) {
+            return "$nameNorm|$srcNorm|$qNorm|$rawUrl"
+        }
+        val host = uri.host.lowercase()
+        val path = uri.rawPath.orEmpty().trimEnd('/')
+        val stableQuery = uri.rawQuery.orEmpty()
+            .split('&')
+            .filter { it.isNotBlank() }
+            .map { part ->
+                val key = part.substringBefore('=').lowercase()
+                key to part
+            }
+            .filterNot { (k, _) -> k in EPHEMERAL_QUERY_PARAMS }
+            .sortedBy { it.first }
+            .joinToString("&") { it.second }
+        val urlSig = if (stableQuery.isNotEmpty()) "$host$path?$stableQuery" else "$host$path"
+        return "$nameNorm|$srcNorm|$qNorm|$urlSig"
+    }
+
+    fun dedupeStreams(streams: List<com.scold.app.data.model.StreamSource>): List<com.scold.app.data.model.StreamSource> {
+        val seenKeys = HashSet<String>(streams.size)
+        val seenUrls = HashSet<String>(streams.size)
+        val result = ArrayList<com.scold.app.data.model.StreamSource>(streams.size)
+        for (s in streams) {
+            val cleanUrl = s.url.trim().trimEnd('/')
+            if (cleanUrl.isBlank()) continue
+            val key = canonicalDedupeKey(s)
+            if (seenUrls.add(cleanUrl) && seenKeys.add(key)) {
+                result.add(s)
+            }
+        }
+        return result
+    }
 }
 
