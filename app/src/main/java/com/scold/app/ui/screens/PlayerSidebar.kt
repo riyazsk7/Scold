@@ -783,7 +783,7 @@ internal fun PlayerSidebarOverlay(
                                         if (hasHls) add("HLS")
                                         if (hasDash) add("DASH")
                                         if (hosts.size > 1) {
-                                            hosts.take(6).forEach { if (it !in this) add(it) }
+                                            hosts.forEach { if (it !in this) add(it) }
                                         }
                                     }
                                 }

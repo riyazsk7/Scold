@@ -681,7 +681,7 @@ data class ScoldSettings(
     val lastHomeSource: String = ""
 ) {
     companion object {
-        const val MOVIE_DATABASE_SOURCE = "Movie Database"
+        const val TMDB_SOURCE = "TMDB"
         const val DEFAULT_REPO_DIRECTORY_URL =
             "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json"
         const val OFFICIAL_CLOUDSTREAM_REPO_URL =

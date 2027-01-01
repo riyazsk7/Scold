@@ -1226,15 +1226,16 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             GlassSourceOptionRow(
-                                label = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
-                                subtitle = "IMDb / Cinemeta trending catalog (no extensions needed)",
-                                isSelected = state.selectedHomeProvider.equals(com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true),
-                                accentColor = ScoldColors.Gold,
+                                label = "TMDB",
+                                subtitle = "The Movie Database · Trending & top catalogs",
+                                isSelected = state.selectedHomeProvider.equals(com.scold.app.data.model.ScoldSettings.TMDB_SOURCE, ignoreCase = true),
+                                accentColor = Color(0xFF01B4E4),
                                 isAllIcon = false,
                                 iconUrl = null,
+                                localIconRes = com.scold.app.R.drawable.ic_tmdb_logo,
                                 onClick = {
                                     providerMenuExpanded = false
-                                    onSelectProvider(com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE)
+                                    onSelectProvider(com.scold.app.data.model.ScoldSettings.TMDB_SOURCE)
                                 }
                             )
                             GlassSourceOptionRow(
@@ -2293,6 +2294,7 @@ private fun GlassSourceOptionRow(
     accentColor: Color,
     isAllIcon: Boolean,
     iconUrl: String? = null,
+    localIconRes: Int? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -2316,12 +2318,23 @@ private fun GlassSourceOptionRow(
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                        if (!isAllIcon && !iconUrl.isNullOrBlank()) Color.White.copy(alpha = 0.08f)
-                        else accentColor.copy(alpha = 0.20f)
+                        when {
+                            localIconRes != null -> Color.Transparent
+                            !isAllIcon && !iconUrl.isNullOrBlank() -> Color.White.copy(alpha = 0.08f)
+                            else -> accentColor.copy(alpha = 0.20f)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                if (isAllIcon) {
+                if (localIconRes != null) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(id = localIconRes),
+                        contentDescription = label,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                } else if (isAllIcon) {
                     Icon(
                         Icons.Rounded.GridView,
                         contentDescription = null,

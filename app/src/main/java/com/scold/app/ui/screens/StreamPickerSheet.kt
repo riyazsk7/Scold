@@ -254,7 +254,7 @@ internal fun StreamPickerBottomSheet(
             if (hlsCount > 0) add("HLS")
             if (dashCount > 0) add("DASH")
             if (hosts.size > 1) {
-                hosts.take(6).forEach { if (it !in this) add(it) }
+                hosts.forEach { if (it !in this) add(it) }
             }
         }
     }

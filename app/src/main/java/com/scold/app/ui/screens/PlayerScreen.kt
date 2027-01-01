@@ -777,10 +777,37 @@ fun PlayerOverlay(
     }
 
     // Buffering stall watchdog (only active when playback is NOT paused and a stream is active)
-    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter, activeStream?.url) {
+    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter, activeStream?.url, headerFallbackMode) {
         if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
-            delay(14_000L)
+            val waitMs = if (headerFallbackMode > 0 && !request.isOfflineLocal) 10_000L else 14_000L
+            delay(waitMs)
             if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
+                val curUrl = streamUrlOverride ?: activeStream.url
+                val canAutoSwitch = !request.isOfflineLocal &&
+                    settings.autoTryNextServer &&
+                    headerFallbackMode > 0 &&
+                    request.preloadedStreams.size > 1 &&
+                    triedServersCount < request.preloadedStreams.size
+                if (canAutoSwitch) {
+                    if (curUrl.isNotBlank() && curUrl !in failedStreamUrls) {
+                        failedStreamUrls.add(curUrl)
+                    }
+                    val nextIdx = request.preloadedStreams.indices.firstOrNull { idx ->
+                        idx != safeStreamIndex && request.preloadedStreams[idx].url !in failedStreamUrls
+                    }
+                    if (nextIdx != null) {
+                        autoSwitchedFromError = true
+                        triedServersCount++
+                        headerFallbackMode = 0
+                        streamUrlOverride = null
+                        mirrorAttemptIndex = 0
+                        diagnosed403Reason = null
+                        audioTrackFallbackAttempted = false
+                        recoveryNote = null
+                        activeStreamIndex = nextIdx
+                        return@LaunchedEffect
+                    }
+                }
                 bufferingStalled = true
             }
         } else {
@@ -1078,11 +1105,14 @@ fun PlayerOverlay(
                     return
                 }
 
-                // Also fail over cleanly on HTTP 500/5xx (e.g. ts.fuckingfast.net), 404/410/429/400/408/451
+                // Also fail over cleanly on HTTP 500/5xx (e.g. ts.fuckingfast.net), 404/410/429/400/408/451.
+                // Never stall on "Server error (500) — retrying cleanly..." when another server is ready.
                 val resolvedStatus = StreamUrlHelper.extractHttpStatusCode(statusCode, msgBlob)
                 if (!request.isOfflineLocal && StreamUrlHelper.shouldFailoverOnHttpStatus(resolvedStatus)) {
-                    if (StreamUrlHelper.isTransientServerError(resolvedStatus) && headerFallbackMode == 0) {
-                        recoveryNote = "Server error ($resolvedStatus) — retrying cleanly…"
+                    val hasOtherServer = request.preloadedStreams.size > 1 &&
+                        triedServersCount < request.preloadedStreams.size
+                    if (StreamUrlHelper.isTransientServerError(resolvedStatus) && !hasOtherServer && headerFallbackMode == 0) {
+                        recoveryNote = "Server error ($resolvedStatus) — retrying…"
                         headerFallbackMode = 1
                         return
                     }
@@ -1486,19 +1516,23 @@ fun PlayerOverlay(
                     request.loadingStatusText.takeIf { it.isNotBlank() }
                         ?: if (request.preloadedStreams.isNotEmpty()) "Found ${request.preloadedStreams.size} source${if (request.preloadedStreams.size == 1) "" else "s"} · loading more…" else "Loading sources…"
                 } else recoveryNote
-                statusHint?.takeIf { it.isNotBlank() }?.let { note ->
-                    Surface(
-                        shape = CircleShape,
-                        color = PlayerGlassBg,
-                        border = BorderStroke(0.75.dp, PlayerGlassBorder)
-                    ) {
-                        Text(
-                            note,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
-                        )
+                // Hidden per UI preference — preserved here so it can be re-enabled anytime without refactoring.
+                val showLoadingStatusPill = false
+                if (showLoadingStatusPill) {
+                    statusHint?.takeIf { it.isNotBlank() }?.let { note ->
+                        Surface(
+                            shape = CircleShape,
+                            color = PlayerGlassBg,
+                            border = BorderStroke(0.75.dp, PlayerGlassBorder)
+                        ) {
+                            Text(
+                                note,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
             }

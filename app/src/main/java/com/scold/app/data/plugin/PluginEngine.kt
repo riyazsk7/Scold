@@ -157,118 +157,118 @@ class PluginEngine(
 
     suspend fun loadPlugin(installed: InstalledPlugin): Result<InstalledPlugin> =
         withContext(Dispatchers.IO) {
-            loadMutex.withLock {
-                try {
-                    unloadPlugin(installed.uniqueId)
+            try {
+                val cs3File = File(installed.localPath)
+                if (!cs3File.exists()) {
+                    error("Extension file missing: ${cs3File.name}")
+                }
 
-                    val cs3File = File(installed.localPath)
-                    if (!cs3File.exists()) {
-                        error("Extension file missing: ${cs3File.name}")
-                    }
+                val manifest = readManifest(cs3File)
+                    ?: error("manifest.json missing inside ${installed.name}.cs3")
+                val className = manifest.optString("pluginClassName").takeIf { it.isNotBlank() }
+                    ?: error("pluginClassName missing in manifest.json")
+                val requiresResources = manifest.optBoolean("requiresResources", false)
 
-                    val manifest = readManifest(cs3File)
-                        ?: error("manifest.json missing inside ${installed.name}.cs3")
-                    val className = manifest.optString("pluginClassName").takeIf { it.isNotBlank() }
-                        ?: error("pluginClassName missing in manifest.json")
-                    val requiresResources = manifest.optBoolean("requiresResources", false)
+                val repoHash = installed.repoUrl.hashCode()
+                val safeKey = safeFileName("${repoHash}_${installed.internalName}_v${installed.version}_${cs3File.length()}_${cs3File.lastModified()}")
+                val dexFile = File(dexCacheDir, "$safeKey.dex")
+                val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
 
-                    val repoHash = installed.repoUrl.hashCode()
-                    val safeKey = safeFileName("${repoHash}_${installed.internalName}_v${installed.version}_${cs3File.length()}_${cs3File.lastModified()}")
-                    val dexFile = File(dexCacheDir, "$safeKey.dex")
-                    val optDir = File(dexOptDir, safeKey).apply { mkdirs() }
-
-                    // Clean stale version DEX/opt caches for this same repo+plugin
-                    val pluginPrefix = safeFileName("${repoHash}_${installed.internalName}_v")
-                    runCatching {
-                        dexCacheDir.listFiles()?.forEach { f ->
-                            if (f.name.startsWith(pluginPrefix) && f.name != dexFile.name) {
-                                f.setWritable(true)
-                                f.delete()
-                            }
-                        }
-                        dexOptDir.listFiles()?.forEach { f ->
-                            if (f.name.startsWith(pluginPrefix) && f.name != optDir.name) {
-                                f.deleteRecursively()
-                            }
+                // Clean stale version DEX/opt caches for this same repo+plugin
+                val pluginPrefix = safeFileName("${repoHash}_${installed.internalName}_v")
+                runCatching {
+                    dexCacheDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith(pluginPrefix) && f.name != dexFile.name) {
+                            f.setWritable(true)
+                            f.delete()
                         }
                     }
+                    dexOptDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith(pluginPrefix) && f.name != optDir.name) {
+                            f.deleteRecursively()
+                        }
+                    }
+                }
 
-                    val dexPaths = mutableListOf<String>()
-                    if (!dexFile.exists() || dexFile.length() == 0L) {
-                        val tmpDex = File(dexCacheDir, "$safeKey.dex.tmp")
-                        try {
-                            ZipFile(cs3File).use { zip ->
-                                val dexEntry = zip.getEntry("classes.dex")
-                                    ?: error("classes.dex missing inside ${installed.name}.cs3")
-                                zip.getInputStream(dexEntry).use { input ->
-                                    FileOutputStream(tmpDex).use { output ->
+                val dexPaths = mutableListOf<String>()
+                if (!dexFile.exists() || dexFile.length() == 0L) {
+                    val tmpDex = File(dexCacheDir, "$safeKey.dex.tmp")
+                    try {
+                        ZipFile(cs3File).use { zip ->
+                            val dexEntry = zip.getEntry("classes.dex")
+                                ?: error("classes.dex missing inside ${installed.name}.cs3")
+                            zip.getInputStream(dexEntry).use { input ->
+                                FileOutputStream(tmpDex).use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                        }
+                        runCatching { tmpDex.setReadOnly() }
+                        if (dexFile.exists()) {
+                            runCatching { dexFile.setWritable(true) }
+                            runCatching { dexFile.delete() }
+                        }
+                        if (!tmpDex.renameTo(dexFile)) {
+                            tmpDex.copyTo(dexFile, overwrite = true)
+                            tmpDex.delete()
+                        }
+                    } catch (t: Throwable) {
+                        runCatching { tmpDex.setWritable(true) }
+                        tmpDex.delete()
+                        throw t
+                    }
+                }
+                // Android 14+ W^X enforces read-only DEX files on every load
+                runCatching { dexFile.setReadOnly() }
+                dexPaths.add(dexFile.absolutePath)
+
+                // Extract any secondary DEX files (classes2.dex, etc.) if present in multi-dex extensions
+                runCatching {
+                    ZipFile(cs3File).use { zip ->
+                        var dexIdx = 2
+                        while (true) {
+                            val entry = zip.getEntry("classes$dexIdx.dex") ?: break
+                            val extraDex = File(dexCacheDir, "${safeKey}_$dexIdx.dex")
+                            if (!extraDex.exists() || extraDex.length() == 0L) {
+                                val tmpExtra = File(dexCacheDir, "${safeKey}_$dexIdx.dex.tmp")
+                                zip.getInputStream(entry).use { input ->
+                                    FileOutputStream(tmpExtra).use { output ->
                                         input.copyTo(output)
                                     }
                                 }
-                            }
-                            tmpDex.setReadOnly()
-                            if (dexFile.exists()) {
-                                dexFile.setWritable(true)
-                                dexFile.delete()
-                            }
-                            if (!tmpDex.renameTo(dexFile)) {
-                                tmpDex.copyTo(dexFile, overwrite = true)
-                                tmpDex.delete()
-                            }
-                        } catch (t: Throwable) {
-                            tmpDex.setWritable(true)
-                            tmpDex.delete()
-                            throw t
-                        }
-                    }
-                    // Android 14+ W^X enforces read-only DEX files on every load
-                    runCatching { dexFile.setReadOnly() }
-                    dexPaths.add(dexFile.absolutePath)
-
-                    // Extract any secondary DEX files (classes2.dex, etc.) if present in multi-dex extensions
-                    runCatching {
-                        ZipFile(cs3File).use { zip ->
-                            var dexIdx = 2
-                            while (true) {
-                                val entry = zip.getEntry("classes$dexIdx.dex") ?: break
-                                val extraDex = File(dexCacheDir, "${safeKey}_$dexIdx.dex")
-                                if (!extraDex.exists() || extraDex.length() == 0L) {
-                                    val tmpExtra = File(dexCacheDir, "${safeKey}_$dexIdx.dex.tmp")
-                                    zip.getInputStream(entry).use { input ->
-                                        FileOutputStream(tmpExtra).use { output ->
-                                            input.copyTo(output)
-                                        }
-                                    }
-                                    runCatching { tmpExtra.setReadOnly() }
-                                    if (!tmpExtra.renameTo(extraDex)) {
-                                        tmpExtra.copyTo(extraDex, overwrite = true)
-                                        tmpExtra.delete()
-                                    }
+                                runCatching { tmpExtra.setReadOnly() }
+                                if (!tmpExtra.renameTo(extraDex)) {
+                                    tmpExtra.copyTo(extraDex, overwrite = true)
+                                    tmpExtra.delete()
                                 }
-                                runCatching { extraDex.setReadOnly() }
-                                dexPaths.add(extraDex.absolutePath)
-                                dexIdx++
                             }
+                            runCatching { extraDex.setReadOnly() }
+                            dexPaths.add(extraDex.absolutePath)
+                            dexIdx++
                         }
                     }
+                }
 
-                    val classLoader = DexClassLoader(
-                        dexPaths.joinToString(File.pathSeparator),
-                        optDir.absolutePath,
-                        null,
-                        context.classLoader
-                    )
+                val classLoader = DexClassLoader(
+                    dexPaths.joinToString(File.pathSeparator),
+                    optDir.absolutePath,
+                    null,
+                    context.classLoader
+                )
 
-                    val pluginClass = classLoader.loadClass(className)
-                    val instance = pluginClass.getDeclaredConstructor().newInstance()
-                    val basePlugin = instance as? BasePlugin
-                        ?: error("$className does not extend BasePlugin or Plugin")
+                val pluginClass = classLoader.loadClass(className)
+                val instance = pluginClass.getDeclaredConstructor().newInstance()
+                val basePlugin = instance as? BasePlugin
+                    ?: error("$className does not extend BasePlugin or Plugin")
 
-                    basePlugin.filename = cs3File.absolutePath
+                basePlugin.filename = cs3File.absolutePath
 
-                    if (requiresResources && basePlugin is Plugin) {
-                        basePlugin.resources = loadApkResources(cs3File.absolutePath)
-                    }
+                if (requiresResources && basePlugin is Plugin) {
+                    basePlugin.resources = loadApkResources(cs3File.absolutePath)
+                }
+
+                loadMutex.withLock {
+                    unloadPlugin(installed.uniqueId)
 
                     val beforeProviders = synchronized(APIHolder.allProviders) {
                         APIHolder.allProviders.toList()
@@ -354,21 +354,21 @@ class PluginEngine(
                             lastError = null
                         )
                     )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    Log.e(tag, "Failed to load extension ${installed.name} (v${installed.version})", t)
-                    val friendly = when {
-                        t is ClassCastException && (t.message.orEmpty().contains("AppCompatActivity") || t.message.orEmpty().contains("Activity")) ->
-                            "Extension requires an active screen context — toggle off and on to retry."
-                        t is NoClassDefFoundError -> "Missing runtime class: ${t.message ?: t.javaClass.simpleName}"
-                        t is ClassNotFoundException -> "Class not found: ${t.message ?: t.javaClass.simpleName}"
-                        t is VerifyError -> "Incompatible extension bytecode: ${t.message ?: "verification failed"}"
-                        t is LinkageError -> "Extension linkage error: ${t.message ?: t.javaClass.simpleName}"
-                        else -> t.message ?: t.javaClass.simpleName
-                    }
-                    Result.failure(IllegalStateException(friendly, t))
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e(tag, "Failed to load extension ${installed.name} (v${installed.version})", t)
+                val friendly = when {
+                    t is ClassCastException && (t.message.orEmpty().contains("AppCompatActivity") || t.message.orEmpty().contains("Activity")) ->
+                        "Extension requires an active screen context — toggle off and on to retry."
+                    t is NoClassDefFoundError -> "Missing runtime class: ${t.message ?: t.javaClass.simpleName}"
+                    t is ClassNotFoundException -> "Class not found: ${t.message ?: t.javaClass.simpleName}"
+                    t is VerifyError -> "Incompatible extension bytecode: ${t.message ?: "verification failed"}"
+                    t is LinkageError -> "Extension linkage error: ${t.message ?: t.javaClass.simpleName}"
+                    else -> t.message ?: t.javaClass.simpleName
+                }
+                Result.failure(IllegalStateException(friendly, t))
             }
         }
 

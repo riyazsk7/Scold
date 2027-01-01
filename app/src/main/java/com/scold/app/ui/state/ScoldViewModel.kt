@@ -221,33 +221,66 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            val savedSettings = withContext(Dispatchers.IO) { store.loadSettings() }
-            val savedRepos = withContext(Dispatchers.IO) { store.loadRepos() }
-            val cachedRemote = withContext(Dispatchers.IO) { store.loadCachedRemotePlugins() }
-            val savedPlugins = withContext(Dispatchers.IO) { store.loadInstalledPlugins() }
-            val savedStremioAddons = withContext(Dispatchers.IO) { store.loadStremioAddons() }
-            app.activeStremioAddons = savedStremioAddons
-            val savedList = withContext(Dispatchers.IO) { store.loadMyList() }
-            val savedCw = withContext(Dispatchers.IO) { watchProgressRepo.loadContinueWatching() }
-            val savedEpisodeProgress = withContext(Dispatchers.IO) { watchProgressRepo.loadAllEpisodeProgress() }
-            watchProgressRepo.replaceCaches(savedEpisodeProgress, savedCw)
-            val savedMediaSources = withContext(Dispatchers.IO) {
-                store.loadMediaSources() + tempStore.getAllSourceKeys()
+            val loaded = coroutineScope {
+                val settingsDef = async(Dispatchers.IO) { store.loadSettings() }
+                val reposDef = async(Dispatchers.IO) { store.loadRepos() }
+                val remoteDef = async(Dispatchers.IO) { store.loadCachedRemotePlugins() }
+                val pluginsDef = async(Dispatchers.IO) { store.loadInstalledPlugins() }
+                val stremioDef = async(Dispatchers.IO) { store.loadStremioAddons() }
+                val listDef = async(Dispatchers.IO) { store.loadMyList() }
+                val cwDef = async(Dispatchers.IO) { watchProgressRepo.loadContinueWatching() }
+                val epProgDef = async(Dispatchers.IO) { watchProgressRepo.loadAllEpisodeProgress() }
+                val mediaSrcDef = async(Dispatchers.IO) { store.loadMediaSources() + tempStore.getAllSourceKeys() }
+                val searchesDef = async(Dispatchers.IO) { store.loadRecentSearches() }
+                val searchesAtDef = async(Dispatchers.IO) { store.loadRecentSearchesUpdatedAt() }
+                val accountDef = async(Dispatchers.IO) { store.loadActiveAccount() }
+                val homeDef = async(Dispatchers.IO) { store.loadCachedHomeSections() }
+                val availDef = async(Dispatchers.IO) { app.getAvailableStorageBytes() }
+                val totalDef = async(Dispatchers.IO) { app.getTotalStorageBytes() }
+                listOf(
+                    settingsDef.await(), reposDef.await(), remoteDef.await(), pluginsDef.await(),
+                    stremioDef.await(), listDef.await(), cwDef.await(), epProgDef.await(),
+                    mediaSrcDef.await(), searchesDef.await(), searchesAtDef.await(),
+                    accountDef.await(), homeDef.await(), availDef.await(), totalDef.await()
+                )
             }
-            val savedSearches = withContext(Dispatchers.IO) { store.loadRecentSearches() }
-            lastRecentSearchesUpdatedAt = withContext(Dispatchers.IO) { store.loadRecentSearchesUpdatedAt() }
-            val savedAccount = withContext(Dispatchers.IO) { store.loadActiveAccount() }
-            val cachedHome = withContext(Dispatchers.IO) { store.loadCachedHomeSections() }
-            val availBytes = withContext(Dispatchers.IO) { app.getAvailableStorageBytes() }
-            val totalBytes = withContext(Dispatchers.IO) { app.getTotalStorageBytes() }
+            @Suppress("UNCHECKED_CAST")
+            val savedSettings = loaded[0] as ScoldSettings
+            @Suppress("UNCHECKED_CAST")
+            val savedRepos = loaded[1] as List<RepoEntry>
+            @Suppress("UNCHECKED_CAST")
+            val cachedRemote = loaded[2] as List<RemotePlugin>
+            @Suppress("UNCHECKED_CAST")
+            val savedPlugins = loaded[3] as List<InstalledPlugin>
+            @Suppress("UNCHECKED_CAST")
+            val savedStremioAddons = loaded[4] as List<com.scold.app.data.model.StremioAddon>
+            app.activeStremioAddons = savedStremioAddons
+            @Suppress("UNCHECKED_CAST")
+            val savedList = loaded[5] as List<MediaItem>
+            @Suppress("UNCHECKED_CAST")
+            val savedCw = loaded[6] as List<ContinueWatchingItem>
+            @Suppress("UNCHECKED_CAST")
+            val savedEpisodeProgress = loaded[7] as Map<String, com.scold.app.data.model.EpisodeProgressEntry>
+            watchProgressRepo.replaceCaches(savedEpisodeProgress, savedCw)
+            @Suppress("UNCHECKED_CAST")
+            val savedMediaSources = loaded[8] as Map<String, String>
+            @Suppress("UNCHECKED_CAST")
+            val savedSearches = loaded[9] as List<String>
+            lastRecentSearchesUpdatedAt = loaded[10] as Long
+            val savedAccount = loaded[11] as UserAccount?
+            @Suppress("UNCHECKED_CAST")
+            val cachedHome = loaded[12] as List<HomeSection>
+            val availBytes = loaded[13] as Long
+            val totalBytes = loaded[14] as Long
+
             val initialHomeSource = savedSettings.lastHomeSource
                 .ifBlank { savedSettings.defaultHomeSource }
                 .ifBlank { "All" }
+            val isTmdbInitial = initialHomeSource.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)
             val willBootstrapHome = savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty() ||
-                initialHomeSource.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true) ||
+                isTmdbInitial ||
                 savedStremioAddons.any { it.enabled && it.hasCatalogs }
-            val isMovieDbInitial = initialHomeSource.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)
-            val initialSections = if (isMovieDbInitial) emptyList() else cachedHome
+            val initialSections = if (isTmdbInitial) emptyList() else cachedHome
             val initialHeroes = buildHeroCandidates(initialSections)
 
             _uiState.update {
@@ -281,13 +314,13 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 checkForAppUpdates(silent = true)
             }
 
-            if (isMovieDbInitial) {
-                refreshHome(providerFilter = ScoldSettings.MOVIE_DATABASE_SOURCE)
+            if (isTmdbInitial) {
+                refreshHome(providerFilter = ScoldSettings.TMDB_SOURCE)
             }
 
             if (savedSettings.autoLoadPluginsOnStart && savedPlugins.isNotEmpty()) {
                 reloadAllPlugins(silent = true)
-            } else if (!isMovieDbInitial && savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
+            } else if (!isTmdbInitial && savedStremioAddons.any { it.enabled && it.hasCatalogs }) {
                 refreshHome(providerFilter = initialHomeSource)
             }
 
@@ -806,12 +839,21 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun reloadAllPlugins(silent: Boolean = false) {
         viewModelScope.launch {
             val current = _uiState.value.installedPlugins
-            val updated = current.map { plugin ->
-                if (plugin.enabled) {
-                    pluginEngine.loadPlugin(plugin).getOrElse { err ->
-                        plugin.copy(lastError = err.message ?: "Failed to load")
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            val updated = coroutineScope {
+                current.map { plugin ->
+                    async(Dispatchers.IO) {
+                        if (!plugin.enabled) return@async plugin
+                        gate.acquire()
+                        try {
+                            pluginEngine.loadPlugin(plugin).getOrElse { err ->
+                                plugin.copy(lastError = err.message ?: "Failed to load")
+                            }
+                        } finally {
+                            gate.release()
+                        }
                     }
-                } else plugin
+                }.awaitAll()
             }
             withContext(Dispatchers.IO) { store.saveInstalledPlugins(updated) }
             _uiState.update {
@@ -821,7 +863,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = if (silent) it.statusMessage else "Reloaded ${updated.count { p -> p.enabled }} extensions"
                 )
             }
-            if (mediaRepo.getProviderNames().isNotEmpty()) {
+            if (mediaRepo.getProviderNames().isNotEmpty() &&
+                !_uiState.value.selectedHomeProvider.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)
+            ) {
                 refreshHome()
             }
         }
@@ -1452,19 +1496,40 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingHome = true, homeErrors = emptyList()) }
-            if (providerFilter.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)) {
-                val sections = runCatching { metadataEnricher.fetchMovieDatabaseHomeSections() }
+            if (providerFilter.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)) {
+                val apiKey = _uiState.value.settings.tmdbApiKey.trim()
+                if (apiKey.isBlank()) {
+                    _uiState.update { state ->
+                        if (!state.selectedHomeProvider.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)) {
+                            return@update state
+                        }
+                        state.copy(
+                            homeSections = emptyList(),
+                            homeErrors = listOf(
+                                ProviderError(
+                                    ScoldSettings.TMDB_SOURCE,
+                                    "Add your free TMDB API key or v4 token in Settings → Home Screen to load The Movie Database."
+                                )
+                            ),
+                            heroItems = emptyList(),
+                            heroItem = null,
+                            isLoadingHome = false
+                        )
+                    }
+                    return@launch
+                }
+                val sections = runCatching { metadataEnricher.fetchTmdbHomeSections(apiKey) }
                     .getOrDefault(emptyList())
                 val heroCandidates = buildHeroCandidates(sections)
                 val hero = heroCandidates.firstOrNull() ?: sections.firstOrNull()?.items?.firstOrNull()
                 _uiState.update { state ->
-                    if (!state.selectedHomeProvider.equals(ScoldSettings.MOVIE_DATABASE_SOURCE, ignoreCase = true)) {
+                    if (!state.selectedHomeProvider.equals(ScoldSettings.TMDB_SOURCE, ignoreCase = true)) {
                         return@update state
                     }
                     state.copy(
                         homeSections = sections,
                         homeErrors = if (sections.isEmpty()) {
-                            listOf(ProviderError(ScoldSettings.MOVIE_DATABASE_SOURCE, "Could not load Movie Database catalog"))
+                            listOf(ProviderError(ScoldSettings.TMDB_SOURCE, "Could not load TMDB catalog — verify your API key in Settings → Home Screen"))
                         } else emptyList(),
                         heroItems = heroCandidates,
                         heroItem = hero,
@@ -1981,7 +2046,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDetails(item: MediaItem) {
-        if (item.url.startsWith("cinemeta://")) {
+        if (item.url.startsWith("cinemeta://") || item.url.startsWith("tmdb://")) {
             openRelatedItem(item)
             return
         }
@@ -2394,7 +2459,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openRelatedItem(item: MediaItem) {
-        if (!item.url.startsWith("cinemeta://")) {
+        if (!item.url.startsWith("cinemeta://") && !item.url.startsWith("tmdb://")) {
             openDetails(item)
             return
         }
@@ -2495,63 +2560,25 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (requestId != activeSourceRequestId) return
         val normalizedUrl = stream.url.trim().trimEnd('/')
-        var shouldProbeSize = false
         _uiState.update { st ->
             val req = st.playerRequest ?: return@update st
             if (req.episodeRequestId != requestId || req.mediaId != mediaId) return@update st
             if (episodeData.isNotBlank() && req.episodeData.isNotBlank() && req.episodeData != episodeData) return@update st
             if (req.preloadedStreams.any { it.url.trim().trimEnd('/') == normalizedUrl }) return@update st
-            shouldProbeSize = stream.sizeLabel.isNullOrBlank() && !stream.isM3u8 && !stream.isDash
             val updatedStreams = req.preloadedStreams + stream
-            val matchedSticky = if (req.waitForAllSourcesBeforePlay && (!stickyKey.isNullOrBlank() || targetStableId.isNotBlank())) {
-                findMatchingStream(
-                    sortedStreams = updatedStreams,
-                    savedKey = stickyKey.orEmpty(),
-                    targetHost = targetHost,
-                    targetQuality = targetQuality,
-                    providerName = providerName,
-                    targetStableId = targetStableId
-                ) != null
-            } else false
-            val nextWaitFlag = if (matchedSticky) false else req.waitForAllSourcesBeforePlay
-            val orderedStreams = if (matchedSticky) {
-                val match = findMatchingStream(
-                    sortedStreams = updatedStreams,
-                    savedKey = stickyKey.orEmpty(),
-                    targetHost = targetHost,
-                    targetQuality = targetQuality,
-                    providerName = providerName,
-                    targetStableId = targetStableId
-                )
-                if (match != null) listOf(match) + updatedStreams.filterNot { it.url == match.url }
-                else updatedStreams
-            } else updatedStreams
-            // Keep LOADING state active until ALL sources finish discovering!
+            // Keep LOADING & waitForAllSourcesBeforePlay active until ALL sources finish discovering
+            // so the player always starts with the complete, properly ranked/sticky source list.
             st.copy(
                 playerRequest = req.copy(
-                    preloadedStreams = orderedStreams,
+                    preloadedStreams = updatedStreams,
                     selectedSourceKey = stickyKey ?: req.selectedSourceKey,
                     selectedStableSourceId = targetStableId.takeIf { it.isNotBlank() } ?: req.selectedStableSourceId,
                     isLoadingStreams = true,
                     sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                     streamLoadError = null,
-                    loadingStatusText = "Found ${orderedStreams.size} source${if (orderedStreams.size == 1) "" else "s"} · loading more…",
-                    waitForAllSourcesBeforePlay = nextWaitFlag
+                    loadingStatusText = "Found ${updatedStreams.size} source${if (updatedStreams.size == 1) "" else "s"} · loading more…"
                 )
             )
-        }
-        if (shouldProbeSize) {
-            viewModelScope.launch {
-                val probed = mediaRepo.probeStreamSize(stream, app.httpClient) ?: return@launch
-                _uiState.update { st ->
-                    val req = st.playerRequest ?: return@update st
-                    if (req.episodeRequestId != requestId || req.mediaId != mediaId) return@update st
-                    val nextList = req.preloadedStreams.map { s ->
-                        if (s.url == stream.url) s.copy(sizeLabel = probed.first, sizeBytes = probed.second) else s
-                    }
-                    st.copy(playerRequest = req.copy(preloadedStreams = nextList))
-                }
-            }
         }
     }
 
@@ -3046,7 +3073,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingStreams = true,
                 sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                 loadingStatusText = "Loading all available sources…",
-                episodeRequestId = requestId
+                episodeRequestId = requestId,
+                waitForAllSourcesBeforePlay = true
             )
             _uiState.update {
                 it.copy(
@@ -3280,7 +3308,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingStreams = true,
                 sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                 loadingStatusText = "Resuming playback…",
-                episodeRequestId = requestId
+                episodeRequestId = requestId,
+                waitForAllSourcesBeforePlay = true
             )
             _uiState.update { it.copy(sourceUnavailablePrompt = null, playerRequest = initialReq) }
             fetchPlayerLogoAsync(cw.id, cw.title, cw.type, url = cw.url, providerName = cw.providerName)
@@ -3840,7 +3869,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             loadingStatusText = "Loading sources for S${target.season} E${target.episode}…",
             episodeRequestId = requestId,
             awaitManualSourceSelection = false,
-            waitForAllSourcesBeforePlay = shouldWaitForSticky
+            waitForAllSourcesBeforePlay = true
         )
         _uiState.update { st ->
             if (st.playerRequest?.mediaId != currentRequest.mediaId) st

@@ -3579,7 +3579,7 @@ private fun HomeScreenSectionContent(
             val sourceOptions = remember(activeProviders, s.defaultHomeSource) {
                 buildList {
                     add("All")
-                    add(ScoldSettings.MOVIE_DATABASE_SOURCE)
+                    add(ScoldSettings.TMDB_SOURCE)
                     activeProviders.forEach { if (it !in this) add(it) }
                     if (s.defaultHomeSource.isNotBlank() && s.defaultHomeSource !in this) {
                         add(s.defaultHomeSource)
@@ -3593,6 +3593,35 @@ private fun HomeScreenSectionContent(
             ) { src ->
                 onUpdate { it.copy(defaultHomeSource = src, lastHomeSource = src) }
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "TMDB API Key / Token",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ScoldColors.TextPrimary
+            )
+            Text(
+                "Required for The Movie Database home catalog. Supports free TMDB v3 API key or v4 Read Access Token.",
+                fontSize = 10.5.sp,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.material3.OutlinedTextField(
+                value = s.tmdbApiKey,
+                onValueChange = { key -> onUpdate { it.copy(tmdbApiKey = key.trim()) } },
+                placeholder = { Text("Paste TMDB v3 key or v4 token", fontSize = 12.sp, color = ScoldColors.TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ScoldColors.SurfaceElevated,
+                    unfocusedContainerColor = ScoldColors.Surface,
+                    focusedBorderColor = Color(0xFF01B4E4),
+                    unfocusedBorderColor = ScoldColors.GlassBorder,
+                    focusedTextColor = ScoldColors.TextPrimary,
+                    unfocusedTextColor = ScoldColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         OutlinedButton(

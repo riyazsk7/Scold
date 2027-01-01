@@ -143,7 +143,11 @@ class ScoldApp : Application(), ImageLoaderFactory {
         private set
 
     private val sharedCookieJar = InMemoryCookieJar()
-    private val sharedPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
+    private val sharedPool = ConnectionPool(24, 5, TimeUnit.MINUTES)
+    private val apiDispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 128
+        maxRequestsPerHost = 16
+    }
     private val imageDispatcher = okhttp3.Dispatcher().apply {
         maxRequests = 32
         maxRequestsPerHost = 8
@@ -322,6 +326,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
         val baseBuilder = OkHttpClient.Builder()
+            .dispatcher(apiDispatcher)
             .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)

@@ -571,8 +571,16 @@ class MediaRepository(
                             recordSub(sub.lang, sub.url, sub.headers.orEmpty())
                         },
                         callback = { link ->
-                            val cleanUrl = link.url.trim()
-                            if (cleanUrl.isNotBlank() && (cleanUrl.startsWith("http") || cleanUrl.startsWith("file://"))) {
+                            val rawUrl = link.url.trim()
+                            val cleanUrl = when {
+                                rawUrl.startsWith("//") -> "https:$rawUrl"
+                                else -> rawUrl
+                            }
+                            val isSupportedScheme = cleanUrl.startsWith("http://", ignoreCase = true) ||
+                                cleanUrl.startsWith("https://", ignoreCase = true) ||
+                                cleanUrl.startsWith("file://", ignoreCase = true) ||
+                                cleanUrl.startsWith("content://", ignoreCase = true)
+                            if (cleanUrl.isNotBlank() && isSupportedScheme) {
                                 val mapped = link.toStreamSource().copy(url = cleanUrl)
                                 val dedupeKey = streamDedupeKey(mapped)
                                 val isNew = synchronized(streams) {
@@ -596,10 +604,10 @@ class MediaRepository(
                 }
             }
 
-            // Wait for full source discovery (bounded by timeout) so slow providers
-            // finish and appear in the player sidebar; initial movie play already starts
-            // immediately on the first emitted stream without waiting for slow siblings.
-            val timeoutMs = 22_000L
+            // Wait for ALL sources to finish discovering before playback starts.
+            // With high-concurrency OkHttp dispatcher (128 total / 16 per host), parallel
+            // extractors resolve fast without stalling behind the default 5-per-host cap.
+            val timeoutMs = 30_000L
             withTimeoutOrNull(timeoutMs) {
                 doneSignal.await()
             }

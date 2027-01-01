@@ -1,23 +1,17 @@
-## What's New in v3.26.0
+## What's New in v3.27.0
 
-### Player Stability, Seeking & Performance
-- **Fixed "Seeking is not supported for this stream" on VOD sources:** Seeking now works across MP4, MKV, TS, HLS, and DASH VOD streams even when ExoPlayer transiently reports non-seekable metadata, backed by constant-bitrate and edit-list-tolerant extractors.
-- **Fixed HTTP 500 & "Unexpected runtime error" crashes:** Added retry-once clean fallback and automatic server failover for HTTP 500/5xx (including `ts.fuckingfast.net`), 400/408/451, and unexpected runtime errors, plus clearer error diagnostics.
-- **Faster stream start & smoother slow-network buffering:** Movies and initial plays start immediately on the first resolved stream while remaining sources keep populating live in the sidebar. Tuned `DefaultLoadControl` with larger smooth buffers and a 15-second back-buffer for instant backward seeks.
-- **Player Sidebar Reload icon:** Added a Refresh button in the Sources tab header (next to Sort and Close) to reload remaining sources without interrupting or resetting the current playback position.
+### Faster Startup & Smoother Performance
+- **Fixed multi-second startup freeze & lag:** Parallelized all initial `ScoldStore` reads in `ScoldViewModel.init`, moved CS3 DEX extraction and `DexClassLoader` initialization outside the global `loadMutex`, and loaded enabled extensions concurrently (bounded to 4 at a time).
+- **Higher network throughput for source discovery:** Added a dedicated high-concurrency OkHttp `Dispatcher` (`128` max requests, `16` per host) and larger `ConnectionPool` (`24` connections) so parallel extractors no longer queue behind OkHttp's default 5-per-host cap.
 
-### Home Catalog, Source Persistence & Matching
-- **Fixed Home launch empty-state glitch:** Shows a clean loading shimmer instead of flashing the empty-repos onboarding screen while cached catalogs and extensions initialize.
-- **Movie Database source option:** Added **Movie Database** (IMDb / Cinemeta public catalog) at the top of the Home Switch Source popup above all providers.
-- **Persistent Home source & Default Source setting:** Closing and reopening Scold now preserves your selected Home source until you change it. Added a **Default Source** selector in Settings → Home Screen.
-- **Fixed Details Switch Source picking wrong movies:** Replaced loose title matching with strict title, year, and type scoring (`TitleMatcher`). When a title isn't found on the target provider, Scold clearly reports it instead of opening an unrelated movie.
+### Complete & Fast Source Loading
+- **Load all sources before starting playback:** Player now waits for all available sources to finish loading (without competing HEAD size probes stealing bandwidth during discovery), then starts playback with the complete source list.
+- **No more hidden or dropped sources:** Normalized protocol-relative (`//...`) URLs, accepted `content://` URIs in `MediaRepository.loadLinks`, increased discovery window to `30s`, and removed the 6-host chip cap in both the Player Sidebar and Stream/Download Picker sheet.
 
-### Downloads & Offline Player
-- **Offline episode switching:** Playing a downloaded series now loads all completed downloaded episodes into the player sidebar and enables Next Episode / Up Next offline.
-- **Offline watch history & resume:** Downloaded movies and episodes now save and restore watch progress through the centralized `WatchProgressRepository`.
-- **Online streaming options inside offline player:** Added **Load Online Sources** in the offline player sidebar to fetch and switch to online streams and subtitles without leaving playback.
-- **More reliable downloads:** Added HTTP 5xx retries, 3-attempt HLS segment retries with backoff, and missing-file checks before skipping completed downloads.
+### Player Fixes
+- **Hidden loading status pill:** Hid the centered `"Found X sources · loading more..."` pill below the spinner while keeping the underlying state and code intact so it can be re-enabled anytime.
+- **Fixed stuck `"Server error (500) — retrying cleanly..."` screen:** HTTP `500/502/503/504` now fails over immediately to the next working server whenever alternatives exist, and the buffering watchdog auto-fails over after `10s` if a fallback retry stalls.
 
-### CS3 Extensions
-- **Fixed `AK47SportsProvider` cast error:** Passed the live `AppCompatActivity` context (`CommonActivity.activity`) during plugin initialization instead of the `Application` context.
-- **Fixed Extensions download freeze & crash:** Bounded plugin download timeouts, stabilized Compose list keys, prevented double-tap install races, deduplicated installed entries, and guarded plugin loading cleanup.
+### TMDB Home Catalog
+- **Replaced Movie Database (IMDb/Cinemeta) with TMDB (The Movie Database):** Added a crisp TMDB vector logo icon (`ic_tmdb_logo.xml`) above all providers in the Home Switch Source popup, automatically migrating any saved `"Movie Database"` selection to `"TMDB"`.
+- **Official TMDB v3/v4 API support:** Fetches trending movies, TV shows, now playing, top rated, popular series, action, sci-fi, and animation rails via your free TMDB v3 API key or v4 Bearer token (**Settings → Home Screen → TMDB API Key / Token**). Tapping any TMDB title searches your active extensions using strict `TitleMatcher`.

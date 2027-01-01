@@ -944,133 +944,116 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
     }
 
     /**
-     * Fetches curated "Movie Database" (Cinemeta / IMDb public zero-API-key) home rails so users
-     * can browse trending movies, series, and genres directly from the Home Switch Source tab.
+     * Fetches real TMDB ("The Movie Database") home rails using the user's TMDB API key
+     * (v3 query key or v4 Read Access Bearer token configured in Settings → Home Screen).
      */
-    suspend fun fetchMovieDatabaseHomeSections(): List<com.scold.app.data.model.HomeSection> =
+    suspend fun fetchTmdbHomeSections(tmdbApiKey: String): List<com.scold.app.data.model.HomeSection> =
         withContext(Dispatchers.IO) {
-            data class FeedSpec(val title: String, val kind: String, val genre: String? = null)
+            val cleanKey = tmdbApiKey.trim()
+            if (cleanKey.isBlank()) return@withContext emptyList()
+            data class TmdbFeedSpec(val title: String, val path: String, val isSeries: Boolean)
             val specs = listOf(
-                FeedSpec("Trending Movies", "movie"),
-                FeedSpec("Trending Series", "series"),
-                FeedSpec("Action & Adventure", "movie", "Action"),
-                FeedSpec("Sci-Fi & Fantasy", "movie", "Sci-Fi"),
-                FeedSpec("Comedy", "movie", "Comedy"),
-                FeedSpec("Crime & Drama", "series", "Crime"),
-                FeedSpec("Animation", "series", "Animation")
+                TmdbFeedSpec("Trending Movies", "/trending/movie/day", false),
+                TmdbFeedSpec("Trending TV Shows", "/trending/tv/day", true),
+                TmdbFeedSpec("Now Playing", "/movie/now_playing", false),
+                TmdbFeedSpec("Top Rated Movies", "/movie/top_rated", false),
+                TmdbFeedSpec("Popular Series", "/tv/popular", true),
+                TmdbFeedSpec("Action Movies", "/discover/movie?with_genres=28", false),
+                TmdbFeedSpec("Sci-Fi & Fantasy", "/discover/movie?with_genres=878", false),
+                TmdbFeedSpec("Animation", "/discover/tv?with_genres=16", true)
             )
             coroutineScope {
                 specs.map { spec ->
                     async(Dispatchers.IO) {
-                        val items = fetchMovieDatabaseCatalogPage(
-                            kind = spec.kind,
-                            genre = spec.genre,
+                        val items = fetchTmdbCatalogPage(
+                            path = spec.path,
+                            isSeries = spec.isSeries,
+                            tmdbApiKey = cleanKey,
                             page = 1
                         )
                         if (items.isEmpty()) null
                         else com.scold.app.data.model.HomeSection(
                             title = spec.title,
-                            providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
+                            providerName = com.scold.app.data.model.ScoldSettings.TMDB_SOURCE,
                             items = items,
-                            feedName = spec.genre ?: spec.title,
-                            feedData = "${spec.kind}|${spec.genre.orEmpty()}"
+                            feedName = spec.title,
+                            feedData = "${if (spec.isSeries) "tv" else "movie"}|${spec.path}"
                         )
                     }
                 }.mapNotNull { it.await() }
             }
         }
 
-    suspend fun fetchMovieDatabaseCatalogPage(
-        kind: String,
-        genre: String? = null,
+    private fun getTmdbJson(url: String, tmdbApiKey: String, timeoutSec: Long = 7L): JsonElement? {
+        val isBearer = tmdbApiKey.length > 40 || tmdbApiKey.startsWith("eyJ")
+        val finalUrl = if (isBearer) {
+            url
+        } else {
+            val sep = if (url.contains('?')) '&' else '?'
+            "$url${sep}api_key=${encode(tmdbApiKey)}"
+        }
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(finalUrl)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+            if (isBearer) {
+                reqBuilder.header("Authorization", "Bearer $tmdbApiKey")
+            }
+            client(timeoutSec).newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body.string().takeIf { it.isNotBlank() } ?: return@use null
+                JsonParser.parseString(body)
+            }
+        }.getOrNull()
+    }
+
+    suspend fun fetchTmdbCatalogPage(
+        path: String,
+        isSeries: Boolean,
+        tmdbApiKey: String,
         page: Int = 1
     ): List<MediaItem> = withContext(Dispatchers.IO) {
-        val safeKind = if (kind.equals("series", ignoreCase = true)) "series" else "movie"
-        val skip = ((page - 1).coerceAtLeast(0)) * 20
-        val url = if (!genre.isNullOrBlank()) {
-            "https://v3-cinemeta.strem.io/catalog/$safeKind/top/genre=${encode(genre)}&skip=$skip.json"
-        } else {
-            "https://v3-cinemeta.strem.io/catalog/$safeKind/top/skip=$skip.json"
-        }
-        val metas = getJson(url, timeoutSec = 7L)?.asJsonObjectOrNull()?.getAsJsonArray("metas")
+        val cleanKey = tmdbApiKey.trim()
+        if (cleanKey.isBlank()) return@withContext emptyList()
+        val safePage = page.coerceAtLeast(1)
+        val sep = if (path.contains('?')) '&' else '?'
+        val url = "https://api.themoviedb.org/3$path${sep}page=$safePage"
+        val results = getTmdbJson(url, cleanKey, timeoutSec = 7L)
+            ?.asJsonObjectOrNull()
+            ?.getAsJsonArray("results")
             ?: return@withContext emptyList()
+        val kind = if (isSeries) "tv" else "movie"
         val out = mutableListOf<MediaItem>()
-        for (el in metas) {
+        for (el in results) {
             val obj = el.asJsonObjectOrNull() ?: continue
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: continue
-            val imdbId = obj.str("id")?.takeIf { it.isNotBlank() } ?: continue
-            val poster = normalizeImageUrl(obj.str("poster"))
-                ?: "https://images.metahub.space/poster/medium/$imdbId/img"
-            val bg = normalizeImageUrl(obj.str("background"))
-                ?: "https://images.metahub.space/background/medium/$imdbId/img"
-            val year = obj.str("releaseInfo")?.let {
-                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
-            } ?: obj.str("year")?.let {
-                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
-            }
-            val rating = obj.str("imdbRating")?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
-            val genres = obj.getAsJsonArray("genres")?.mapNotNull { it.asStringOrNull() }.orEmpty()
+            val tmdbId = obj.get("id")?.asIntOrNull() ?: continue
+            val title = (obj.str("title") ?: obj.str("name")).orEmpty().trim()
+            if (title.isBlank()) continue
+            val poster = obj.str("poster_path")?.takeIf { it.startsWith("/") }
+                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+            val backdrop = obj.str("backdrop_path")?.takeIf { it.startsWith("/") }
+                ?.let { "https://image.tmdb.org/t/p/w780$it" }
+            val date = obj.str("release_date") ?: obj.str("first_air_date")
+            val year = date?.take(4)?.toIntOrNull()
+            val rating = obj.get("vote_average")?.asDoubleOrNull()
+                ?.takeIf { it > 0.0 }
+                ?.let { String.format(Locale.US, "%.1f", it) }
             out.add(
                 MediaItem(
-                    title = name,
-                    url = "cinemeta://$safeKind/$imdbId",
-                    providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
-                    type = if (safeKind == "series") "Series" else "Movie",
+                    title = title,
+                    url = "tmdb://$kind/$tmdbId",
+                    providerName = com.scold.app.data.model.ScoldSettings.TMDB_SOURCE,
+                    type = if (isSeries) "Series" else "Movie",
                     posterUrl = poster,
-                    backgroundUrl = bg,
+                    backgroundUrl = backdrop ?: poster,
                     year = year,
                     rating = rating,
-                    plot = obj.str("description"),
-                    tags = genres
+                    plot = obj.str("overview")
                 )
             )
         }
         out.distinctBy { it.id }
-    }
-
-    suspend fun searchMovieDatabase(query: String): List<MediaItem> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
-        if (clean.isEmpty()) return@withContext emptyList()
-        val enc = encode(clean).replace("+", "%20")
-        coroutineScope {
-            val mv = async(Dispatchers.IO) { fetchCinemetaSearch("movie", enc) }
-            val tv = async(Dispatchers.IO) { fetchCinemetaSearch("series", enc) }
-            (mv.await() + tv.await()).distinctBy { it.id }
-        }
-    }
-
-    private fun fetchCinemetaSearch(kind: String, encodedQuery: String): List<MediaItem> {
-        val url = "https://v3-cinemeta.strem.io/catalog/$kind/top/search=$encodedQuery.json"
-        val metas = getJson(url, timeoutSec = 6L)?.asJsonObjectOrNull()?.getAsJsonArray("metas")
-            ?: return emptyList()
-        val out = mutableListOf<MediaItem>()
-        for (el in metas) {
-            val obj = el.asJsonObjectOrNull() ?: continue
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: continue
-            val imdbId = obj.str("id")?.takeIf { it.isNotBlank() } ?: continue
-            val poster = normalizeImageUrl(obj.str("poster"))
-                ?: "https://images.metahub.space/poster/medium/$imdbId/img"
-            val bg = normalizeImageUrl(obj.str("background"))
-                ?: "https://images.metahub.space/background/medium/$imdbId/img"
-            val year = obj.str("releaseInfo")?.let {
-                Regex("""(19|20)\d{2}""").find(it)?.value?.toIntOrNull()
-            }
-            val rating = obj.str("imdbRating")?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
-            out.add(
-                MediaItem(
-                    title = name,
-                    url = "cinemeta://$kind/$imdbId",
-                    providerName = com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE,
-                    type = if (kind == "series") "Series" else "Movie",
-                    posterUrl = poster,
-                    backgroundUrl = bg,
-                    year = year,
-                    rating = rating,
-                    plot = obj.str("description")
-                )
-            )
-        }
-        return out
     }
 
     companion object {

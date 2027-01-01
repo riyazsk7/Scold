@@ -193,9 +193,9 @@ class ScoldFixesTest {
     }
 
     @Test
-    fun scoldSettings_hasMovieDatabaseConstantAndDefaultSource() {
+    fun scoldSettings_hasTmdbConstantAndDefaultSource() {
         val defaults = com.scold.app.data.model.ScoldSettings()
-        assertEquals("Movie Database", com.scold.app.data.model.ScoldSettings.MOVIE_DATABASE_SOURCE)
+        assertEquals("TMDB", com.scold.app.data.model.ScoldSettings.TMDB_SOURCE)
         assertEquals("All", defaults.defaultHomeSource)
         assertEquals("", defaults.lastHomeSource)
     }
