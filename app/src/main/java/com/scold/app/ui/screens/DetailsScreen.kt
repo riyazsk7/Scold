@@ -299,7 +299,7 @@ fun DetailsOverlay(
                 val inMyList = state.myList.any { it.id == mediaId }
                 val cwItem = state.continueWatching.firstOrNull { it.id == mediaId }
                 val playableEpisodes = remember(details.episodes) {
-                    details.episodes.filter { it.data.isNotBlank() }
+                    details.episodes.filter { com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(it) }
                 }
                 val hasEpisodes = playableEpisodes.isNotEmpty()
                 val castMembers = remember(details.castMembers, details.cast) {
@@ -381,7 +381,6 @@ fun DetailsOverlay(
                 val glassCfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
                 val detailsBgHazeState = remember { dev.chrisbanes.haze.HazeState() }
                 val detailsBgBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-                val detailsContentHazeState = remember { dev.chrisbanes.haze.HazeState() }
 
                 // Tier 0: Pure ambient movie artwork backdrop ONLY (ZERO glass children inside -> strictly acyclic).
                 Box(
@@ -479,26 +478,13 @@ fun DetailsOverlay(
                     )
                 }
 
-                // Inside LazyColumn, items read Tier 0 (detailsBgHazeState/detailsBgBackdrop).
-                // The LazyColumn itself feeds detailsContentHazeState for sibling modals/top bar.
-                com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
-                    config = glassCfg,
-                    hazeState = detailsContentHazeState,
-                    layerBackdrop = null
-                ) {
+                // Inside LazyColumn, items read Tier 0 (detailsBgHazeState/detailsBgBackdrop) directly.
                 com.scold.app.ui.components.ScoldPullToRefresh(
                     isRefreshing = state.isLoadingDetails,
                     onRefresh = onRefresh,
                     iconStyle = state.settings.reloadIconStyle,
                     topOffset = 82.dp,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .glassBackdropSource(
-                            hazeState = detailsContentHazeState,
-                            layerBackdrop = null,
-                            config = glassCfg,
-                            zIndex = 1f
-                        )
+                    modifier = Modifier.fillMaxSize()
                 ) {
                 com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
                     config = glassCfg,
@@ -762,7 +748,7 @@ fun DetailsOverlay(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(52.dp)
-                                        .liquidPress(enabled = true)
+                                        .liquidPress(enabled = true, shape = CircleShape)
                                         .adaptiveShadow(elevation = 12.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.80f)
                                         .clip(CircleShape)
                                         .background(
@@ -1579,7 +1565,6 @@ fun DetailsOverlay(
                     }
                 }
                 }
-                }
 
                 // Clean Theme-Adaptive Stream Selector & Download Bottom Sheet
                 if (state.streamPickerVisible) {
@@ -1940,13 +1925,22 @@ private fun EpisodeCard(
     onDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LiquidGlassPanel(
-        shape = RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius),
-        cornerRadiusForSheen = com.scold.app.ui.theme.ScoldDimens.CardRadius,
+    val cardShape = RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius)
+    val isLight = ScoldColors.isLightMode
+    val cardFill = when {
+        ScoldColors.surfaceStyle == "Solid" -> ScoldColors.SurfaceElevated
+        ScoldColors.isAmoledMode -> Color(0xD80A0B0F)
+        isLight -> Color.White.copy(alpha = 0.80f)
+        else -> ScoldColors.GlassFillElevated.copy(alpha = 0.56f)
+    }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = if (modifier === Modifier) 16.dp else 0.dp, vertical = 5.dp)
-            .liquidPress(enabled = true)
+            .liquidPress(enabled = true, shape = cardShape)
+            .clip(cardShape)
+            .background(cardFill, cardShape)
+            .border(0.75.dp, ScoldColors.Border.copy(alpha = if (isLight) 0.55f else 0.65f), cardShape)
             .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPlay)
     ) {
         Row(

@@ -249,6 +249,49 @@ object StreamUrlHelper {
         return true
     }
 
+    private val nonPlayableExtRegex = Regex(
+        """\.(zip|rar|7z|tar|gz|bz2|xz|torrent|nzb|srt|ass|ssa|sub|idx|vtt|nfo|txt|pdf|jpg|jpeg|png|webp)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val explicitEpisodeNumberRegex = Regex(
+        """(\bS\d{1,2}\s*E\d{1,3}\b|\bEp(?:isode)?\.?\s*\d{1,3}\b|\bE\d{1,3}\b)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val seasonPackMarkerRegex = Regex(
+        """(\bcomplete\s+season\b|\bseason\s+pack\b|\bfull\s+season\b|\ball\s+episodes\b|\bbatch\b|\bzip\s*pack\b|\bmulti[-.\s]*ep\b|\.(zip|rar|7z|tar)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val resolutionTokenRegex = Regex("""\b(2160p|1440p|1080p|720p|480p|360p|4k|uhd)\b""", RegexOption.IGNORE_CASE)
+    private val releaseDumpTagRegex = Regex(
+        """\b(web[-.\s]?dl|webrip|bluray|blu[-.\s]?ray|bdrip|hdrip|remux|hdr10\+?|hdr|sdr|dv|dolby\s*vision|10[-.\s]?bit|8[-.\s]?bit|hevc|x265|x264|h\.?265|h\.?264|av1|ddp?\d(?:\.\d)?|atmos|eac3|ac3|aac|nf|amzn|atvp|dsnp|hmax|dual[-.\s]?audio|multi[-.\s]?audio|esub|msub|uncut|proper|repack)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val seasonHeaderOnlyRegex = Regex("""^\s*S\d{1,2}\s*[-–—:]\s*.+""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Filters out non-playable episode rows such as `.zip`/`.rar` archives, season packs,
+     * and raw release-dump entries (e.g. `S01 - Dark S01 2160p NF WEB-DL SDR 10bit HEVC`)
+     * while keeping real playable episodes intact.
+     */
+    fun isPlayableEpisode(ep: com.scold.app.data.model.EpisodeItem): Boolean {
+        val data = ep.data.trim()
+        if (data.isBlank()) return false
+        val pathOnly = data.substringBefore('?').substringBefore('#').trim()
+        if (nonPlayableExtRegex.containsMatchIn(pathOnly)) return false
+        val name = ep.name.trim()
+        if (name.isBlank()) return true
+        val hasExplicitEpInName = explicitEpisodeNumberRegex.containsMatchIn(name)
+        if (!hasExplicitEpInName && seasonPackMarkerRegex.containsMatchIn(name)) return false
+        if (!hasExplicitEpInName) {
+            val hasRes = resolutionTokenRegex.containsMatchIn(name)
+            val tagCount = releaseDumpTagRegex.findAll(name).map { it.value.lowercase() }.distinct().count()
+            if (hasRes && tagCount >= 2) return false
+            if (seasonHeaderOnlyRegex.containsMatchIn(name) && (hasRes || tagCount >= 2)) return false
+            if (name.endsWith("...", ignoreCase = false) && hasRes && tagCount >= 1) return false
+        }
+        return true
+    }
+
     private val EPHEMERAL_QUERY_PARAMS = setOf(
         "token", "t", "exp", "expires", "expiry", "sig", "signature", "hash",
         "hmac", "auth", "md5", "ts", "timestamp", "st", "e", "s", "k", "nonce",

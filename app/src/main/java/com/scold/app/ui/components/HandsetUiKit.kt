@@ -368,7 +368,7 @@ internal class InteractiveHighlight(
     val offset: Offset get() = positionAnimation.value - start
 
     private val shaderObj: Any? by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !com.scold.app.ScoldApp.instance.isLowEndDevice) {
             runCatching {
                 AndroidRuntimeShader(
                     """
@@ -392,18 +392,18 @@ half4 main(float2 coord) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shaderObj is AndroidRuntimeShader) {
                 val rs = shaderObj as AndroidRuntimeShader
                 val at = position(size, positionAnimation.value)
-                drawRect(Color.White.copy(alpha = 0.07f * progress), blendMode = BlendMode.Plus)
+                drawRect(Color.White.copy(alpha = 0.06f * progress), blendMode = BlendMode.Plus)
                 runCatching {
                     rs.setFloatUniform("size", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                    rs.setColorUniform("color", android.graphics.Color.argb((0.18f * progress * 255).toInt().coerceIn(0, 255), 255, 255, 255))
+                    rs.setColorUniform("color", android.graphics.Color.argb((0.15f * progress * 255).toInt().coerceIn(0, 255), 255, 255, 255))
                     rs.setFloatUniform("radius", size.minDimension.coerceAtLeast(1f) * 1.45f)
                     rs.setFloatUniform("position", at.x.fastCoerceIn(0f, size.width), at.y.fastCoerceIn(0f, size.height))
                     drawRect(ShaderBrush(rs), blendMode = BlendMode.Plus)
                 }.onFailure {
-                    drawRect(Color.White.copy(alpha = 0.14f * progress), blendMode = BlendMode.Plus)
+                    drawRect(Color.White.copy(alpha = 0.10f * progress), blendMode = BlendMode.Plus)
                 }
             } else {
-                drawRect(Color.White.copy(alpha = 0.14f * progress), blendMode = BlendMode.Plus)
+                drawRect(Color.White.copy(alpha = 0.10f * progress), blendMode = BlendMode.Plus)
             }
         }
         drawContent()
@@ -430,11 +430,13 @@ half4 main(float2 coord) {
     }
 }
 
-/** Stretchy glass press response: swells slightly, leans toward finger, and lights up under touch. */
-fun Modifier.liquidPress(enabled: Boolean = true): Modifier = composed {
+/** Stretchy glass press response: swells slightly, leans toward finger, and lights up clipped cleanly inside [shape]. */
+fun Modifier.liquidPress(enabled: Boolean = true, shape: Shape? = null): Modifier = composed {
     val reduced = rememberScoldReducedMotion()
     val cfg = LocalLiquidGlassConfig.current
-    if (!enabled || reduced || cfg.profile == GlassPerformanceProfile.BATTERY_SAVER) return@composed this
+    if (!enabled || reduced || cfg.profile == GlassPerformanceProfile.BATTERY_SAVER || cfg.profile == GlassPerformanceProfile.PERFORMANCE || com.scold.app.ScoldApp.instance.isLowEndDevice) {
+        return@composed this
+    }
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     this
@@ -452,6 +454,7 @@ fun Modifier.liquidPress(enabled: Boolean = true): Modifier = composed {
             scaleX = pressScale + maxDragScale * abs(cos(angle) * offset.x / size.maxDimension.coerceAtLeast(1f)) * (w / h).fastCoerceAtMost(1f)
             scaleY = pressScale + maxDragScale * abs(sin(angle) * offset.y / size.maxDimension.coerceAtLeast(1f)) * (h / w).fastCoerceAtMost(1f)
         }
+        .let { m -> if (shape != null) m.clip(shape) else m }
         .then(highlight.modifier)
         .then(highlight.gestureModifier)
 }
@@ -602,7 +605,7 @@ fun ScoldCircleButton(
     Box(
         modifier = modifier
             .size(sizeDp)
-            .liquidPress(enabled = true)
+            .liquidPress(enabled = true, shape = CircleShape)
             .unifiedGlassSurface(
                 shape = CircleShape,
                 cornerRadiusForSheen = sizeDp / 2,
@@ -642,7 +645,7 @@ fun ScoldPillButton(
     Row(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
-            .liquidPress(enabled = enabled)
+            .liquidPress(enabled = enabled, shape = shape)
             .then(
                 if (filled) {
                     Modifier
@@ -778,11 +781,35 @@ fun ScoldSegmentedTabs(
     )
 
     val capsuleShape = CircleShape
-    val thumbBg = if (ScoldColors.isLightMode) {
-        Color.White.copy(alpha = 0.94f)
-    } else {
-        Color.White.copy(alpha = 0.18f)
+    val isLight = ScoldColors.isLightMode
+    val surfaceStyle = ScoldColors.surfaceStyle
+    val gradOn = ScoldColors.gradientsEnabled
+    val glowOn = ScoldColors.glowEnabled
+    val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2f)
+    val sheenOn = ScoldColors.opticalSheenEnabled
+    val isSolid = surfaceStyle == "Solid"
+    val pearl = ScoldColors.GlassPearlHighlight
+    val amber = ScoldColors.GlassAmberRim
+    val thumbBg = when {
+        isSolid -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+        isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFF3F6FA).copy(alpha = 0.90f)))
+        gradOn && glowOn && glowAmt > 0.04f -> Brush.verticalGradient(
+            listOf(pearl.copy(alpha = 0.24f), ScoldColors.Crimson.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.26f)))
+        )
+        ScoldColors.isAmoledMode -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.11f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f)))
     }
+    val thumbBorder = when {
+        isSolid -> Brush.verticalGradient(listOf(ScoldColors.CrimsonBright.copy(alpha = 0.55f), ScoldColors.Crimson.copy(alpha = 0.45f)))
+        isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color(0xFF94A3B8).copy(alpha = 0.26f)))
+        glowOn && glowAmt > 0.04f -> Brush.verticalGradient(
+            listOf(pearl.copy(alpha = 0.44f), ScoldColors.CrimsonBright.copy(alpha = (0.28f * glowAmt).coerceAtMost(0.55f)))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.36f), amber.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f))
+        )
+    }
+    val activeTextInk = if (isSolid) ScoldColors.OnAccent else ScoldColors.TextPrimary
 
     BoxWithConstraints(
         modifier = modifier
@@ -793,7 +820,7 @@ fun ScoldSegmentedTabs(
                 cornerRadiusForSheen = heightDp / 2,
                 elevated = false,
                 preferRefraction = false,
-                borderWidth = 0.8.dp
+                borderWidth = 0.85.dp
             )
             .padding(4.dp)
             .pointerInput(count) {
@@ -841,23 +868,19 @@ fun ScoldSegmentedTabs(
                 }
                 .clip(capsuleShape)
                 .background(thumbBg, capsuleShape)
-                .border(
-                    0.75.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (ScoldColors.isLightMode) 0.9f else 0.34f),
-                            Color.White.copy(alpha = 0.08f)
-                        )
-                    ),
-                    capsuleShape
-                )
+                .let { m ->
+                    if (sheenOn && !isSolid) {
+                        m.adaptiveGlassSheen(cornerRadius = heightDp / 2, topAlpha = if (isLight) 0.28f else 0.16f, isLight = isLight)
+                    } else m
+                }
+                .border(0.75.dp, thumbBorder, capsuleShape)
         )
 
         Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { idx, label ->
                 val selected = idx == safeSelected
                 val tint by animateColorAsState(
-                    targetValue = if (selected) ScoldColors.TextPrimary else ScoldColors.TextSecondary,
+                    targetValue = if (selected) activeTextInk else ScoldColors.TextSecondary,
                     animationSpec = tween(if (reduced) 0 else 150),
                     label = "seg_tint_$idx"
                 )
@@ -935,7 +958,7 @@ fun ScoldActionTileGrid(
                             .fillMaxHeight()
                             .heightIn(min = 62.dp)
                             .alpha(if (action.enabled) 1f else 0.42f)
-                            .liquidPress(enabled = action.enabled)
+                            .liquidPress(enabled = action.enabled, shape = shape)
                             .then(
                                 if (action.active) {
                                     Modifier

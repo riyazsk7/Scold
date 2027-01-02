@@ -2909,7 +2909,6 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             episode = request.episode,
             episodeLabel = request.subtitle
         )
-        showStatus("Saved source: ${canonicalSourceKey(stream)} (${stream.qualityLabel})")
     }
 
     fun savePlayerTrackPrefs(

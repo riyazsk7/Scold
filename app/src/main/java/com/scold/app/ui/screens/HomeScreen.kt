@@ -93,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import com.scold.app.ui.components.unifiedGlassSurface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -2696,122 +2697,69 @@ private fun HomeCategorySlidingPill(
     val glowOn = ScoldColors.glowEnabled
     val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2f)
     val sheenOn = ScoldColors.opticalSheenEnabled
-    val refraction = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
     val isAmoled = ScoldColors.isAmoledMode
-    val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
     val pearl = ScoldColors.GlassPearlHighlight
     val amber = ScoldColors.GlassAmberRim
-    val warmTint = ScoldColors.GlassWarmTint
+    val isSolid = surfaceStyle == "Solid"
+    val capsuleShape = CircleShape
 
-    val trackFill = when (surfaceStyle) {
-        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
-        "Soft Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color(0xFFE2E8F0).copy(alpha = 0.08f)))
-        }
-        "Smoky Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
-        }
-        "Frosted Glass" -> Brush.verticalGradient(
-            listOf(ScoldColors.SurfaceElevated.copy(0.86f), ScoldColors.Surface.copy(0.80f))
-        )
-        else -> when { // Liquid Glass — adapts cleanly across Light/Dark/AMOLED/Light Translucent
-            isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x20E2E8F0)))
-            isAmoled -> Brush.verticalGradient(listOf(Color(0xDF060609), Color(0xEB000000)))
-            isLight -> Brush.verticalGradient(
-                listOf(
-                    ScoldColors.GlassFillElevated.copy(alpha = 0.88f),
-                    ScoldColors.Surface.copy(alpha = 0.78f),
-                    amber.copy(alpha = if (gradOn) 0.12f else 0f)
-                )
-            )
-            else -> Brush.verticalGradient(
-                listOf(
-                    ScoldColors.GlassFillElevated.copy(alpha = 0.78f),
-                    ScoldColors.Background.copy(alpha = if (gradOn) 0.62f else 0.74f),
-                    warmTint.copy(alpha = if (gradOn) 0.56f else 0.68f)
-                )
-            )
-        }
-    }
-    val trackBorder = when (surfaceStyle) {
-        "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        "Soft Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.24f)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
-        }
-        "Smoky Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color.Black.copy(alpha = 0.14f)))
-        } else {
-            Brush.linearGradient(listOf(Color.White.copy(0.40f), Color.White.copy(0.14f), Color.White.copy(0.28f)))
-        }
-        "Frosted Glass" -> Brush.verticalGradient(
-            listOf(pearl.copy(alpha = if (isLight) 0.86f else 0.28f), ScoldColors.Border)
-        )
-        else -> if (gradOn || sheenOn || glowOn) {
-            Brush.linearGradient(
-                listOf(
-                    pearl.copy(alpha = ((if (isLight) 0.94f else 0.52f) * refraction).coerceAtMost(0.95f)),
-                    amber.copy(alpha = (0.28f * refraction).coerceAtMost(0.48f)),
-                    if (glowOn && glowAmt > 0.04f) ScoldColors.Crimson.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f))
-                    else Color.White.copy(alpha = 0.12f),
-                    pearl.copy(alpha = ((if (isLight) 0.72f else 0.34f) * refraction).coerceAtMost(0.76f))
-                )
-            )
-        } else {
-            Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
-        }
-    }
-
-    val activePillFill = when {
-        surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+    val thumbBg = when {
+        isSolid -> Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
         surfaceStyle == "Soft Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xFF1A1E26), Color(0xFF0F1218)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFEEF2F8).copy(alpha = 0.90f)))
         } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), Color(0xFFE6EBF5).copy(alpha = 0.80f)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color(0xFFE2E8F0).copy(alpha = 0.14f)))
         }
         surfaceStyle == "Smoky Glass" -> if (isLight) {
-            Brush.verticalGradient(listOf(Color(0xFF20232A), Color(0xFF14161A)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFE7EBF2).copy(alpha = 0.88f)))
         } else {
-            Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCDCE1EA)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f)))
         }
-        isLight -> Brush.verticalGradient(listOf(Color(0xFF14161C), Color(0xFF0A0C10)))
-        gradOn && glowOn -> ScoldColors.buildGradientBrush(listOf(pearl.copy(alpha = 0.96f), Color(0xFFE6EAF2).copy(alpha = 0.90f)))
-        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFECEFF4).copy(alpha = 0.88f)))
+        isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFF3F6FA).copy(alpha = 0.90f)))
+        gradOn && glowOn && glowAmt > 0.04f -> Brush.verticalGradient(
+            listOf(
+                pearl.copy(alpha = 0.24f),
+                ScoldColors.Crimson.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.26f))
+            )
+        )
+        isAmoled -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.11f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f)))
     }
     val activePillRim = when {
-        surfaceStyle == "Solid" -> ScoldColors.Crimson.copy(alpha = 0.55f)
-        isLight -> Color.White.copy(alpha = 0.25f)
-        else -> Color.White.copy(alpha = 0.78f)
+        isSolid -> Brush.verticalGradient(listOf(ScoldColors.CrimsonBright.copy(alpha = 0.55f), ScoldColors.Crimson.copy(alpha = 0.45f)))
+        isLight -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color(0xFF94A3B8).copy(alpha = 0.26f)))
+        glowOn && glowAmt > 0.04f -> Brush.verticalGradient(
+            listOf(
+                pearl.copy(alpha = 0.44f),
+                ScoldColors.CrimsonBright.copy(alpha = (0.28f * glowAmt).coerceAtMost(0.55f))
+            )
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.36f),
+                amber.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
     }
-    val activeTextInk = when {
-        surfaceStyle == "Solid" -> Color.White
-        isLight -> Color.White
-        else -> Color(0xFF111318)
-    }
-    val trackElev = when (surfaceStyle) {
-        "Solid" -> 4.dp
-        "Soft Glass" -> 12.dp
-        "Frosted Glass" -> 10.dp
-        else -> 14.dp
-    }
+    val activeTextInk = if (isSolid) ScoldColors.OnAccent else ScoldColors.TextPrimary
+    val inactiveTextInk = ScoldColors.TextSecondary
+
+    val stretch = (kotlin.math.abs(animatedPos - (if (isDragging) dragPos else safeTarget)).coerceIn(0f, 1.3f) * 0.42f) +
+        (if (isDragging) 0.16f else 0f)
+    val thumbScaleX = 1f + stretch * 0.22f
+    val thumbScaleY = (1f - stretch * 0.08f).coerceAtLeast(0.88f)
 
     Box(
         modifier = modifier
-            .height(48.dp)
-            .adaptiveShadow(elevation = trackElev, shape = CircleShape, ambientAlpha = if (surfaceStyle == "Soft Glass") 0.36f else 0.50f)
-            .clip(CircleShape)
-            .background(trackFill, CircleShape)
-            .let { m ->
-                if (sheenOn && surfaceStyle != "Solid") {
-                    m.adaptiveGlassSheen(cornerRadius = 24.dp, topAlpha = if (surfaceStyle == "Soft Glass") 0.26f else 0.20f, isLight = isLight)
-                } else m
-            }
-            .border(0.95.dp, trackBorder, CircleShape)
+            .height(44.dp)
+            .unifiedGlassSurface(
+                shape = capsuleShape,
+                cornerRadiusForSheen = 22.dp,
+                elevated = false,
+                preferRefraction = false,
+                borderWidth = 0.85.dp
+            )
             .padding(4.dp)
     ) {
         BoxWithConstraints(
@@ -2856,30 +2804,38 @@ private fun HomeCategorySlidingPill(
                         .offset(x = slotW * animatedPos)
                         .width(slotW)
                         .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(activePillFill, CircleShape)
+                        .graphicsLayer {
+                            scaleX = thumbScaleX
+                            scaleY = thumbScaleY
+                        }
+                        .clip(capsuleShape)
+                        .background(thumbBg, capsuleShape)
                         .let { m ->
-                            if (sheenOn && surfaceStyle != "Solid") {
-                                m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.24f, isLight = true)
+                            if (sheenOn && !isSolid) {
+                                m.adaptiveGlassSheen(cornerRadius = 20.dp, topAlpha = if (isLight) 0.28f else 0.16f, isLight = isLight)
                             } else m
                         }
-                        .border(0.85.dp, activePillRim, CircleShape)
+                        .border(0.75.dp, activePillRim, capsuleShape)
                 )
             }
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 options.forEachIndexed { idx, label ->
                     val isSelected = if (isDragging) kotlin.math.round(dragPos).toInt() == idx else idx == selectedIndex
-                    val ink = if (isSelected) activeTextInk else if (isLight) ScoldColors.TextSecondary else Color(0xFFDCE1EA)
+                    val ink by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (isSelected) activeTextInk else inactiveTextInk,
+                        animationSpec = tween(150),
+                        label = "home_cat_ink_$idx"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(CircleShape)
+                            .clip(capsuleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
-                                slideAnimated = false
+                                slideAnimated = true
                                 runCatching { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
                                 onSelectCategory(label)
                             },
@@ -2888,8 +2844,10 @@ private fun HomeCategorySlidingPill(
                         Text(
                             text = label,
                             color = ink,
-                            fontSize = if (options.size >= 5) 11.sp else 13.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            style = com.scold.app.ui.theme.ScoldType.TileLabel.copy(
+                                fontSize = if (options.size >= 5) 11.sp else 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

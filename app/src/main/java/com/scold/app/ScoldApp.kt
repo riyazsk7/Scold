@@ -171,6 +171,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        isLowEndDevice = detectLowEndDevice()
         com.lagradost.cloudstream3.CloudStreamApp.setAppContext(this)
         com.scold.app.data.download.DownloadForegroundService.ensureNotificationChannels(this)
         store = ScoldStore(this)

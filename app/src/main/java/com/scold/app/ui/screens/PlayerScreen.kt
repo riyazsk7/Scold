@@ -271,6 +271,9 @@ fun PlayerOverlay(
     var activeStreamIndex by remember(currentEpisodeKey) { mutableIntStateOf(0) }
     var activeStreamUrl by remember(currentEpisodeKey) { mutableStateOf<String?>(null) }
     var hasUserSelectedSource by remember(currentEpisodeKey) { mutableStateOf(false) }
+    var manualSourceLocked by remember(currentEpisodeKey) { mutableStateOf(false) }
+    var exoPlaybackState by remember(currentEpisodeKey) { mutableIntStateOf(Player.STATE_IDLE) }
+    var hasRenderedFirstFrame by remember(currentEpisodeKey) { mutableStateOf(false) }
     var upNextDismissed by remember(currentEpisodeKey) { mutableStateOf(false) }
     var autoQualityMode by remember(currentEpisodeKey) { mutableStateOf(true) }
     // Keep activeStreamIndex aligned with the currently selected URL if preloadedStreams list grows/reorders
@@ -507,12 +510,14 @@ fun PlayerOverlay(
             .build().apply {
                 playWhenReady = true
                 playbackParameters = PlaybackParameters(settings.defaultPlaybackSpeed)
+                setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             }
     }
 
     val extractorsFactory = remember {
         DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
@@ -573,7 +578,7 @@ fun PlayerOverlay(
         } else {
             val clamped = if (dur > 0L) rawTargetMs.coerceIn(0L, dur) else rawTargetMs.coerceAtLeast(0L)
             lastSeekTargetMs = clamped
-            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 3_500L
+            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 5_000L
             positionMs = clamped
             exoPlayer.seekTo(clamped)
             if (readyEpisodeKey == currentEpisodeKey && dur > 0L) {
@@ -581,6 +586,28 @@ fun PlayerOverlay(
             }
             true
         }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer, isInPipMode) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            ) {
+                if (!isInPipMode) {
+                    val pos = if (lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs) {
+                        lastSeekTargetMs
+                    } else {
+                        exoPlayer.currentPosition.coerceAtLeast(0L)
+                    }
+                    val dur = safePlayerDurationMs()
+                    saveCurrentProgressSafe(latestRequest, pos, dur, true)
+                    exoPlayer.pause()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     DisposableEffect(exoPlayer) {
@@ -852,6 +879,7 @@ fun PlayerOverlay(
                     bufferingStreamUrls.add(curUrl)
                 }
                 val canAutoSwitch = !request.isOfflineLocal &&
+                    !manualSourceLocked &&
                     (autoQualityMode || (settings.autoTryNextServer && headerFallbackMode > 0)) &&
                     request.preloadedStreams.size > 1 &&
                     triedServersCount < request.preloadedStreams.size
@@ -1016,8 +1044,16 @@ fun PlayerOverlay(
                 textTracks = parsedText
             }
 
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                exoPlaybackState = playbackState
                 isBuffering = playbackState == Player.STATE_BUFFERING && exoPlayer.playWhenReady
+                if (playbackState == Player.STATE_IDLE) {
+                    hasRenderedFirstFrame = false
+                }
                 if (playbackState == Player.STATE_READY) {
                     val dur = exoPlayer.duration
                     if (dur > 0L && dur != C.TIME_UNSET) {
@@ -1247,7 +1283,7 @@ fun PlayerOverlay(
                 }
                 val hasUntriedServer = request.preloadedStreams.size > 1 &&
                     triedServersCount < request.preloadedStreams.size
-                if (!request.isOfflineLocal && settings.autoTryNextServer && hasUntriedServer) {
+                if (!request.isOfflineLocal && !manualSourceLocked && settings.autoTryNextServer && hasUntriedServer) {
                     switchToNextServerOrFail(formatPlaybackError(error, activeStream), error)
                     return
                 }
@@ -1677,9 +1713,31 @@ fun PlayerOverlay(
             onDispose { runCatching { enhancer?.release() } }
         }
 
-        // Delayed Pause Details Card overlay (streamlah-style)
-        LaunchedEffect(isPlaying, controlsVisible, activeMenuTab, playerError, settings.streamingPrefs.showPauseDetailsOverlay, settings.streamingPrefs.pauseDetailsDelaySeconds) {
-            if (!isPlaying && !controlsVisible && activeMenuTab == null && playerError == null && settings.streamingPrefs.showPauseDetailsOverlay) {
+        // Delayed Pause Details Card overlay (streamlah-style) — only when genuinely paused after loading
+        LaunchedEffect(
+            isPlaying,
+            isPlayWhenReady,
+            isBuffering,
+            isSourcesScanningNow,
+            exoPlaybackState,
+            readyEpisodeKey,
+            currentEpisodeKey,
+            hasRenderedFirstFrame,
+            positionMs,
+            controlsVisible,
+            activeMenuTab,
+            playerError,
+            settings.streamingPrefs.showPauseDetailsOverlay,
+            settings.streamingPrefs.pauseDetailsDelaySeconds
+        ) {
+            val isLoadedAndPaused = !isPlayWhenReady &&
+                !isPlaying &&
+                !isBuffering &&
+                !isSourcesScanningNow &&
+                exoPlaybackState == Player.STATE_READY &&
+                readyEpisodeKey == currentEpisodeKey &&
+                (hasRenderedFirstFrame || positionMs > 0L)
+            if (isLoadedAndPaused && !controlsVisible && activeMenuTab == null && playerError == null && settings.streamingPrefs.showPauseDetailsOverlay) {
                 delay(settings.streamingPrefs.pauseDetailsDelaySeconds.coerceIn(1, 10) * 1000L)
                 showPauseDetails = true
             } else {
@@ -3117,6 +3175,7 @@ fun PlayerOverlay(
             activeStream = activeStream,
             activeStreamIndex = activeStreamIndex,
             hasSelectionActive = hasActiveSelectionForUi,
+            manualSourceLocked = manualSourceLocked,
             bufferingSkippedCount = bufferingStreamUrls.size,
             autoQualityMode = autoQualityMode,
             selectedSubtitleUrl = selectedSubtitleUrl,
@@ -3130,6 +3189,7 @@ fun PlayerOverlay(
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = true
+                manualSourceLocked = false
                 hasUserSelectedSource = true
                 triedServersCount = 1
                 headerFallbackMode = 0
@@ -3162,6 +3222,7 @@ fun PlayerOverlay(
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = false
+                manualSourceLocked = false
                 hasUserSelectedSource = true
                 failedStreamUrls.clear()
                 triedServersCount = 1
@@ -3186,6 +3247,7 @@ fun PlayerOverlay(
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = false
+                manualSourceLocked = true
                 hasUserSelectedSource = true
                 failedStreamUrls.clear()
                 triedServersCount = 1

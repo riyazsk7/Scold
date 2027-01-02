@@ -500,8 +500,10 @@ fun Modifier.unifiedGlassSurface(
                 if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
             }
     } else {
+        val isLowPerf = cfg.profile == GlassPerformanceProfile.PERFORMANCE ||
+            cfg.profile == GlassPerformanceProfile.BATTERY_SAVER
         val effectiveShadowElevation = (if (elevated) 14f else 6f) * shadowScale
-        val outerShadow = if (ScoldColors.shadowsEnabled && shadowScale > 0.02f && !isAmoled && effectiveShadowElevation >= 1f) {
+        val outerShadow = if (!isLowPerf && ScoldColors.shadowsEnabled && shadowScale > 0.02f && !isAmoled && effectiveShadowElevation >= 1f) {
             this.shadow(
                 elevation = effectiveShadowElevation.coerceIn(1f, 28f).dp,
                 shape = shape,
@@ -533,7 +535,7 @@ fun Modifier.unifiedGlassSurface(
                     if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
                 }
                 .let { mod ->
-                    if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled) {
+                    if (!isLowPerf && highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled) {
                         mod.liquidInnerSheen(
                             cornerRadius = cornerRadiusForSheen,
                             topAlpha = ((if (elevated) 0.16f else 0.10f) * highlightScale).coerceIn(0f, 0.36f),
@@ -555,7 +557,7 @@ fun Modifier.unifiedGlassSurface(
                     if (effectiveBorderWidth > 0.05.dp) mod.border(effectiveBorderWidth, borderBrush, shape) else mod
                 }
                 .let { mod ->
-                    if (highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled && cfg.surfaceStyle != "Solid") {
+                    if (!isLowPerf && highlightScale > 0.02f && cfg.liquidGlassEnabled && ScoldColors.opticalSheenEnabled && cfg.surfaceStyle != "Solid") {
                         mod.liquidInnerSheen(
                             cornerRadius = cornerRadiusForSheen,
                             topAlpha = ((if (elevated) 0.18f else 0.12f) * highlightScale).coerceIn(0f, 0.38f),

@@ -515,10 +515,18 @@ fun SearchScreen(
                 else -> LiquidGlassPanel(
                     shape = searchBarShape,
                     cornerRadiusForSheen = searchBarRadiusDp,
-                    elevated = true,
-                    accentTinted = isFieldFocused,
-                    accentColor = ScoldColors.Crimson,
-                    borderWidth = if (isFieldFocused) 1.25.dp else 0.9.dp,
+                    elevated = false,
+                    accentTinted = false,
+                    surfaceAlphaOverride = if (ScoldColors.isLightMode) 0.78f else if (ScoldColors.isAmoledMode) 0.86f else 0.72f,
+                    borderWidth = if (isFieldFocused) 1.25.dp else 0.85.dp,
+                    fallbackBorderBrush = if (isFieldFocused) {
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                ScoldColors.Crimson.copy(alpha = 0.80f),
+                                ScoldColors.CrimsonBright.copy(alpha = 0.55f)
+                            )
+                        )
+                    } else null,
                     modifier = Modifier.fillMaxWidth()
                 ) { searchFieldContent() }
             }

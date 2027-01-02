@@ -1411,8 +1411,8 @@ fun KeepWatchingOptionsModal(
                     modifier = Modifier
                         .width(46.dp)
                         .height(66.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(10.dp))
                 ) {
                     ScoldImage(
                         url = item.posterUrl ?: item.backgroundUrl,
@@ -1436,7 +1436,7 @@ fun KeepWatchingOptionsModal(
                         ) {
                             Text(
                                 text = item.title,
-                                color = Color.White,
+                                color = ScoldColors.TextPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1445,7 +1445,7 @@ fun KeepWatchingOptionsModal(
                             Text(
                                 text = listOfNotNull(episodeFullLine, item.remainingLabel).joinToString("  •  "),
                                 fontSize = 12.sp,
-                                color = Color(0xFF9EA2AA),
+                                color = ScoldColors.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1455,34 +1455,36 @@ fun KeepWatchingOptionsModal(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                .background(
+                                    if (ScoldColors.isLightMode) Color.Black.copy(alpha = 0.06f)
+                                    else Color.White.copy(alpha = 0.10f)
+                                )
+                                .border(0.8.dp, ScoldColors.Border, CircleShape)
                                 .liquidClickable(pressedScale = 0.9f, haptic = true) { animateDismiss {} },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close",
-                                tint = Color(0xFFC9CCD4),
+                                tint = ScoldColors.TextSecondary,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                     if (item.durationMs > 0L) {
-                        Image4AmberProgressBar(progress = item.progress)
+                        ModalThemedProgressBar(progress = item.progress)
                     }
                 }
             }
 
             Spacer(Modifier.height(2.dp))
 
-            // Stacked Image 4 Action Buttons
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 QuickActionOptionRow(
                     icon = Icons.Rounded.PlayArrow,
                     title = "Resume Watching",
                     subtitle = listOfNotNull(episodeShortLine, item.remainingLabel).joinToString("  •  "),
-                    style = QuickActionCardStyle.PrimaryAmber,
+                    style = QuickActionCardStyle.PrimaryAccent,
                     onClick = { animateDismiss(onResume) }
                 )
                 QuickActionOptionRow(
@@ -1497,7 +1499,7 @@ fun KeepWatchingOptionsModal(
                     icon = Icons.Outlined.RemoveCircleOutline,
                     title = "Remove from Keep Watching",
                     subtitle = "Hide this title from your continue row",
-                    style = QuickActionCardStyle.DestructiveBurgundy,
+                    style = QuickActionCardStyle.Destructive,
                     onClick = { animateDismiss(onRemove) }
                 )
             }
@@ -1506,8 +1508,8 @@ fun KeepWatchingOptionsModal(
 }
 
 /**
- * Sleek popup triggered when holding (long-pressing) any poster.
- * Uses a clean smooth fade + scale popup transition.
+ * Sleek theme-adaptive popup triggered when holding (long-pressing) any poster.
+ * Honors all Scold Appearance themes, accents, gradients, and surface styles.
  */
 @Composable
 fun PosterQuickActionsModal(
@@ -1535,8 +1537,8 @@ fun PosterQuickActionsModal(
                     modifier = Modifier
                         .width(46.dp)
                         .height(66.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(0.8.dp, ScoldColors.Border, RoundedCornerShape(10.dp))
                 ) {
                     ScoldImage(
                         url = item.posterUrl ?: item.backgroundUrl,
@@ -1561,7 +1563,7 @@ fun PosterQuickActionsModal(
                         ) {
                             Text(
                                 text = item.title,
-                                color = Color.White,
+                                color = ScoldColors.TextPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1576,7 +1578,7 @@ fun PosterQuickActionsModal(
                                 Text(
                                     text = meta,
                                     fontSize = 12.sp,
-                                    color = Color(0xFF9EA2AA),
+                                    color = ScoldColors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1587,21 +1589,24 @@ fun PosterQuickActionsModal(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                .background(
+                                    if (ScoldColors.isLightMode) Color.Black.copy(alpha = 0.06f)
+                                    else Color.White.copy(alpha = 0.10f)
+                                )
+                                .border(0.8.dp, ScoldColors.Border, CircleShape)
                                 .liquidClickable(pressedScale = 0.9f, haptic = true) { animateDismiss {} },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close",
-                                tint = Color(0xFFC9CCD4),
+                                tint = ScoldColors.TextSecondary,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                     if (keepWatchingItem != null && keepWatchingItem.durationMs > 0L) {
-                        Image4AmberProgressBar(progress = keepWatchingItem.progress)
+                        ModalThemedProgressBar(progress = keepWatchingItem.progress)
                     }
                 }
             }
@@ -1619,7 +1624,7 @@ fun PosterQuickActionsModal(
                         icon = Icons.Rounded.PlayArrow,
                         title = "Resume Watching",
                         subtitle = resumeSub,
-                        style = QuickActionCardStyle.PrimaryAmber,
+                        style = QuickActionCardStyle.PrimaryAccent,
                         onClick = { animateDismiss { onResume?.invoke() } }
                     )
                 }
@@ -1627,7 +1632,7 @@ fun PosterQuickActionsModal(
                     icon = Icons.Rounded.Tune,
                     title = "Choose Stream",
                     subtitle = "Pick server & quality manually",
-                    style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAmber,
+                    style = if (hasResume) QuickActionCardStyle.NeutralGlass else QuickActionCardStyle.PrimaryAccent,
                     showChevron = hasResume,
                     onClick = { animateDismiss(onChooseStream) }
                 )
@@ -1635,7 +1640,7 @@ fun PosterQuickActionsModal(
                     icon = if (inMyList) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
                     title = if (inMyList) "Remove from My List" else "Add to My List",
                     subtitle = if (inMyList) "Saved in your Watchlist" else "Save for later in Library",
-                    style = if (inMyList) QuickActionCardStyle.DestructiveBurgundy else QuickActionCardStyle.NeutralGlass,
+                    style = if (inMyList) QuickActionCardStyle.Destructive else QuickActionCardStyle.NeutralGlass,
                     showChevron = !inMyList,
                     onClick = { animateDismiss(onToggleMyList) }
                 )
@@ -1653,7 +1658,7 @@ fun PosterQuickActionsModal(
 }
 
 /**
- * Clean, lightweight popup modal host with smooth fade + gentle scale animation.
+ * Clean, lightweight theme-adaptive popup modal host with smooth fade + gentle scale animation.
  */
 @Composable
 private fun SmoothPosterModalHost(
@@ -1692,11 +1697,21 @@ private fun SmoothPosterModalHost(
 
     val p = progress.value.coerceIn(0f, 1f)
     val cardShape = RoundedCornerShape(22.dp)
+    val isLight = ScoldColors.isLightMode
+    val isAmoled = ScoldColors.isAmoledMode
+    val scrimColor = if (isLight) Color(0xFF0A0D14).copy(alpha = 0.42f * p) else Color.Black.copy(alpha = 0.62f * p)
+    val modalAlphaOverride = when (ScoldColors.surfaceStyle) {
+        "Solid" -> 0.99f
+        "Soft Glass" -> if (isLight) 0.88f else 0.72f
+        "Smoky Glass" -> if (isLight) 0.92f else 0.86f
+        "Frosted Glass" -> 0.90f
+        else -> if (isLight) 0.88f else if (isAmoled) 0.94f else 0.84f
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.64f * p))
+            .background(scrimColor)
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
@@ -1706,7 +1721,7 @@ private fun SmoothPosterModalHost(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 318.dp)
+                .widthIn(max = 324.dp)
                 .padding(horizontal = 24.dp)
                 .graphicsLayer {
                     val s = 0.94f + 0.06f * p
@@ -1714,23 +1729,13 @@ private fun SmoothPosterModalHost(
                     scaleY = s
                     alpha = p
                 }
-                .clip(cardShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xF024262A), Color(0xF21B1D20), Color(0xF516181B))
-                    ),
-                    cardShape
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.14f)
-                        )
-                    ),
-                    cardShape
+                .unifiedGlassSurface(
+                    shape = cardShape,
+                    cornerRadiusForSheen = 22.dp,
+                    elevated = true,
+                    preferRefraction = false,
+                    surfaceAlphaOverride = modalAlphaOverride,
+                    borderWidth = 1.dp
                 )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1743,29 +1748,33 @@ private fun SmoothPosterModalHost(
 }
 
 private enum class QuickActionCardStyle {
-    PrimaryAmber,
+    PrimaryAccent,
     NeutralGlass,
-    DestructiveBurgundy
+    Destructive
 }
 
 @Composable
-private fun Image4AmberProgressBar(progress: Float) {
+private fun ModalThemedProgressBar(progress: Float) {
     val clamped = progress.coerceIn(0.04f, 1f)
+    val trackColor = if (ScoldColors.isLightMode) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)
+    val fillBrush = if (ScoldColors.gradientsEnabled) {
+        Brush.horizontalGradient(listOf(ScoldColors.Crimson, ScoldColors.AccentEnd))
+    } else {
+        Brush.horizontalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(trackColor)
         )
-        // Active fill + glowing circular thumb dot
         androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val fillWidth = maxWidth * clamped
             Box(
@@ -1774,11 +1783,7 @@ private fun Image4AmberProgressBar(progress: Float) {
                     .height(4.dp)
                     .align(Alignment.CenterStart)
                     .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFFE09226), Color(0xFFFFCD68))
-                        )
-                    )
+                    .background(fillBrush)
             )
             Box(
                 modifier = Modifier
@@ -1786,8 +1791,8 @@ private fun Image4AmberProgressBar(progress: Float) {
                     .size(10.dp)
                     .align(Alignment.CenterStart)
                     .clip(CircleShape)
-                    .background(Color(0xFFFFD473))
-                    .border(1.dp, Color(0xFFFFF0C2).copy(alpha = 0.7f), CircleShape)
+                    .background(ScoldColors.CrimsonBright)
+                    .border(1.dp, ScoldColors.OnAccent.copy(alpha = 0.72f), CircleShape)
             )
         }
     }
@@ -1803,65 +1808,87 @@ private fun QuickActionOptionRow(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val isLight = ScoldColors.isLightMode
+    val isSolid = ScoldColors.surfaceStyle == "Solid"
+    val gradOn = ScoldColors.gradientsEnabled
+    val accent = ScoldColors.Crimson
+    val accentEnd = ScoldColors.AccentEnd
+    val onAccent = ScoldColors.OnAccent
+    val danger = Color(0xFFE55353)
+
     val bgBrush = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Brush.verticalGradient(
-            listOf(Color(0xFFF2B644), Color(0xFFE39B28), Color(0xFFD68D20))
-        )
-        QuickActionCardStyle.NeutralGlass -> Brush.verticalGradient(
-            listOf(Color(0xDD35383E), Color(0xDC2C2E33))
-        )
-        QuickActionCardStyle.DestructiveBurgundy -> Brush.verticalGradient(
-            listOf(Color(0xD8472628), Color(0xDC381D1F))
+        QuickActionCardStyle.PrimaryAccent -> if (gradOn && !isSolid) {
+            Brush.linearGradient(listOf(accent, accentEnd))
+        } else {
+            Brush.verticalGradient(listOf(accent, accent))
+        }
+        QuickActionCardStyle.NeutralGlass -> if (isSolid) {
+            Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+        } else if (isLight) {
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.045f), Color.Black.copy(alpha = 0.065f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.085f), Color.White.copy(alpha = 0.045f)))
+        }
+        QuickActionCardStyle.Destructive -> Brush.verticalGradient(
+            listOf(
+                danger.copy(alpha = if (isLight) 0.14f else 0.24f),
+                danger.copy(alpha = if (isLight) 0.10f else 0.16f)
+            )
         )
     }
     val borderBrush = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Brush.verticalGradient(
-            listOf(Color(0xFFFFE5A6).copy(alpha = 0.72f), Color(0xFFB57218).copy(alpha = 0.45f))
+        QuickActionCardStyle.PrimaryAccent -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f))
         )
         QuickActionCardStyle.NeutralGlass -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))
+            listOf(ScoldColors.Border.copy(alpha = 0.85f), ScoldColors.Border.copy(alpha = 0.45f))
         )
-        QuickActionCardStyle.DestructiveBurgundy -> Brush.verticalGradient(
-            listOf(Color(0xFFC95A5A).copy(alpha = 0.65f), Color(0xFF993F3F).copy(alpha = 0.50f))
+        QuickActionCardStyle.Destructive -> Brush.verticalGradient(
+            listOf(danger.copy(alpha = 0.58f), danger.copy(alpha = 0.36f))
         )
     }
     val badgeBg = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.22f)
-        QuickActionCardStyle.NeutralGlass -> Color.White.copy(alpha = 0.08f)
-        QuickActionCardStyle.DestructiveBurgundy -> Color(0x40DC5250)
+        QuickActionCardStyle.PrimaryAccent -> onAccent.copy(alpha = 0.18f)
+        QuickActionCardStyle.NeutralGlass -> if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.09f)
+        QuickActionCardStyle.Destructive -> danger.copy(alpha = 0.20f)
     }
     val badgeBorder = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.30f)
-        QuickActionCardStyle.NeutralGlass -> Color.White.copy(alpha = 0.16f)
-        QuickActionCardStyle.DestructiveBurgundy -> Color(0x66E46A68)
+        QuickActionCardStyle.PrimaryAccent -> onAccent.copy(alpha = 0.28f)
+        QuickActionCardStyle.NeutralGlass -> ScoldColors.Border.copy(alpha = 0.65f)
+        QuickActionCardStyle.Destructive -> danger.copy(alpha = 0.48f)
+    }
+    val titleColor = when (style) {
+        QuickActionCardStyle.PrimaryAccent -> onAccent
+        QuickActionCardStyle.NeutralGlass -> ScoldColors.TextPrimary
+        QuickActionCardStyle.Destructive -> if (isLight) Color(0xFFB42318) else Color(0xFFFFB4B4)
     }
     val iconTint = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Color.White
-        QuickActionCardStyle.NeutralGlass -> Color(0xFFE0E2E7)
-        QuickActionCardStyle.DestructiveBurgundy -> Color(0xFFFF5F5B)
+        QuickActionCardStyle.PrimaryAccent -> onAccent
+        QuickActionCardStyle.NeutralGlass -> ScoldColors.TextPrimary
+        QuickActionCardStyle.Destructive -> if (isLight) Color(0xFFD92D20) else Color(0xFFFF6B6B)
     }
     val subtitleColor = when (style) {
-        QuickActionCardStyle.PrimaryAmber -> Color.White.copy(alpha = 0.86f)
-        QuickActionCardStyle.NeutralGlass -> Color(0xFF9EA2AA)
-        QuickActionCardStyle.DestructiveBurgundy -> Color(0xFFBA9E9E)
+        QuickActionCardStyle.PrimaryAccent -> onAccent.copy(alpha = 0.84f)
+        QuickActionCardStyle.NeutralGlass -> ScoldColors.TextSecondary
+        QuickActionCardStyle.Destructive -> if (isLight) Color(0xFF912018).copy(alpha = 0.82f) else Color(0xFFE0B4B4)
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .let { m ->
-                if (style == QuickActionCardStyle.PrimaryAmber) {
+                if (style == QuickActionCardStyle.PrimaryAccent && ScoldColors.shadowsEnabled) {
                     m.adaptiveShadow(
-                        elevation = 16.dp,
+                        elevation = 12.dp,
                         shape = shape,
-                        ambientAlpha = 0.45f,
-                        spotAlpha = 0.55f
+                        ambientAlpha = 0.36f,
+                        spotAlpha = 0.46f
                     )
                 } else m
             }
             .clip(shape)
             .background(bgBrush, shape)
-            .border(0.95.dp, borderBrush, shape)
+            .border(0.9.dp, borderBrush, shape)
             .liquidClickable(pressedScale = 0.97f, haptic = true, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1879,7 +1906,7 @@ private fun QuickActionOptionRow(
                 imageVector = icon,
                 contentDescription = title,
                 tint = iconTint,
-                modifier = Modifier.size(if (style == QuickActionCardStyle.PrimaryAmber) 19.dp else 17.dp)
+                modifier = Modifier.size(if (style == QuickActionCardStyle.PrimaryAccent) 19.dp else 17.dp)
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1887,7 +1914,7 @@ private fun QuickActionOptionRow(
                 text = title,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1903,11 +1930,9 @@ private fun QuickActionOptionRow(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = Color(0xFF9EA2AA),
-                modifier = Modifier.size(21.dp)
+                tint = ScoldColors.TextSecondary,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
 }
-
-

@@ -1,17 +1,21 @@
-## What's New in v3.32.0
+## What's New in v3.33.0
 
-### Complete App-Wide Liquid Glass Redesign (`handset-store` Visual Language)
-- **Typography & spatial grid:** Integrated `Plus Jakarta Sans`, `Space Grotesk`, and `JetBrains Mono` variable fonts with tabular numerals (`tnum`) for ratings, stats, download sizes, and playback clocks across every screen.
-- **Unified geometric icon set (`ScoldIcons`):** Redesigned navigation, dock, player, header, episode, extension, and quick-action icons with crisp uniform `1.85dp` rounded geometric vector strokes.
-- **120Hz stretchy motion & touch physics (`HandsetUiKit`):** Added `DampedDragAnimation` velocity squash-and-stretch springs, `InteractiveHighlight` finger-following specular light (Android 13+ AGSL `RuntimeShader` with translucent alpha fallback), staggered `Modifier.reveal` entrances, stretchy `ScoldLiquidToggle` switches, stretchy `ScoldLiquidSlider` sliders, and draggable `ScoldSegmentedTabs` sliding capsules.
-- **Progressive frosted status-bar blur:** Added `ProgressiveStatusBarBlur` powered by Haze `1.7.2` `HazeProgressive.verticalGradient` (acyclic over Tier 1 `rootHazeState`).
-- **Screen-by-screen polish:** Redesigned **Liquid Dock**, **Home**, **Details** (4-column `ScoldFactStrip` metric ledger + 4-column `ScoldActionTileGrid` + Horizontal/Vertical episode cards + Spoiler Shield), **Search**, **Library** (`Saved | History | Downloads` sliding capsule + `ScoldGlassDialog`), **Extensions** (`CS3 | Stremio | Discover` sliding capsule), **Profile Hub** (live stat strip), **Player** (Skip Intro pill, Boost speed badge, Pause Details card, Ends-at clock), and **Settings** (reorganized cleanly with zero duplicates).
+### Theme & Visual Fixes
+- **Long-press quick action popup:** Replaced hardcoded dark/amber colors in `PosterQuickActionsModal` and `KeepWatchingQuickActionsModal` with full `ScoldColors` + `unifiedGlassSurface` theming so every Appearance theme, surface style, accent, gradient, and Light/Dark/AMOLED mode applies accurately.
+- **Sliding capsule tabs (Home & Library):** Unified `HomeCategorySlidingPill` (`Movies | Anime | Series`) with Library's raised frosted-glass sliding capsule design (`ScoldSegmentedTabs`), including stretchy motion, crisp top rim, and full Appearance theme adaptation across both pills.
+- **Home header above status-bar blur:** Tightened `ProgressiveStatusBarBlur` (`extraHeight = 4.dp`) so the Home brand icon and active source pill remain crisp and unblurred.
+- **Action tile white halo fix:** Clipped `Modifier.liquidPress(shape = ...)` strictly inside each tile, pill, and circle button shape so the specular touch highlight never bleeds outside rounded borders.
+- **Search bar tint fix:** Removed the pale focused wash from `SearchScreen`'s `LiquidGlassPanel` and replaced it with a subtle accent focus border.
+- **Cleaner player UI:** Removed the `"Saved source: ..."` toast pill shown after selecting a stream.
 
-### New Working Streaming Settings (curated from Zangetsu, streamlah & Euthopiar)
-- **Motion & Tactility (Appearance):** Reduced Motion, Staggered List Animations, Global Haptic Feedback, Progressive Status-Bar Blur.
-- **Details & Episodes (new section):** Details Layout Preset (`Poster Ledger` / `Classic` / `Key-Art Stage`), Episode Orientation (`Vertical` / `Horizontal`), Reverse Episodes by Default, Open Series on Episodes Tab, Hide Unwatched Spoilers.
-- **Home & Search:** Content Discovery Region (`Auto`, `IN`, `US`, `GB`, `JP`, `KR`, `GLOBAL`), Search Suggestions & History Chips toggle.
-- **Smart Playback Controls (Video Player):** Skip Intro Jump (`Off`, `60s`, `85s`, `90s`, `120s`), Hold-to-Boost Speed (`1.5x`–`3.0x`), End-Time Finish Clock (`Ends HH:MM`), Pause Details Overlay & Delay, Auto-Skip Outro Window, Still Watching Prompt, Skip Filler & Recap Episodes, Remember Brightness (2 hours), Dialogue Volume Boost (`LoudnessEnhancer`), Rewind Back-Buffer (`10s`–`120s`), and Show Raw Stream Names.
-- **Caption Studio (Subtitles & Audio):** Font Family (`Sans`, `Display`, `Mono`, `Serif`), Edge Style (`None`, `Outline`, `Drop Shadow`, `Raised`, `Depressed`), Vertical Position (`Bottom`, `Elevated`, `Top`), and Bold Subtitles.
-- **Download Queue (Downloads):** Max Concurrent Downloads (`1`–`4`) with automatic queued pump.
-- **JVM safety & zero duplicates:** Nested all new preferences into `StreamingExtraSettings` (single field on `ScoldSettings`, staying strictly within the JVM 255-slot constructor limit) and verified **91/91** unique Settings search entries with zero duplicates.
+### Player & Episode Fixes
+- **Manual source lock & Quality isolation:** Manually selecting a source in the player sidebar now locks that source against scan-completion auto-picks, buffering-stall watchdogs, and error auto-failover. The Quality tab no longer highlights or overrides a manually locked source, and clearly indicates when a manual source is locked.
+- **Full sidebar theming:** Applied explicit theme-adaptive fill and border opacity across `PlayerSidebar` panels for `Liquid Glass`, `Frosted Glass`, `Soft Glass`, `Smoky Glass`, `Solid`, Light, Dark, and AMOLED modes.
+- **Pause overlay fix:** The `PAUSED` details card now appears only when a loaded video (`STATE_READY` with a rendered frame or non-zero position) is genuinely paused by the user—never on a black loading screen at `0:00`.
+- **Background playback fix:** Added a lifecycle observer in `PlayerScreen` so minimizing the app or locking the screen outside PiP pauses playback and saves progress immediately.
+- **Seeking reliability:** Enabled `SeekParameters.CLOSEST_SYNC`, `DefaultExtractorsFactory.setConstantBitrateSeekingAlwaysEnabled(true)`, and an extended `5s` seek-lock window so seeks stop jumping back to `0:00` on stubborn streams.
+- **Hide non-playable episodes:** Filtered archive files (`.zip`, `.rar`, `.7z`, `.torrent`, subtitles), season packs, and raw release-dump entries (e.g., `S01 - Dark S01 2160p NF WEB-DL SDR 10bit HEVC`) out of the Details episode list via `StreamUrlHelper.isPlayableEpisode`.
+
+### Performance Optimization (Low-End Devices)
+- **Fixed low-end device detection:** Called `detectLowEndDevice()` in `ScoldApp.onCreate()` (previously unused) so devices with <=4.6GB RAM, <=4 cores, or `isLowRamDevice` automatically throttle AGSL refraction, dispersion, and blur radius.
+- **Faster glass & Details scrolling:** Skipped `AndroidRuntimeShader`, outer shadows, and inner sheen passes on `PERFORMANCE`/`BATTERY_SAVER` profiles; removed an unused extra `HazeState` recording wrapper around Details' `LazyColumn`; and replaced per-episode `LiquidGlassPanel` blur passes with lightweight theme-adaptive translucent card surfaces.

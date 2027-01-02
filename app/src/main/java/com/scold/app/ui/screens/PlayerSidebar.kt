@@ -241,6 +241,7 @@ internal fun PlayerSidebarOverlay(
     activeStream: StreamSource?,
     activeStreamIndex: Int,
     hasSelectionActive: Boolean = true,
+    manualSourceLocked: Boolean = false,
     bufferingSkippedCount: Int = 0,
     autoQualityMode: Boolean,
     selectedSubtitleUrl: String?,
@@ -413,10 +414,19 @@ internal fun PlayerSidebarOverlay(
                     Brush.verticalGradient(listOf(accent, accent))
                 }
 
+                val panelAlphaOverride = when (surfaceStyle) {
+                    "Solid" -> 0.98f
+                    "Soft Glass" -> if (isLight) 0.86f else 0.74f
+                    "Smoky Glass" -> if (isLight) 0.90f else 0.86f
+                    "Frosted Glass" -> if (isLight) 0.90f else 0.84f
+                    else -> if (isLight) 0.88f else if (ScoldColors.isAmoledMode) 0.92f else 0.80f
+                }
+
                 LiquidGlassPanel(
                     shape = RoundedCornerShape(22.dp),
                     cornerRadiusForSheen = 22.dp,
                     elevated = true,
+                    surfaceAlphaOverride = panelAlphaOverride,
                     borderWidth = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -508,6 +518,7 @@ internal fun PlayerSidebarOverlay(
                     shape = RoundedCornerShape(26.dp),
                     cornerRadiusForSheen = 26.dp,
                     elevated = true,
+                    surfaceAlphaOverride = panelAlphaOverride,
                     borderWidth = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -697,9 +708,11 @@ internal fun PlayerSidebarOverlay(
                                 val autoSubtitle = remember(
                                     activeStream?.qualityLabel,
                                     isSourcesLoading,
-                                    bufferingSkippedCount
+                                    bufferingSkippedCount,
+                                    manualSourceLocked
                                 ) {
                                     when {
+                                        manualSourceLocked -> "Manual source locked · Tap to switch back to Auto"
                                         isSourcesLoading -> "Waiting for full scan to pick fastest non-buffering source…"
                                         bufferingSkippedCount > 0 ->
                                             "Smart anti-buffer · Now ${activeStream?.qualityLabel ?: "Auto"} · $bufferingSkippedCount slow skipped"
@@ -717,7 +730,7 @@ internal fun PlayerSidebarOverlay(
                                             title = "Auto (Recommended)",
                                             subtitle = autoSubtitle,
                                             leadingIcon = Icons.Rounded.AutoAwesome,
-                                            selected = autoQualityMode,
+                                            selected = autoQualityMode && !manualSourceLocked,
                                             onClick = onSelectAutoQuality
                                         )
                                     }
@@ -730,7 +743,7 @@ internal fun PlayerSidebarOverlay(
                                             .map { extractHostGroup(it.value) }
                                             .distinct()
                                             .joinToString(" · ")
-                                        val isSelected = !autoQualityMode && hasSelectionActive && activeStream?.qualityLabel == qLabel
+                                        val isSelected = !autoQualityMode && !manualSourceLocked && hasSelectionActive && activeStream?.qualityLabel == qLabel
                                         SidebarOptionCard(
                                             title = qualityTierTitle(qLabel),
                                             subtitle = "$serverCount server${if (serverCount == 1) "" else "s"} · $serverNames",
@@ -1018,7 +1031,7 @@ internal fun PlayerSidebarOverlay(
                                                         ModernSourceCard(
                                                             stream = stream,
                                                             resolvedSize = resolvedSize,
-                                                            selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
+                                                            selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == activeStreamIndex,
                                                             showRawName = showStreamRawNames,
                                                             onClick = { onSelectSource(indexed.index, stream) }
                                                         )
@@ -1038,7 +1051,7 @@ internal fun PlayerSidebarOverlay(
                                                     ModernSourceCard(
                                                         stream = stream,
                                                         resolvedSize = resolvedSize,
-                                                        selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
+                                                        selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == activeStreamIndex,
                                                         showRawName = showStreamRawNames,
                                                         onClick = { onSelectSource(indexed.index, stream) }
                                                     )

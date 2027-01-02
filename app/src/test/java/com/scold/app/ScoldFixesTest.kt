@@ -374,5 +374,30 @@ class ScoldFixesTest {
         assertTrue(extra.showStatusBarProgressiveBlur)
         assertFalse(extra.hideSpoilers)
     }
-}
 
+    @Test
+    fun v333_isPlayableEpisode_filtersArchivesAndReleaseDumps() {
+        val mkEp: (Int, String, String) -> com.scold.app.data.model.EpisodeItem = { num, name, data ->
+            com.scold.app.data.model.EpisodeItem(
+                name = name,
+                season = 1,
+                episode = num,
+                data = data
+            )
+        }
+        // Real playable episodes must pass
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(1, "Secrets", "https://example.com/ep1")))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(2, "Lies", "https://example.com/ep2.m3u8?token=1")))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(3, "Episode 3", "https://example.com/show/3")))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(4, "Dark.S01E04.1080p.WEB-DL.HEVC", "https://example.com/ep4.mkv")))
+
+        // Non-playable archives, season packs, and release dumps must be hidden
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(11, "S01 - Dark S01 2160p NF WEB-DL SDR 10bit HEVC", "https://example.com/pack1")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(12, "S01 - Dark S01 1080p BluRay x265.zip", "https://example.com/pack2.zip")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(13, "Season 1 Complete", "https://example.com/s1.rar?dl=1")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(14, "Dark S01 Complete Season Pack", "https://example.com/pack4")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(15, "Blank Data", "   ")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(16, "Subtitles", "https://example.com/subs.srt")))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(17, "Dark S01 2160p NF WEB-DL...", "https://example.com/pack5")))
+    }
+}

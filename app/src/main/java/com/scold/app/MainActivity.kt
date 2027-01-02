@@ -849,7 +849,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             com.scold.app.ui.components.ProgressiveStatusBarBlur(
                 hazeState = rootHazeState,
                 modifier = Modifier.align(Alignment.TopCenter),
-                extraHeight = 20.dp
+                extraHeight = 4.dp
             )
         }
 

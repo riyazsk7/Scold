@@ -683,6 +683,8 @@ fun LiquidGlassPanel(
     accentColor: Color = ScoldColors.Crimson,
     borderWidth: Dp = 0.9.dp,
     preferRefraction: Boolean = false,
+    surfaceAlphaOverride: Float? = null,
+    fallbackBorderBrush: Brush? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val spec = rememberGlassSpec(
@@ -697,9 +699,10 @@ fun LiquidGlassPanel(
         accentTinted = accentTinted,
         accentColor = accentColor,
         preferRefraction = preferRefraction,
+        surfaceAlphaOverride = surfaceAlphaOverride,
         borderWidth = borderWidth,
         fallbackFillBrush = spec.fillBrush,
-        fallbackBorderBrush = spec.borderBrush
+        fallbackBorderBrush = fallbackBorderBrush ?: spec.borderBrush
     )
     Box(modifier = finalMod, content = content)
 }
