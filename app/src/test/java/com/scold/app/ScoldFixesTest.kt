@@ -306,5 +306,50 @@ class ScoldFixesTest {
         assertFalse(seekStyles.contains("ColorOS Pill"))
         assertTrue(seekStyles.contains("Frosted Glass"))
     }
+
+    @Test
+    fun v331_smartAutoSelectionSkipsBufferingAndCleansEpisodeTitle() {
+        val slowBuffering = StreamSource(
+            name = "Movie 1080p Slow",
+            source = "SlowHost",
+            url = "https://slow.example.com/movie.mp4",
+            quality = 1080,
+            qualityLabel = "1080p",
+            sizeLabel = "12 GB"
+        )
+        val fastHealthy = StreamSource(
+            name = "Movie 1080p H264",
+            source = "HubCloud [MGT Server]",
+            url = "https://mgt.example.com/movie.m3u8",
+            quality = 1080,
+            qualityLabel = "1080p",
+            isM3u8 = true,
+            sizeLabel = "2.1 GB"
+        )
+        val deadServer = StreamSource(
+            name = "Movie 4K",
+            source = "DeadHost",
+            url = "https://dead.example.com/movie.mp4",
+            quality = 2160,
+            qualityLabel = "4K"
+        )
+        val picked = com.scold.app.data.provider.StreamUrlHelper.pickBestAutoStreamIndex(
+            streams = listOf(deadServer, slowBuffering, fastHealthy),
+            preferredQuality = "1080p",
+            onWifi = true,
+            dataSaverMode = false,
+            failedUrls = setOf(deadServer.url),
+            bufferingUrls = setOf(slowBuffering.url)
+        )
+        assertEquals(2, picked)
+
+        val (dupCode, dupTitle) = com.scold.app.data.provider.StreamUrlHelper.formatEpisodeDisplay(1, 3, "S1E3")
+        assertEquals("S1 E3", dupCode)
+        assertNull(dupTitle)
+
+        val (realCode, realTitle) = com.scold.app.data.provider.StreamUrlHelper.formatEpisodeDisplay(1, 3, "Past and Present")
+        assertEquals("S1 E3", realCode)
+        assertEquals("Past and Present", realTitle)
+    }
 }
 

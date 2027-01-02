@@ -972,6 +972,12 @@ private fun DetailedSortFilterSheet(
     onReset: () -> Unit,
     onClose: () -> Unit
 ) {
+    val cfg = com.scold.app.ui.components.LocalLiquidGlassConfig.current
+    com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+        config = cfg,
+        hazeState = null,
+        layerBackdrop = null
+    ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1111,6 +1117,7 @@ private fun DetailedSortFilterSheet(
             }
         }
     }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1121,6 +1128,9 @@ private fun FilterChipGroup(
     selected: String,
     onSelect: (String) -> Unit
 ) {
+    val isLight = ScoldColors.isLightMode
+    val isSolid = ScoldColors.surfaceStyle == "Solid"
+    val accent = ScoldColors.Crimson
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(
             text = title,
@@ -1135,20 +1145,36 @@ private fun FilterChipGroup(
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
-                LiquidGlassPill(
-                    selected = isSelected,
-                    onClick = { onSelect(option) }
+                val bgColor = when {
+                    isSelected && isSolid -> accent
+                    isSelected -> accent.copy(alpha = if (isLight) 0.22f else 0.28f)
+                    isLight -> Color.Black.copy(alpha = 0.055f)
+                    else -> Color.White.copy(alpha = 0.07f)
+                }
+                val borderColor = when {
+                    isSelected -> accent.copy(alpha = if (isSolid) 1f else 0.65f)
+                    else -> ScoldColors.Border.copy(alpha = if (isLight) 0.8f else 0.65f)
+                }
+                val textColor = when {
+                    isSelected && isSolid -> ScoldColors.OnAccent
+                    isSelected -> ScoldColors.TextPrimary
+                    else -> ScoldColors.TextSecondary
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(bgColor, CircleShape)
+                        .border(if (isSelected) 1.dp else 0.75.dp, borderColor, CircleShape)
+                        .clickable { onSelect(option) }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = option,
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = when {
-                            isSelected && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                            isSelected -> ScoldColors.TextPrimary
-                            else -> ScoldColors.TextSecondary
-                        },
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                        color = textColor,
+                        maxLines = 1
                     )
                 }
             }

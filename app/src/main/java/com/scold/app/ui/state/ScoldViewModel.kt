@@ -2611,7 +2611,8 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 listOf(matchedSticky) + updatedStreams.filterNot { it.url == matchedSticky.url }
             } else updatedStreams
 
-            val shouldKeepWaiting = req.waitForAllSourcesBeforePlay && matchedSticky == null
+            // Keep waiting until the full source scan completes so selection never jumps prematurely.
+            val shouldKeepWaiting = req.waitForAllSourcesBeforePlay
 
             if (episodeData.isNotBlank() && providerName.isNotBlank()) {
                 episodeStreamsCache[streamsCacheKey(providerName, episodeData)] = finalStreams to req.preloadedSubtitles
@@ -2626,11 +2627,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADING,
                     streamLoadError = null,
                     waitForAllSourcesBeforePlay = shouldKeepWaiting,
-                    loadingStatusText = if (matchedSticky != null) {
-                        "Playing previous source · scanning remaining…"
-                    } else {
-                        "Found ${finalStreams.size} source${if (finalStreams.size == 1) "" else "s"} · loading more…"
-                    }
+                    loadingStatusText = "Scanning all sources… (${finalStreams.size} found)"
                 )
             )
         }
@@ -2867,6 +2864,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                         selectedSourceKey = key,
                         selectedStableSourceId = stableId,
                         awaitManualSourceSelection = false,
+                        waitForAllSourcesBeforePlay = false,
                         sourceLoadState = if (req.preloadedStreams.isNotEmpty() && !req.isLoadingStreams) {
                             com.scold.app.data.model.SourceLoadState.LOADED
                         } else req.sourceLoadState
@@ -3876,7 +3874,11 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     contentRating = details.contentRating,
                     savedSubtitleLang = savedRec?.subtitleLang,
                     savedPlaybackSpeed = savedRec?.playbackSpeed,
-                    savedResizeMode = savedRec?.resizeMode
+                    savedResizeMode = savedRec?.resizeMode,
+                    isLoadingStreams = false,
+                    sourceLoadState = com.scold.app.data.model.SourceLoadState.LOADED,
+                    awaitManualSourceSelection = false,
+                    waitForAllSourcesBeforePlay = false
                 )
             )
         }

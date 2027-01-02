@@ -300,5 +300,151 @@ object StreamUrlHelper {
         }
         return result
     }
+
+    private val duplicateEpPattern = Regex("""^\s*s\d+\s*[-_.\s]*e\d+\s*$""", RegexOption.IGNORE_CASE)
+    private val plainEpPattern = Regex("""^\s*(?:ep(?:isode)?)\s*\d+\s*$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Formats Up Next / Episode labels cleanly without duplicating "S1 E3 • S1E3".
+     */
+    fun formatEpisodeDisplay(season: Int?, episode: Int?, rawName: String?): Pair<String, String?> {
+        val code = when {
+            season != null && episode != null -> "S$season E$episode"
+            episode != null -> "Episode $episode"
+            else -> ""
+        }
+        val cleaned = rawName.orEmpty().trim()
+        val isDuplicateName = cleaned.isBlank() ||
+            duplicateEpPattern.matches(cleaned) ||
+            (episode != null && plainEpPattern.matches(cleaned)) ||
+            cleaned.equals(code, ignoreCase = true)
+        return if (code.isNotBlank()) {
+            code to cleaned.takeUnless { isDuplicateName }
+        } else {
+            cleaned.ifBlank { "Next Episode" } to null
+        }
+    }
+
+    /**
+     * Advanced anti-buffering stream scorer used by Auto (Recommended) quality selection
+     * and the buffering stall watchdog. Excludes failed/buffering streams first, favors
+     * fast reliable CDNs and adaptive HLS/DASH, respects preferred quality/data-saver,
+     * and avoids oversized remux files that stall on typical connections.
+     */
+    fun pickBestAutoStreamIndex(
+        streams: List<com.scold.app.data.model.StreamSource>,
+        preferredQuality: String = "1080p",
+        onWifi: Boolean = true,
+        dataSaverMode: Boolean = false,
+        failedUrls: Set<String> = emptySet(),
+        bufferingUrls: Set<String> = emptySet(),
+        excludeIndex: Int = -1
+    ): Int? {
+        if (streams.isEmpty()) return null
+        val failedHosts = failedUrls.mapNotNull { runCatching { URI(it).host?.lowercase() }.getOrNull() }.toSet()
+        val bufferingHosts = bufferingUrls.mapNotNull { runCatching { URI(it).host?.lowercase() }.getOrNull() }.toSet()
+
+        val targetHeight = when {
+            dataSaverMode && !onWifi -> 480
+            dataSaverMode -> 720
+            preferredQuality.contains("4K", ignoreCase = true) || preferredQuality.contains("2160") -> 2160
+            preferredQuality.contains("1440") || preferredQuality.contains("2K", ignoreCase = true) -> 1440
+            preferredQuality.contains("1080") -> 1080
+            preferredQuality.contains("720") -> 720
+            preferredQuality.contains("480") -> 480
+            else -> if (onWifi) 1080 else 720
+        }
+
+        val maxHealthySizeMb = when {
+            dataSaverMode && !onWifi -> 1200L
+            !onWifi -> 3200L
+            targetHeight >= 2160 -> 14000L
+            else -> 6500L
+        }
+
+        fun sizeMbOf(s: com.scold.app.data.model.StreamSource): Long {
+            if (s.sizeBytes > 0L) return s.sizeBytes / (1024L * 1024L)
+            val label = s.sizeLabel?.takeIf { it.isNotBlank() } ?: return -1L
+            val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB|KB)""", RegexOption.IGNORE_CASE).find(label) ?: return -1L
+            val v = m.groupValues[1].toDoubleOrNull() ?: return -1L
+            return when (m.groupValues[2].uppercase()) {
+                "GB" -> (v * 1024.0).toLong()
+                "MB" -> v.toLong()
+                else -> (v / 1024.0).toLong()
+            }
+        }
+
+        fun scoreStream(idx: Int, s: com.scold.app.data.model.StreamSource): Int {
+            val url = s.url
+            val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+            val meta = "${s.name} ${s.source} $host".lowercase()
+            var score = 0
+
+            if (idx == excludeIndex) score -= 2000
+            if (url in failedUrls) score -= 10000
+            if (url in bufferingUrls) score -= 5000
+            if (host.isNotBlank() && host in failedHosts) score -= 600
+            if (host.isNotBlank() && host in bufferingHosts) score -= 350
+
+            val q = if (s.quality > 0) s.quality else when (s.qualityLabel) {
+                "4K" -> 2160
+                "1440p" -> 1440
+                "1080p" -> 1080
+                "720p" -> 720
+                "480p" -> 480
+                "360p" -> 360
+                else -> 1080
+            }
+            score += when {
+                q == targetHeight -> 420
+                q == 1080 && targetHeight >= 1080 -> 390
+                q == 720 && targetHeight >= 720 -> 310
+                q > targetHeight && !onWifi -> 120
+                q > targetHeight && onWifi -> 320
+                q >= 480 -> 180
+                else -> 80
+            }
+
+            if (s.isM3u8) score += 160
+            else if (s.isDash) score += 140
+
+            when {
+                meta.contains("10gbps") || meta.contains("fsl") -> score += 140
+                meta.contains("r2.cloudflarestorage") || meta.contains("r2.dev") || meta.contains("workers.dev") -> score += 130
+                meta.contains("mgt") || meta.contains("gofile") -> score += 120
+                meta.contains("buzz") || meta.contains("bunny") || meta.contains("b-cdn") -> score += 110
+                meta.contains("pixeldrain") || meta.contains("pixeldra.in") -> score += 95
+                meta.contains("gdflix") || meta.contains("gdtot") -> score += 70
+                meta.contains("streamtape") || meta.contains("dood") -> score -= 40
+            }
+
+            if (meta.contains("h264") || meta.contains("x264") || meta.contains("h.264")) score += 45
+            else if (meta.contains("hevc") || meta.contains("h265") || meta.contains("x265") || meta.contains("h.265")) score += 35
+
+            val mb = sizeMbOf(s)
+            if (mb > 0L) {
+                score += when {
+                    mb <= maxHealthySizeMb -> 75
+                    mb <= maxHealthySizeMb * 2 -> -90
+                    else -> -260
+                }
+            }
+
+            return score
+        }
+
+        val candidates = streams.indices
+        val healthy = candidates.filter { idx ->
+            idx != excludeIndex && streams[idx].url !in failedUrls && streams[idx].url !in bufferingUrls
+        }
+        val pool = healthy.ifEmpty {
+            candidates.filter { idx -> idx != excludeIndex && streams[idx].url !in failedUrls }
+        }.ifEmpty {
+            candidates.filter { idx -> streams[idx].url !in failedUrls }
+        }.ifEmpty {
+            candidates
+        }
+        return pool.maxByOrNull { idx -> scoreStream(idx, streams[idx]) }
+    }
 }
 

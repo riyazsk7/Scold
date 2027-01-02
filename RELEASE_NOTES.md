@@ -1,22 +1,15 @@
-## What's New in v3.30.0
+## What's New in v3.31.0
 
-### Crash-Free Liquid Glass + Haze Architecture (Fixed Every Tab, Page & Popup)
-- **Eliminated cyclic `GraphicsLayer` crashes:** Separated background capture into a strictly acyclic **Two-Tier DAG** across `MainActivity`, `DetailsScreen`, `HomeScreen`, `SearchScreen`, `CastProfileScreen`, and the `Repositories` / `Profile` / `Settings` overlays so no glass composable ever reads a `HazeState` or `LayerBackdrop` that wraps itself.
-- **Working real-time Haze blur everywhere:** Floating dock, toast pills, Settings/Extensions/Profile cards, Details top bar & Switch Source popup, Home Source Switcher / Quick-Actions modals, and Search Filter/Sort sheet now blur live content behind them smoothly with zero recursion.
-- **Hardened `drawBackdrop` shader safety:** Added minimum-dimension guards, clamped AGSL `lens()` radii and `blurPx`, removed duplicate shadows/clips, and eliminated per-pill/per-button `RuntimeShader` allocations.
+### Player Source Scanning, Movie Playback & Anti-Buffering Auto Quality
+- **Wait until scan completes before selecting source:** The player sidebar no longer highlights source #0 while scanning is still in progress; auto-selection waits for the full source scan to finish, then picks the best healthy source.
+- **Fixed movies not playing after selecting a source:** Tapping any source or quality tier in the sidebar now clears `waitForAllSourcesBeforePlay`, resets `lastPreparedMediaKey`, and starts playback immediately. Pre-picked movie launches now explicitly enter `LOADED` state.
+- **Advanced Anti-Buffering Auto (Recommended) selector:** Added `StreamUrlHelper.pickBestAutoStreamIndex(...)` which excludes failed and buffering streams, penalizes congested hosts and oversized remuxes, favors fast reliable CDNs and adaptive HLS/DASH, and respects Wi-Fi/mobile quality & data-saver settings. The buffering stall watchdog now tracks slow URLs (`bufferingStreamUrls`) and switches automatically even on default header mode.
 
-### Extreme Performance Optimization (Low-End Device Ready)
-- Automatic **low-end device detection** (`isLowRamDevice`, RAM `<= 4.6 GB`, or `<= 4` CPU cores) auto-throttles `High Quality`/`Balanced` to the lightweight `Performance` glass profile (max `18dp` blur, zero AGSL lens shaders, zero noise pass) and scales Coil memory/disk caches (`14%` RAM / `150 MB` disk on low-end vs `22%` / `250 MB` standard).
-- Eliminated per-card `animateFloatAsState` / `animateDpAsState` allocations in scrolling lists and capped modal backdrop blur & input scale (`0.35–0.75`).
+### Player Sidebar & Up Next Redesign
+- **Fixed Player Sidebar background glitch:** Isolated `PlayerOverlay` from the parent Home/Details `HazeState` and `LayerBackdrop` so hidden screen artwork never bleeds through the sidebar over the video player.
+- **Removed the Reload button** from the Sources tab header (Image 1).
+- **Redesigned the Up Next episode card:** Deduplicated labels like `"S1 E3 • S1E3"` → `"S1 E3"`, fixed low-contrast `"Play"` button text, added episode thumbnail preview, dismiss (`×`) button, auto-play countdown progress strip, and full support for all Appearance themes (`Liquid Glass` / `Solid`, Dark / Light / AMOLED, and accent palettes).
 
-### Synchronized Title PNG + Poster & Source-Filtered Home Hero Banner
-- **Title PNG loads simultaneously with poster:** `ScoldLogoImage` now uses explicit memory/disk cache keys with zero crossfade delay; `ScoldViewModel` carries cached hero logos immediately into Movie Details and prefetches hero backdrops and title PNGs together.
-- **Selected-source Home hero banner + Settings toggle:** The Home hero banner now shows only the selected source's banners by default. Added **Settings → Home Screen → Hero Banner → All Sources Banner** to opt into banners from all sources.
-
-### Streamlined Settings UI Cleanup
-- **UI Surface Theme:** Kept **Liquid Glass** and **Solid** (removed `Soft Glass`, `Smoky Glass`, and `Frosted Glass`, auto-migrating legacy saved values to `Liquid Glass`).
-- Removed the **Background Image** settings card and backdrop layer.
-- Removed **Gradients**, **Glow & Ambient**, **Glow Intensity**, **Glow Spread Area**, and **Optical Sheen** toggles/sliders from Theme & Palette.
-- Removed the duplicate **Glass Refraction** slider above Liquid Glass & Haze Engine.
-- Removed the **Email Cloud Account / Setup Needed / Configure Firebase Cloud Sync / Open Email Sign In** setup block from Account & Cloud Sync (kept Auto-sync, Export File, and Import File).
-- Removed **ColorOS Fluid** and **ColorOS Pill** from Video Player Seek Bar Styles (auto-migrating legacy values to `Frosted Glass`).
+### Pull-to-Refresh & Search Filter Performance
+- **Pull-to-refresh icon only shows when pulling:** Fixed `ScoldPullToRefresh` so initial/background loading on Home and Details never floats the spinner at the top of the screen unless the user pulls down to refresh.
+- **Fixed Search Sort & Filter sheet lag:** Eliminated 35+ redundant nested `Haze` blur passes inside `DetailedSortFilterSheet` by isolating its inner environment and switching `FilterChipGroup` pills to fast GPU-free translucent theme chips.

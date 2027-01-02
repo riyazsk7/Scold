@@ -240,6 +240,8 @@ internal fun PlayerSidebarOverlay(
     request: PlayerLaunchRequest,
     activeStream: StreamSource?,
     activeStreamIndex: Int,
+    hasSelectionActive: Boolean = true,
+    bufferingSkippedCount: Int = 0,
     autoQualityMode: Boolean,
     selectedSubtitleUrl: String?,
     textTracks: List<AudioTrackOption> = emptyList(),
@@ -568,40 +570,6 @@ internal fun PlayerSidebarOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (tab == PlayerMenuTab.Sources) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isSourcesLoading) accent.copy(alpha = 0.24f)
-                                                else if (isLight) Color.Black.copy(alpha = 0.06f)
-                                                else Color.White.copy(alpha = 0.10f)
-                                            )
-                                            .border(
-                                                0.65.dp,
-                                                if (isSourcesLoading) accent.copy(alpha = 0.65f) else ScoldColors.Border,
-                                                CircleShape
-                                            )
-                                            .liquidClickable(pressedScale = 0.90f, haptic = true) {
-                                                if (!isSourcesLoading) onReloadSources()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSourcesLoading) {
-                                            androidx.compose.material3.CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 2.dp,
-                                                color = accentBright
-                                            )
-                                        } else {
-                                            Icon(
-                                                Icons.Rounded.Refresh,
-                                                contentDescription = "Reload sources",
-                                                tint = textPrimary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
                                     val activeSortLabel = when (sourceSortField) {
                                         "Quality" -> if (sourceSortDesc) "Quality ↓" else "Quality ↑"
                                         "Size" -> if (sourceSortDesc) "Size ↓" else "Size ↑"
@@ -725,6 +693,19 @@ internal fun PlayerSidebarOverlay(
                                         .entries
                                         .sortedByDescending { it.value.maxOf { s -> s.value.quality } }
                                 }
+                                val autoSubtitle = remember(
+                                    activeStream?.qualityLabel,
+                                    isSourcesLoading,
+                                    bufferingSkippedCount
+                                ) {
+                                    when {
+                                        isSourcesLoading -> "Waiting for full scan to pick fastest non-buffering source…"
+                                        bufferingSkippedCount > 0 ->
+                                            "Smart anti-buffer · Now ${activeStream?.qualityLabel ?: "Auto"} · $bufferingSkippedCount slow skipped"
+                                        else ->
+                                            "Smart anti-buffer · Best smooth source (${activeStream?.qualityLabel ?: "Auto"})"
+                                    }
+                                }
                                 LazyColumn(
                                     contentPadding = PaddingValues(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -733,7 +714,7 @@ internal fun PlayerSidebarOverlay(
                                     item(key = "q_auto") {
                                         SidebarOptionCard(
                                             title = "Auto (Recommended)",
-                                            subtitle = "Best balance for smooth playback · Now ${activeStream?.qualityLabel ?: "Auto"}",
+                                            subtitle = autoSubtitle,
                                             leadingIcon = Icons.Rounded.AutoAwesome,
                                             selected = autoQualityMode,
                                             onClick = onSelectAutoQuality
@@ -748,7 +729,7 @@ internal fun PlayerSidebarOverlay(
                                             .map { extractHostGroup(it.value) }
                                             .distinct()
                                             .joinToString(" · ")
-                                        val isSelected = !autoQualityMode && activeStream?.qualityLabel == qLabel
+                                        val isSelected = !autoQualityMode && hasSelectionActive && activeStream?.qualityLabel == qLabel
                                         SidebarOptionCard(
                                             title = qualityTierTitle(qLabel),
                                             subtitle = "$serverCount server${if (serverCount == 1) "" else "s"} · $serverNames",
@@ -840,12 +821,12 @@ internal fun PlayerSidebarOverlay(
                                                 color = accentBright
                                             )
                                             Text(
-                                                text = if (dedupedStreams.isEmpty()) "Discovering all available sources…"
-                                                else "Loading remaining sources… (${dedupedStreams.size} found)",
-                                                fontSize = 11.5.sp,
+                                                text = if (dedupedStreams.isEmpty()) "Scanning all available sources…"
+                                                else "Scanning… (${dedupedStreams.size} found) · selection starts when complete",
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = textPrimary,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
@@ -1036,7 +1017,7 @@ internal fun PlayerSidebarOverlay(
                                                         ModernSourceCard(
                                                             stream = stream,
                                                             resolvedSize = resolvedSize,
-                                                            selected = indexed.index == activeStreamIndex,
+                                                            selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
                                                             onClick = { onSelectSource(indexed.index, stream) }
                                                         )
                                                     }
@@ -1055,7 +1036,7 @@ internal fun PlayerSidebarOverlay(
                                                     ModernSourceCard(
                                                         stream = stream,
                                                         resolvedSize = resolvedSize,
-                                                        selected = indexed.index == activeStreamIndex,
+                                                        selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
                                                         onClick = { onSelectSource(indexed.index, stream) }
                                                     )
                                                 }

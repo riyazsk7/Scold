@@ -18,6 +18,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -264,6 +267,8 @@ fun PlayerOverlay(
     }
     var activeStreamIndex by remember(currentEpisodeKey) { mutableIntStateOf(0) }
     var activeStreamUrl by remember(currentEpisodeKey) { mutableStateOf<String?>(null) }
+    var hasUserSelectedSource by remember(currentEpisodeKey) { mutableStateOf(false) }
+    var upNextDismissed by remember(currentEpisodeKey) { mutableStateOf(false) }
     var autoQualityMode by remember(currentEpisodeKey) { mutableStateOf(true) }
     // Keep activeStreamIndex aligned with the currently selected URL if preloadedStreams list grows/reorders
     LaunchedEffect(request.preloadedStreams, activeStreamUrl) {
@@ -280,7 +285,12 @@ fun PlayerOverlay(
     } else 0
     val activeStream = request.preloadedStreams.getOrNull(safeStreamIndex)
     val failedStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
+    val bufferingStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
     val isLiveStream = request.type.contains("Live", ignoreCase = true)
+    val isSourcesScanningNow = request.isLoadingStreams ||
+        request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
+    val hasActiveSelectionForUi = !isSourcesScanningNow || hasUserSelectedSource ||
+        (!request.waitForAllSourcesBeforePlay && request.preloadedStreams.isNotEmpty() && !request.awaitManualSourceSelection)
 
     var selectedSubtitleUrl by remember(currentEpisodeKey, request.preloadedSubtitles, settings.autoSubtitles, settings.preferredSubtitleLanguage, request.savedSubtitleLang) {
         val savedLang = request.savedSubtitleLang?.takeIf { it.isNotBlank() }
@@ -612,7 +622,8 @@ fun PlayerOverlay(
         retryCounter,
         request.sourceLoadState,
         request.streamLoadError,
-        request.awaitManualSourceSelection
+        request.awaitManualSourceSelection,
+        hasUserSelectedSource
     ) {
         val episodeChanged = currentEpisodeKey != lastPreparedEpisodeKey
         if (episodeChanged) {
@@ -662,15 +673,30 @@ fun PlayerOverlay(
             return@LaunchedEffect
         }
 
-        // When switching episodes with a sticky source, wait until discovery completes (or sticky
-        // match arrives) before starting playback so we never start an unrelated stream prematurely.
-        // For movies / initial play without a strict wait flag, start playback immediately on first
-        // stream while remaining sources keep populating live in the sidebar.
-        if (isStillDiscovering && lastPreparedMediaKey.isEmpty() && request.waitForAllSourcesBeforePlay) {
+        // Wait until source discovery completes before auto-selecting/playing a stream.
+        // If the user explicitly selects a source in the sidebar, play it immediately!
+        if (isStillDiscovering && !hasUserSelectedSource && lastPreparedMediaKey.isEmpty() && request.waitForAllSourcesBeforePlay) {
             isBuffering = true
             bufferingStalled = false
             playerError = null
             return@LaunchedEffect
+        }
+
+        // Once scan completes and user has not manually picked a source, choose the best non-buffering stream
+        if (!isStillDiscovering && !hasUserSelectedSource && autoQualityMode && lastPreparedMediaKey.isEmpty() && request.preloadedStreams.size > 1 && request.selectedSourceKey.isNullOrBlank()) {
+            val bestIdx = StreamUrlHelper.pickBestAutoStreamIndex(
+                streams = request.preloadedStreams,
+                preferredQuality = if (ScoldApp.instance.isOnWifi()) settings.wifiQuality else settings.mobileDataQuality,
+                onWifi = ScoldApp.instance.isOnWifi(),
+                dataSaverMode = settings.dataSaverMode,
+                failedUrls = failedStreamUrls.toSet(),
+                bufferingUrls = bufferingStreamUrls.toSet()
+            )
+            if (bestIdx != null && bestIdx != safeStreamIndex) {
+                activeStreamIndex = bestIdx
+                activeStreamUrl = request.preloadedStreams[bestIdx].url
+                return@LaunchedEffect
+            }
         }
 
         val effectiveUrl = currentEffectiveUrl.ifBlank { StreamUrlHelper.normalizeStreamUrl(rawStream.url) }
@@ -779,26 +805,36 @@ fun PlayerOverlay(
         isPlayWhenReady = true
     }
 
-    // Buffering stall watchdog (only active when playback is NOT paused and a stream is active)
-    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter, activeStream?.url, headerFallbackMode) {
+    // Buffering stall watchdog (marks slow/buffering streams and switches to best non-buffering source)
+    LaunchedEffect(isBuffering, isPlayWhenReady, durationMs, playerError, activeStreamIndex, retryCounter, activeStream?.url, headerFallbackMode, autoQualityMode) {
         if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
-            val waitMs = if (headerFallbackMode > 0 && !request.isOfflineLocal) 10_000L else 14_000L
+            val waitMs = when {
+                autoQualityMode && !request.isOfflineLocal -> 8_500L
+                headerFallbackMode > 0 && !request.isOfflineLocal -> 9_500L
+                else -> 13_000L
+            }
             delay(waitMs)
             if (isBuffering && isPlayWhenReady && playerError == null && activeStream != null) {
                 val curUrl = streamUrlOverride ?: activeStream.url
+                if (curUrl.isNotBlank() && curUrl !in bufferingStreamUrls) {
+                    bufferingStreamUrls.add(curUrl)
+                }
                 val canAutoSwitch = !request.isOfflineLocal &&
-                    settings.autoTryNextServer &&
-                    headerFallbackMode > 0 &&
+                    (autoQualityMode || (settings.autoTryNextServer && headerFallbackMode > 0)) &&
                     request.preloadedStreams.size > 1 &&
                     triedServersCount < request.preloadedStreams.size
                 if (canAutoSwitch) {
-                    if (curUrl.isNotBlank() && curUrl !in failedStreamUrls) {
-                        failedStreamUrls.add(curUrl)
-                    }
-                    val nextIdx = request.preloadedStreams.indices.firstOrNull { idx ->
-                        idx != safeStreamIndex && request.preloadedStreams[idx].url !in failedStreamUrls
-                    }
-                    if (nextIdx != null) {
+                    val nextIdx = StreamUrlHelper.pickBestAutoStreamIndex(
+                        streams = request.preloadedStreams,
+                        preferredQuality = if (ScoldApp.instance.isOnWifi()) settings.wifiQuality else settings.mobileDataQuality,
+                        onWifi = ScoldApp.instance.isOnWifi(),
+                        dataSaverMode = settings.dataSaverMode,
+                        failedUrls = failedStreamUrls.toSet(),
+                        bufferingUrls = bufferingStreamUrls.toSet(),
+                        excludeIndex = safeStreamIndex
+                    )
+                    if (nextIdx != null && nextIdx != safeStreamIndex) {
+                        val nextStream = request.preloadedStreams[nextIdx]
                         autoSwitchedFromError = true
                         triedServersCount++
                         headerFallbackMode = 0
@@ -806,8 +842,9 @@ fun PlayerOverlay(
                         mirrorAttemptIndex = 0
                         diagnosed403Reason = null
                         audioTrackFallbackAttempted = false
-                        recoveryNote = null
+                        recoveryNote = "Skipping buffering server · switching to ${nextStream.qualityLabel}"
                         activeStreamIndex = nextIdx
+                        activeStreamUrl = nextStream.url
                         return@LaunchedEffect
                     }
                 }
@@ -1008,20 +1045,17 @@ fun PlayerOverlay(
                 if (curUrl.isNotBlank() && curUrl !in failedStreamUrls) {
                     failedStreamUrls.add(curUrl)
                 }
-                val failedHosts = failedStreamUrls.mapNotNull { u ->
-                    runCatching { URI(u).host?.lowercase() }.getOrNull()
-                }.toSet()
-                val candidates = request.preloadedStreams.indices.filter { idx ->
-                    val u = request.preloadedStreams[idx].url
-                    idx != safeStreamIndex && u !in failedStreamUrls
-                }
-                // Prefer a server on a DIFFERENT host first so two dead HubCloud R2 mirrors don't loop
-                val nextIdx = candidates.firstOrNull { idx ->
-                    val h = runCatching { URI(request.preloadedStreams[idx].url).host?.lowercase() }.getOrNull()
-                    h != null && h !in failedHosts
-                } ?: candidates.firstOrNull()
+                val nextIdx = StreamUrlHelper.pickBestAutoStreamIndex(
+                    streams = request.preloadedStreams,
+                    preferredQuality = if (ScoldApp.instance.isOnWifi()) settings.wifiQuality else settings.mobileDataQuality,
+                    onWifi = ScoldApp.instance.isOnWifi(),
+                    dataSaverMode = settings.dataSaverMode,
+                    failedUrls = failedStreamUrls.toSet(),
+                    bufferingUrls = bufferingStreamUrls.toSet(),
+                    excludeIndex = safeStreamIndex
+                )
 
-                if (nextIdx != null && triedServersCount < request.preloadedStreams.size) {
+                if (nextIdx != null && nextIdx != safeStreamIndex && triedServersCount < request.preloadedStreams.size) {
                     autoSwitchedFromError = true
                     triedServersCount++
                     headerFallbackMode = 0
@@ -1029,8 +1063,11 @@ fun PlayerOverlay(
                     mirrorAttemptIndex = 0
                     diagnosed403Reason = null
                     audioTrackFallbackAttempted = false
+                    lastPreparedMediaKey = ""
                     activeStreamIndex = nextIdx
-                    val nextName = request.preloadedStreams.getOrNull(nextIdx)?.name?.ifBlank { "Server ${nextIdx + 1}" }
+                    val nextStream = request.preloadedStreams.getOrNull(nextIdx)
+                    activeStreamUrl = nextStream?.url
+                    val nextName = nextStream?.name?.ifBlank { "Server ${nextIdx + 1}" }
                         ?: "Server ${nextIdx + 1}"
                     recoveryNote = "Switching to $nextName…"
                     return
@@ -2553,56 +2590,227 @@ fun PlayerOverlay(
             }
         }
 
-        // Up Next Floating Card near end of episode
+        // Up Next Floating Card near end of episode — fully theme-adaptive across all Appearance themes
         AnimatedVisibility(
-            visible = !isInPipMode && showUpNextBanner && !controlsVisible,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            visible = !isInPipMode && showUpNextBanner && !controlsVisible && !upNextDismissed,
+            enter = fadeIn(tween(220)) + slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it / 2 },
+            exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .displayCutoutPadding()
-                .padding(22.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
             request.nextEpisode?.let { next ->
+                val isLight = ScoldColors.isLightMode
+                val isSolid = ScoldColors.surfaceStyle == "Solid"
+                val accent = ScoldColors.Crimson
+                val accentBright = ScoldColors.CrimsonBright
+                val onAccent = ScoldColors.OnAccent
+                val (epCode, epTitle) = remember(next.season, next.episode, next.name) {
+                    StreamUrlHelper.formatEpisodeDisplay(next.season, next.episode, next.name)
+                }
+                val thumbUrl = next.posterUrl?.takeIf { it.isNotBlank() }
+                    ?: request.backgroundUrl?.takeIf { it.isNotBlank() }
+                    ?: request.posterUrl
+                val remainingFrac = if (durationMs > 0L) {
+                    ((durationMs - positionMs).coerceIn(0L, 45_000L) / 45_000f).coerceIn(0f, 1f)
+                } else 0f
+                val cardFill = when {
+                    isSolid -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.Background))
+                    isLight -> Brush.verticalGradient(listOf(Color(0xF0FFFFFF), Color(0xE0EDF1F8)))
+                    ScoldColors.isAmoledMode -> Brush.verticalGradient(listOf(Color(0xEB0E1015), Color(0xF2050608)))
+                    else -> Brush.linearGradient(
+                        listOf(
+                            ScoldColors.GlassFillElevated.copy(alpha = 0.90f),
+                            ScoldColors.Surface.copy(alpha = 0.88f)
+                        )
+                    )
+                }
+                val cardBorder = if (isSolid) {
+                    Brush.verticalGradient(listOf(ScoldColors.Border, ScoldColors.Border))
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            ScoldColors.GlassPearlHighlight.copy(alpha = if (isLight) 0.85f else 0.34f),
+                            accentBright.copy(alpha = 0.38f),
+                            ScoldColors.Border
+                        )
+                    )
+                }
+                val playBrush = if (ScoldColors.gradientsEnabled) {
+                    Brush.linearGradient(listOf(accent, ScoldColors.AccentEnd))
+                } else {
+                    Brush.verticalGradient(listOf(accent, accent))
+                }
+                val playNextNow = {
+                    saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
+                    val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                        ?.takeIf { it.isNotBlank() }
+                    val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                    val reqWithSource = request.copy(
+                        selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                        selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                    )
+                    onPlayNextEpisode(reqWithSource)
+                }
+
                 Box(
                     modifier = Modifier
-                        .widthIn(max = 360.dp)
+                        .widthIn(min = 290.dp, max = 384.dp)
+                        .adaptiveShadow(elevation = 16.dp, shape = RoundedCornerShape(22.dp))
                         .clip(RoundedCornerShape(22.dp))
-                        .background(PanelSurface, RoundedCornerShape(22.dp))
-                        .border(0.9.dp, PlayerGlassBorder, RoundedCornerShape(22.dp))
+                        .background(cardFill, RoundedCornerShape(22.dp))
+                        .border(0.95.dp, cardBorder, RoundedCornerShape(22.dp))
+                        .let { m -> if (!isSolid) m.adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = isLight) else m }
+                        .clickable { playNextNow() }
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text("UP NEXT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = ScoldColors.CrimsonBright, letterSpacing = 0.8.sp)
-                            Text(
-                                "S${next.season} E${next.episode} • ${next.name}",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                saveCurrentProgressSafe(request, exoPlayer.currentPosition.coerceAtLeast(0L), safePlayerDurationMs(), true)
-                                val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
-                                    ?.takeIf { it.isNotBlank() }
-                                val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
-                                val reqWithSource = request.copy(
-                                    selectedSourceKey = activeKey ?: request.selectedSourceKey,
-                                    selectedStableSourceId = activeStable ?: request.selectedStableSourceId
-                                )
-                                onPlayNextEpisode(reqWithSource)
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = PanelActiveCream, contentColor = PanelActiveInk)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            // Episode Thumbnail Preview
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 76.dp, height = 52.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(if (isLight) Color(0xFFE4E8F0) else Color(0xFF1A1D24))
+                                    .border(0.6.dp, ScoldColors.Border, RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!thumbUrl.isNullOrBlank()) {
+                                    ScoldImage(
+                                        url = thumbUrl,
+                                        contentDescription = epCode,
+                                        contentScale = ContentScale.Crop,
+                                        sizePx = 220,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.28f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            // Episode Metadata
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "UP NEXT",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = accentBright,
+                                        letterSpacing = 0.9.sp
+                                    )
+                                    if (settings.autoPlayNext && durationMs > 0L) {
+                                        val secsLeft = ((durationMs - positionMs) / 1000L).coerceIn(1L, 99L)
+                                        Text(
+                                            text = "· ${secsLeft}s",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ScoldColors.TextMuted
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = epCode,
+                                    color = ScoldColors.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!epTitle.isNullOrBlank()) {
+                                    Text(
+                                        text = epTitle,
+                                        color = ScoldColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // High-Contrast Theme-Adaptive Play Pill
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(playBrush, CircleShape)
+                                    .liquidClickable(pressedScale = 0.93f, haptic = true) { playNextNow() }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play next",
+                                        tint = onAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Play",
+                                        color = onAccent,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            // Dismiss Button
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
+                                    .clickable { upNextDismissed = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = ScoldColors.TextSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        // Subtle Auto-Play Countdown Progress Strip
+                        if (settings.autoPlayNext && durationMs > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .background(if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(1f - remainingFrac)
+                                        .fillMaxHeight()
+                                        .background(playBrush)
+                                )
+                            }
                         }
                     }
                 }
@@ -2615,6 +2823,8 @@ fun PlayerOverlay(
             request = request,
             activeStream = activeStream,
             activeStreamIndex = activeStreamIndex,
+            hasSelectionActive = hasActiveSelectionForUi,
+            bufferingSkippedCount = bufferingStreamUrls.size,
             autoQualityMode = autoQualityMode,
             selectedSubtitleUrl = selectedSubtitleUrl,
             textTracks = textTracks,
@@ -2627,7 +2837,7 @@ fun PlayerOverlay(
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = true
-                failedStreamUrls.clear()
+                hasUserSelectedSource = true
                 triedServersCount = 1
                 headerFallbackMode = 0
                 streamUrlOverride = null
@@ -2639,17 +2849,27 @@ fun PlayerOverlay(
                 recoveryNote = null
                 playerError = null
                 bufferingStalled = false
-                activeStreamIndex = 0
-                val first = request.preloadedStreams.firstOrNull()
-                activeStreamUrl = first?.url
+                lastPreparedMediaKey = ""
+                val bestIdx = StreamUrlHelper.pickBestAutoStreamIndex(
+                    streams = request.preloadedStreams,
+                    preferredQuality = if (ScoldApp.instance.isOnWifi()) settings.wifiQuality else settings.mobileDataQuality,
+                    onWifi = ScoldApp.instance.isOnWifi(),
+                    dataSaverMode = settings.dataSaverMode,
+                    failedUrls = failedStreamUrls.toSet(),
+                    bufferingUrls = bufferingStreamUrls.toSet()
+                ) ?: 0
+                activeStreamIndex = bestIdx
+                val best = request.preloadedStreams.getOrNull(bestIdx)
+                activeStreamUrl = best?.url
                 activeMenuTab = null
                 saveCurrentProgressSafe(request, curPos, curDur, true)
-                first?.let { onSourceSelected(request, it) }
+                best?.let { onSourceSelected(request, it) }
             },
             onSelectQualityGroup = { firstIdx, stream ->
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = false
+                hasUserSelectedSource = true
                 failedStreamUrls.clear()
                 triedServersCount = 1
                 headerFallbackMode = 0
@@ -2662,6 +2882,7 @@ fun PlayerOverlay(
                 recoveryNote = null
                 playerError = null
                 bufferingStalled = false
+                lastPreparedMediaKey = ""
                 activeStreamIndex = firstIdx
                 activeStreamUrl = stream.url
                 activeMenuTab = null
@@ -2672,6 +2893,7 @@ fun PlayerOverlay(
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = safePlayerDurationMs()
                 autoQualityMode = false
+                hasUserSelectedSource = true
                 failedStreamUrls.clear()
                 triedServersCount = 1
                 headerFallbackMode = 0
@@ -2684,6 +2906,7 @@ fun PlayerOverlay(
                 recoveryNote = null
                 playerError = null
                 bufferingStalled = false
+                lastPreparedMediaKey = ""
                 activeStreamIndex = idx
                 activeStreamUrl = stream.url
                 activeMenuTab = null

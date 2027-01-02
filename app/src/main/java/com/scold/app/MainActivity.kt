@@ -952,22 +952,28 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             }
         }
 
-        // Fullscreen Liquid Glass Video Player
+        // Fullscreen Video Player — isolated from parent Home/Details HazeState so PlayerSidebar never bleeds background pages
         val activeRequest = state.playerRequest
         if (activeRequest != null) {
-            PlayerOverlay(
-                request = activeRequest,
-                settings = state.settings,
-                isInPipMode = isInPipMode,
-                onSaveProgress = viewModel::savePlaybackProgress,
-                onPlayNextEpisode = viewModel::playNextEpisode,
-                onSelectEpisode = viewModel::playEpisodeFromPlayer,
-                onSourceSelected = viewModel::onPlayerSourceSelected,
-                onClose = viewModel::closePlayer,
-                onRememberSubtitleLanguage = viewModel::rememberSubtitleLanguage,
-                onRememberAudioLanguage = viewModel::rememberAudioLanguage,
-                onReloadSources = viewModel::reloadPlayerSources
-            )
+            com.scold.app.ui.components.ProvideLiquidGlassEnvironment(
+                config = glassConfig,
+                hazeState = null,
+                layerBackdrop = null
+            ) {
+                PlayerOverlay(
+                    request = activeRequest,
+                    settings = state.settings,
+                    isInPipMode = isInPipMode,
+                    onSaveProgress = viewModel::savePlaybackProgress,
+                    onPlayNextEpisode = viewModel::playNextEpisode,
+                    onSelectEpisode = viewModel::playEpisodeFromPlayer,
+                    onSourceSelected = viewModel::onPlayerSourceSelected,
+                    onClose = viewModel::closePlayer,
+                    onRememberSubtitleLanguage = viewModel::rememberSubtitleLanguage,
+                    onRememberAudioLanguage = viewModel::rememberAudioLanguage,
+                    onReloadSources = viewModel::reloadPlayerSources
+                )
+            }
         }
 
         // Source Unavailable Liquid Glass Modal (real Haze blur + Backdrop refraction)

@@ -81,7 +81,8 @@ fun ScoldPullToRefresh(
         return
     }
     var localHold by remember { mutableStateOf(false) }
-    val showIndicator = isRefreshing || localHold
+    var userPulled by remember { mutableStateOf(false) }
+    val showIndicator = userPulled && (isRefreshing || localHold)
 
     LaunchedEffect(localHold) {
         if (localHold) {
@@ -90,8 +91,15 @@ fun ScoldPullToRefresh(
         }
     }
 
+    LaunchedEffect(isRefreshing, localHold) {
+        if (!isRefreshing && !localHold) {
+            userPulled = false
+        }
+    }
+
     val state: PullToRefreshState = rememberPullToRefreshState()
     val handleRefresh: () -> Unit = {
+        userPulled = true
         localHold = true
         onRefresh()
     }
