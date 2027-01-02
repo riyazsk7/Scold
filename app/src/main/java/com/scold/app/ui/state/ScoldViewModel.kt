@@ -325,7 +325,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 refreshHome(providerFilter = initialHomeSource)
             }
 
-            if (savedSettings.autoCheckRepoUpdates && savedRepos.isNotEmpty()) {
+            if ((savedSettings.autoCheckRepoUpdates || savedSettings.streamingPrefs.autoUpdateSources) && savedRepos.isNotEmpty()) {
                 refreshAllRepositories(silent = true)
             }
 
@@ -751,6 +751,29 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = if (silent) it.statusMessage
                     else "Synced ${updatedRepos.size - failCount}/${updatedRepos.size} repos • ${deduped.size} extensions"
                 )
+            }
+            if (_uiState.value.settings.streamingPrefs.autoUpdateSources) {
+                val installed = _uiState.value.installedPlugins
+                val outdated = installed.mapNotNull { local ->
+                    deduped.firstOrNull { r ->
+                        r.internalName == local.internalName && r.version > local.version
+                    }
+                }
+                if (outdated.isNotEmpty()) {
+                    var updatedCount = 0
+                    outdated.forEach { remote ->
+                        val ok = runCatching {
+                            val dl = pluginEngine.downloadPlugin(remote = remote, useMirrorFallback = useMirror)
+                            val downloaded = dl.getOrNull() ?: return@runCatching false
+                            pluginEngine.loadPlugin(downloaded).isSuccess
+                        }.getOrDefault(false)
+                        if (ok) updatedCount++
+                    }
+                    if (updatedCount > 0) {
+                        reloadAllPlugins(silent = true)
+                        if (!silent) showStatus("Auto-updated $updatedCount source(s)")
+                    }
+                }
             }
         }
     }
@@ -2129,7 +2152,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedPreviewItem = item,
-                selectedDetails = if (!existingHeroLogo.isNullOrBlank()) seedDetails else null,
+                selectedDetails = seedDetails,
                 isLoadingDetails = true,
                 detailsError = null,
                 streamPickerVisible = false,
@@ -2146,6 +2169,9 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         // Run metadata enrichment (Title PNG + Cast portraits + IMDb ID) in PARALLEL with provider load()
         detailsEnrichJob = viewModelScope.launch {
             val enriched = runCatching { metadataEnricher.enrichDetails(seedDetails) }.getOrNull() ?: return@launch
+            enriched.logoUrl?.takeIf { it.isNotBlank() }?.let {
+                app.prefetchImage(it, enriched.posterHeaders, sizePx = 0)
+            }
             _uiState.update { cur ->
                 if (cur.selectedPreviewItem?.url != item.url || cur.selectedPreviewItem.providerName != item.providerName) {
                     return@update cur
@@ -2156,7 +2182,6 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                     putCachedDetails(merged)
                     cur.copy(selectedDetails = merged)
                 } else {
-                    // Show title PNG logo & cast photos immediately even before slow provider finishes!
                     cur.copy(selectedDetails = enriched.copy(url = item.url, providerName = item.providerName))
                 }
             }

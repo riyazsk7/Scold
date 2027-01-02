@@ -915,14 +915,14 @@ fun HomeScreen(
                 val sheenOn = ScoldColors.opticalSheenEnabled
                 val str = ScoldColors.glassRefractionStrength.coerceIn(0.3f, 1.5f)
                 val useBlurBackdrop = surfaceStyle != "Solid" && heroBackdropForBlur != null
-                val topContentColor = if (isLight) ScoldColors.TextPrimary else Color.White
+                val topContentColor = ScoldColors.TextPrimary
                 val accentStart = ScoldColors.Crimson
                 val accentEnd = ScoldColors.AccentEnd
 
                 val pillFillBrush = when (surfaceStyle) {
                     "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
                     "Soft Glass" -> if (isLight) {
-                        Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD8EDF1F7)))
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), Color(0xFFEDF1F7).copy(alpha = 0.84f)))
                     } else {
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color(0xFFE2E8F0).copy(alpha = 0.08f)))
                     }
@@ -932,23 +932,30 @@ fun HomeScreen(
                         Brush.verticalGradient(listOf(Color(0xD8202227), Color(0xE014161A)))
                     }
                     "Frosted Glass" -> Brush.verticalGradient(
-                        listOf(ScoldColors.SurfaceElevated.copy(alpha = 0.86f), ScoldColors.Surface.copy(alpha = 0.80f))
+                        listOf(ScoldColors.SurfaceElevated.copy(0.86f), ScoldColors.Surface.copy(0.80f))
                     )
-                    else -> when { // Liquid Glass — adapts cleanly across Light/Dark/AMOLED/Light Translucent
+                    else -> when {
                         isLightTone && !isLight -> Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x20E2E8F0)))
-                        isAmoled -> Brush.verticalGradient(listOf(Color(0xDF060609), Color(0xEB000000)))
+                        isAmoled -> Brush.verticalGradient(
+                            listOf(
+                                Color(0xDF0A0B0F),
+                                if (gradOn && glowOn && glowAmt > 0.04f) accentStart.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.24f))
+                                else Color(0xEB000000)
+                            )
+                        )
                         isLight -> Brush.verticalGradient(
                             listOf(
-                                ScoldColors.GlassFillElevated.copy(alpha = 0.88f),
-                                ScoldColors.Surface.copy(alpha = 0.78f),
-                                rim.copy(alpha = if (gradOn) 0.12f else 0f)
+                                ScoldColors.GlassFillElevated.copy(alpha = 0.90f),
+                                ScoldColors.Surface.copy(alpha = 0.80f),
+                                if (gradOn) accentStart.copy(alpha = 0.08f) else rim.copy(alpha = 0.06f)
                             )
                         )
                         else -> Brush.verticalGradient(
                             listOf(
-                                ScoldColors.GlassFillElevated.copy(alpha = 0.78f),
-                                ScoldColors.Background.copy(alpha = if (gradOn) 0.62f else 0.74f),
-                                toneTint.copy(alpha = if (gradOn) 0.56f else 0.68f)
+                                ScoldColors.GlassFillElevated.copy(alpha = 0.82f),
+                                if (gradOn && glowOn && glowAmt > 0.04f) accentStart.copy(alpha = (0.14f * glowAmt).coerceAtMost(0.24f))
+                                else ScoldColors.Background.copy(alpha = 0.72f),
+                                toneTint.copy(alpha = if (gradOn) 0.48f else 0.64f)
                             )
                         )
                     }
@@ -972,10 +979,10 @@ fun HomeScreen(
                     else -> if (gradOn || sheenOn || glowOn) {
                         Brush.linearGradient(
                             listOf(
-                                pearl.copy(alpha = ((if (isLight) 0.94f else 0.52f) * str).coerceAtMost(0.95f)),
+                                pearl.copy(alpha = ((if (isLight) 0.94f else 0.50f) * str).coerceAtMost(0.95f)),
                                 rim.copy(alpha = (0.28f * str).coerceAtMost(0.48f)),
-                                if (glowOn && glowAmt > 0.04f) accentStart.copy(alpha = (0.38f * glowAmt).coerceAtMost(0.80f))
-                                else Color.White.copy(alpha = 0.12f),
+                                if (glowOn && glowAmt > 0.04f) accentStart.copy(alpha = (0.42f * glowAmt).coerceAtMost(0.80f))
+                                else accentEnd.copy(alpha = 0.22f),
                                 pearl.copy(alpha = ((if (isLight) 0.72f else 0.34f) * str).coerceAtMost(0.76f))
                             )
                         )
@@ -1728,6 +1735,13 @@ private fun ReferenceHeroCarousel(
 
                     if (settings.homeHeroShowButtons) {
                         Spacer(Modifier.height(16.dp))
+                        val isSolidHero = ScoldColors.surfaceStyle == "Solid"
+                        val isLightHero = ScoldColors.isLightMode
+                        val primaryBg = if (ScoldColors.gradientsEnabled) ScoldColors.AccentBrush
+                        else Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                        val secHeroFill = if (isSolidHero) ScoldColors.SurfaceElevated.copy(alpha = 0.90f)
+                        else ScoldColors.GlassFillElevated.copy(alpha = if (isLightHero) 0.78f else 0.56f)
+                        val secHeroInk = if (isLightHero) ScoldColors.TextPrimary else Color.White
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1736,12 +1750,8 @@ private fun ReferenceHeroCarousel(
                                 modifier = Modifier
                                     .height(44.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (ScoldColors.gradientsEnabled) Brush.linearGradient(listOf(Color.White, Color(0xFFE2EEFF)))
-                                        else Brush.verticalGradient(listOf(Color.White, Color.White)),
-                                        CircleShape
-                                    )
-                                    .border(0.9.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                                    .background(primaryBg, CircleShape)
+                                    .border(0.9.dp, Color.White.copy(alpha = if (isSolidHero) 0.18f else 0.34f), CircleShape)
                                     .liquidClickable(pressedScale = 0.94f, haptic = true) { onHeroPlay(item) }
                                     .padding(horizontal = 24.dp),
                                 contentAlignment = Alignment.Center
@@ -1753,12 +1763,12 @@ private fun ReferenceHeroCarousel(
                                     Icon(
                                         Icons.Rounded.PlayArrow,
                                         contentDescription = null,
-                                        tint = Color(0xFF070A10),
+                                        tint = ScoldColors.OnAccent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
                                         "Watch Now",
-                                        color = Color(0xFF070A10),
+                                        color = ScoldColors.OnAccent,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1771,22 +1781,22 @@ private fun ReferenceHeroCarousel(
                                         .size(44.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.36f) else Color(0x55FFFFFF),
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = if (isSolidHero) 0.92f else 0.34f) else secHeroFill,
                                             CircleShape
                                         )
                                         .border(
                                             0.9.dp,
-                                            if (inMyList) ScoldColors.CrimsonBright.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.36f),
+                                            if (inMyList) ScoldColors.CrimsonBright.copy(alpha = 0.78f) else ScoldColors.Border.copy(alpha = 0.75f),
                                             CircleShape
                                         )
-                                        .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.20f)
+                                        .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = isLightHero)
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { onToggleMyList(item) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                         contentDescription = if (inMyList) "Saved" else "Add to Watchlist",
-                                        tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
+                                        tint = if (inMyList) (if (isSolidHero) ScoldColors.OnAccent else ScoldColors.CrimsonBright) else secHeroInk,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -1794,16 +1804,16 @@ private fun ReferenceHeroCarousel(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x52241C17), CircleShape)
-                                        .border(0.9.dp, Color.White.copy(alpha = 0.32f), CircleShape)
-                                        .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.20f)
+                                        .background(secHeroFill, CircleShape)
+                                        .border(0.9.dp, ScoldColors.Border.copy(alpha = 0.75f), CircleShape)
+                                        .adaptiveGlassSheen(cornerRadius = 22.dp, topAlpha = 0.18f, isLight = isLightHero)
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { onItemClick(item) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Rounded.Info,
                                         contentDescription = "Details",
-                                        tint = Color.White,
+                                        tint = secHeroInk,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -3376,23 +3386,46 @@ private fun ShowcaseHeroCarousel(
                         )
                     }
 
-                    // Action Buttons Row (Watch Now + square "+" Watchlist + optional Info)
+                    // Action Buttons Row (Watch Now + "+" Watchlist + Info) — theme-adaptive across ALL Appearance themes
                     if (settings.homeHeroShowButtons) {
                         Spacer(Modifier.height(16.dp))
                         val btnStyle = settings.homeHeroWatchButtonStyle
-                        val btnShape = if (btnStyle == "Pill White") CircleShape else RoundedCornerShape(12.dp)
+                        val surfaceStyle = ScoldColors.surfaceStyle
+                        val isSolid = surfaceStyle == "Solid"
+                        val isLight = ScoldColors.isLightMode
+                        val gradOn = ScoldColors.gradientsEnabled
+                        val btnShape = if (btnStyle == "Pill White") CircleShape else RoundedCornerShape(14.dp)
                         val btnBg = when (btnStyle) {
-                            "Theme Accent" -> ScoldColors.AccentBrush
-                            "Glass Outline" -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f)))
-                            else -> Brush.verticalGradient(listOf(Color.White, Color.White))
+                            "Theme Accent" -> if (gradOn) ScoldColors.AccentBrush else Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                            "Glass Outline" -> if (isSolid) {
+                                Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        ScoldColors.GlassFillElevated.copy(alpha = if (isLight) 0.78f else 0.62f),
+                                        ScoldColors.GlassFill.copy(alpha = if (isLight) 0.62f else 0.44f)
+                                    )
+                                )
+                            }
+                            else -> if (isSolid) {
+                                Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                            } else if (gradOn) {
+                                ScoldColors.AccentBrush
+                            } else {
+                                Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+                            }
                         }
                         val btnInk = when (btnStyle) {
-                            "Theme Accent", "Glass Outline" -> Color.White
-                            else -> Color(0xFF0A0B0E)
+                            "Glass Outline" -> if (isLight) ScoldColors.TextPrimary else Color.White
+                            else -> ScoldColors.OnAccent
                         }
-                        val btnBorder = if (btnStyle == "Glass Outline") {
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
-                        } else null
+                        val btnBorder = when (btnStyle) {
+                            "Glass Outline" -> BorderStroke(1.dp, ScoldColors.Border.copy(alpha = 0.85f))
+                            else -> BorderStroke(0.85.dp, Color.White.copy(alpha = if (isSolid) 0.18f else 0.34f))
+                        }
+                        val secFill = if (isSolid) ScoldColors.SurfaceElevated.copy(alpha = 0.90f)
+                        else ScoldColors.GlassFillElevated.copy(alpha = if (isLight) 0.78f else 0.56f)
+                        val secInk = if (isLight) ScoldColors.TextPrimary else Color.White
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3404,7 +3437,7 @@ private fun ShowcaseHeroCarousel(
                                     .widthIn(min = 168.dp)
                                     .clip(btnShape)
                                     .background(btnBg, btnShape)
-                                    .then(if (btnBorder != null) Modifier.border(btnBorder, btnShape) else Modifier)
+                                    .border(btnBorder, btnShape)
                                     .liquidClickable(pressedScale = 0.95f, haptic = true) { onHeroPlay(item) }
                                     .padding(horizontal = 24.dp),
                                 contentAlignment = Alignment.Center
@@ -3432,15 +3465,15 @@ private fun ShowcaseHeroCarousel(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(
-                                            if (inMyList) ScoldColors.Crimson.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f),
-                                            RoundedCornerShape(12.dp)
+                                            if (inMyList) ScoldColors.Crimson.copy(alpha = if (isSolid) 0.92f else 0.30f) else secFill,
+                                            RoundedCornerShape(14.dp)
                                         )
                                         .border(
                                             1.dp,
-                                            if (inMyList) ScoldColors.CrimsonBright.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.28f),
-                                            RoundedCornerShape(12.dp)
+                                            if (inMyList) ScoldColors.CrimsonBright.copy(alpha = 0.78f) else ScoldColors.Border.copy(alpha = 0.75f),
+                                            RoundedCornerShape(14.dp)
                                         )
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { onToggleMyList(item) },
                                     contentAlignment = Alignment.Center
@@ -3448,7 +3481,7 @@ private fun ShowcaseHeroCarousel(
                                     Icon(
                                         imageVector = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                         contentDescription = if (inMyList) "Saved" else "Add to Watchlist",
-                                        tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
+                                        tint = if (inMyList) (if (isSolid) ScoldColors.OnAccent else ScoldColors.CrimsonBright) else secInk,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -3458,16 +3491,16 @@ private fun ShowcaseHeroCarousel(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(secFill, RoundedCornerShape(14.dp))
+                                        .border(1.dp, ScoldColors.Border.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
                                         .liquidClickable(pressedScale = 0.90f, haptic = true) { onItemClick(item) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Info,
                                         contentDescription = "Details",
-                                        tint = Color.White,
+                                        tint = secInk,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }

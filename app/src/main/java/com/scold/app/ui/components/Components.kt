@@ -941,12 +941,18 @@ fun MediaPosterCard(
     aspectRatio: Float = 2f / 3f,
     showProviderBadge: Boolean = false,
     showRatingBadge: Boolean = true,
-    imageSizePx: Int = 420
+    imageSizePx: Int = 420,
+    onLongClick: (() -> Unit)? = null
 ) {
     val sizeModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     val cardShape = RoundedCornerShape(18.dp)
     Column(
-        modifier = sizeModifier.liquidClickable(pressedScale = 0.94f, haptic = false, onClick = onClick)
+        modifier = sizeModifier.liquidCombinedClickable(
+            pressedScale = 0.94f,
+            haptic = onLongClick != null,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
     ) {
         Box(
             modifier = Modifier

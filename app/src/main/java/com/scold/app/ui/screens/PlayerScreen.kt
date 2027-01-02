@@ -485,9 +485,9 @@ fun PlayerOverlay(
 
     val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, trackSelector) {
         val (minBuf, maxBuf, startBuf, rebuf) = when (settings.bufferingProfile) {
-            "Low Latency" -> listOf(8_000, 45_000, 800, 1_800)
-            "Smooth" -> listOf(35_000, 140_000, 1_400, 3_000)
-            else -> listOf(22_000, 110_000, 1_000, 2_200)
+            "Low Latency" -> listOf(8_000, 45_000, 650, 1_400)
+            "Smooth" -> listOf(30_000, 130_000, 1_000, 2_200)
+            else -> listOf(18_000, 95_000, 750, 1_500)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
@@ -510,14 +510,13 @@ fun PlayerOverlay(
             .build().apply {
                 playWhenReady = true
                 playbackParameters = PlaybackParameters(settings.defaultPlaybackSpeed)
-                setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+                setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
             }
     }
 
     val extractorsFactory = remember {
         DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
@@ -1350,10 +1349,17 @@ fun PlayerOverlay(
     }
 
     LaunchedEffect(controlsVisible, isPlaying, isLocked, activeMenuTab, isDraggingSlider, settings.playerAutoHideSeconds) {
-        val hideSec = settings.playerAutoHideSeconds
-        if (hideSec > 0 && controlsVisible && isPlaying && !isLocked && activeMenuTab == null && !isDraggingSlider) {
-            delay(hideSec * 1000L)
-            controlsVisible = false
+        if (isLocked) {
+            if (controlsVisible) {
+                delay(2_500L)
+                controlsVisible = false
+            }
+        } else {
+            val hideSec = settings.playerAutoHideSeconds
+            if (hideSec > 0 && controlsVisible && isPlaying && activeMenuTab == null && !isDraggingSlider) {
+                delay(hideSec * 1000L)
+                controlsVisible = false
+            }
         }
     }
 
@@ -2205,31 +2211,77 @@ fun PlayerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = design.topScrimAlpha.coerceIn(0f, 0.90f)),
-                            0.35f to Color.Transparent,
-                            0.68f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = design.bottomScrimAlpha.coerceIn(0f, 0.92f))
+                    .let { m ->
+                        if (isLocked) m else m.background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = design.topScrimAlpha.coerceIn(0f, 0.90f)),
+                                0.35f to Color.Transparent,
+                                0.68f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = design.bottomScrimAlpha.coerceIn(0f, 0.92f))
+                            )
                         )
-                    )
+                    }
                     .displayCutoutPadding()
                     .padding(horizontal = hPad, vertical = vPad)
             ) {
                 if (isLocked) {
+                    var expandedLockPill by remember { mutableStateOf(false) }
+                    LaunchedEffect(isLocked, controlsVisible) {
+                        if (isLocked && controlsVisible) {
+                            expandedLockPill = false
+                            kotlinx.coroutines.delay(90L)
+                            expandedLockPill = true
+                        }
+                    }
+                    val pillHPad by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (expandedLockPill) 18.dp else 13.dp,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
+                        label = "lock_pill_hpad"
+                    )
                     Surface(
-                        shape = btnShape,
-                        color = surfaceBg,
-                        border = borderStroke,
+                        shape = CircleShape,
+                        color = Color(0xCC181B22),
+                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
-                            .size(50.dp)
-                            .adaptiveShadow(elevation = 10.dp, shape = btnShape, ambientAlpha = 0.65f)
+                            .height(48.dp)
                             .liquidClickable(pressedScale = 0.92f, haptic = true) { isLocked = false }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Lock, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = pillHPad),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Unlock",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = expandedLockPill,
+                                enter = androidx.compose.animation.expandHorizontally(
+                                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+                                    expandFrom = Alignment.Start
+                                ) + fadeIn(tween(150)),
+                                exit = androidx.compose.animation.shrinkHorizontally(
+                                    animationSpec = tween(140),
+                                    shrinkTowards = Alignment.Start
+                                ) + fadeOut(tween(100))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        text = "Tap to unlock",
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -3177,6 +3229,8 @@ fun PlayerOverlay(
             hasSelectionActive = hasActiveSelectionForUi,
             manualSourceLocked = manualSourceLocked,
             bufferingSkippedCount = bufferingStreamUrls.size,
+            failedUrls = failedStreamUrls.toSet(),
+            bufferingUrls = bufferingStreamUrls.toSet(),
             autoQualityMode = autoQualityMode,
             selectedSubtitleUrl = selectedSubtitleUrl,
             textTracks = textTracks,

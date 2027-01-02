@@ -2483,7 +2483,10 @@ private fun DockSectionContent(
                     "Split Capsule",
                     "Cyber Bar",
                     "Soft Glass",
-                    "Floating Tray"
+                    "Floating Tray",
+                    "Neon Rail",
+                    "Orbital Island",
+                    "Crystal Notch"
                 ),
                 s.dockStyle
             ) { v -> onUpdate { it.copy(dockStyle = v) } }
@@ -3433,7 +3436,12 @@ private fun HomeScreenSectionContent(
                     "Showcase Card",
                     "Cinematic",
                     "Editorial Card",
-                    "Minimal"
+                    "Minimal",
+                    "Spotlight Fade",
+                    "Poster Split",
+                    "Magazine Banner",
+                    "Neon Frame",
+                    "Glass Card"
                 ),
                 s.homeHeroStyle
             ) { v ->
@@ -5312,6 +5320,13 @@ private fun ExtensionsSectionContent(
             ToggleRow("Auto-check repo updates", "Refresh repositories quietly on launch", s.autoCheckRepoUpdates) { v ->
                 onUpdateSettings { it.copy(autoCheckRepoUpdates = v) }
             }
+            ToggleRow(
+                "Auto-update sources",
+                "Automatically download and load newer .cs3 source updates on launch",
+                s.streamingPrefs.autoUpdateSources
+            ) { v ->
+                onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(autoUpdateSources = v)) }
+            }
             ToggleRow("jsDelivr mirror fallback", "Fallback when raw.githubusercontent.com fails", s.useMirrorFallback) { v ->
                 onUpdateSettings { it.copy(useMirrorFallback = v) }
             }
@@ -5354,6 +5369,124 @@ private fun ExtensionsSectionContent(
                     Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = ScoldColors.TextPrimary, modifier = Modifier.size(16.dp))
                 }
             }
+        }
+
+        // TMDB Connection card inside Extensions (Image 7)
+        SettingsCard("TMDB Connection") {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val isTmdbConnected = s.tmdbSessionId.isNotBlank()
+            Text(
+                "Connect directly to TMDB in your browser to sync your account and unlock rich posters, logos, and home catalog. Optional API key below.",
+                fontSize = 11.5.sp,
+                color = ScoldColors.TextSecondary,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        if (s.tmdbApiKey.isNotBlank()) {
+                            scope.launch {
+                                val res = com.scold.app.ScoldApp.instance.metadataEnricher
+                                    .createTmdbRequestToken(s.tmdbApiKey)
+                                res.onSuccess { token ->
+                                    val authUrl = "https://www.themoviedb.org/authenticate/$token?redirect_to=scold://tmdb-auth"
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(authUrl)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }.onFailure {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://www.themoviedb.org/login")
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://www.themoviedb.org/login")
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF01B4E4),
+                        contentColor = Color(0xFF0D253F)
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isTmdbConnected) {
+                            "Connected${s.tmdbAccountName.takeIf { it.isNotBlank() }?.let { " (@$it)" }.orEmpty()}"
+                        } else {
+                            "Connect via Browser"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isTmdbConnected) {
+                    OutlinedButton(
+                        onClick = {
+                            onUpdateSettings { it.copy(tmdbSessionId = "", tmdbAccountName = "") }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, ScoldColors.Border)
+                    ) {
+                        Text("Disconnect", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = ScoldColors.TextPrimary)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Optional: TMDB v3 API Key / v4 Read Access Token",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ScoldColors.TextSecondary
+            )
+            Spacer(Modifier.height(5.dp))
+            OutlinedTextField(
+                value = s.tmdbApiKey,
+                onValueChange = { key -> onUpdateSettings { it.copy(tmdbApiKey = key.trim()) } },
+                placeholder = { Text("Paste TMDB v3 key or v4 token (optional)", fontSize = 12.sp, color = ScoldColors.TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ScoldColors.SurfaceElevated,
+                    unfocusedContainerColor = ScoldColors.Surface,
+                    focusedBorderColor = Color(0xFF01B4E4),
+                    unfocusedBorderColor = ScoldColors.GlassBorder,
+                    focusedTextColor = ScoldColors.TextPrimary,
+                    unfocusedTextColor = ScoldColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

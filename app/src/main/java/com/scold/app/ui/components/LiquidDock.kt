@@ -1,6 +1,7 @@
 package com.scold.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -103,11 +104,14 @@ fun LiquidGlassDock(
     val haptics = LocalHapticFeedback.current
 
     val style = settings.dockStyle
-    val isUnified = style == "Unified Bar" || style == "Full Width" || style == "Cyber Bar"
+    val isUnified = style == "Unified Bar" || style == "Full Width" || style == "Cyber Bar" || style == "Neon Rail" || style == "Crystal Notch"
     val isFullWidth = style == "Full Width"
     val isMinimal = style == "Minimal"
     val isSplitCapsule = style == "Split Capsule"
     val isCyberBar = style == "Cyber Bar"
+    val isNeonRail = style == "Neon Rail"
+    val isOrbitalIsland = style == "Orbital Island"
+    val isCrystalNotch = style == "Crystal Notch"
     val isSoftGlass = style == "Soft Glass"
     val isFloatingTray = style == "Floating Tray"
     val showGear = settings.dockShowSettingsGear
@@ -120,17 +124,23 @@ fun LiquidGlassDock(
     val cornerRadius = when {
         isFullWidth -> 0.dp
         isCyberBar -> 14.dp
+        isNeonRail -> 18.dp
+        isOrbitalIsland -> 34.dp
+        isCrystalNotch -> 26.dp
         isFloatingTray -> 22.dp
         else -> settings.dockCornerRadius.coerceIn(14, 36).dp
     }
     val dockShape = when {
         isFullWidth -> RoundedCornerShape(topStart = settings.dockCornerRadius.coerceIn(14, 28).dp, topEnd = settings.dockCornerRadius.coerceIn(14, 28).dp)
         isCyberBar -> RoundedCornerShape(14.dp)
+        isNeonRail -> RoundedCornerShape(18.dp)
+        isOrbitalIsland -> CircleShape
+        isCrystalNotch -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
         isFloatingTray -> RoundedCornerShape(22.dp)
         settings.dockCornerRadius >= 26 -> RoundedCornerShape(percent = 50)
         else -> RoundedCornerShape(cornerRadius)
     }
-    val borderWidth = if (settings.dockBorderWidth in 0.9f..1.1f) 1.1.dp else settings.dockBorderWidth.coerceIn(0.5f, 2.2f).dp
+    val borderWidth = if (isNeonRail) 1.4.dp else if (settings.dockBorderWidth in 0.9f..1.1f) 1.1.dp else settings.dockBorderWidth.coerceIn(0.5f, 2.2f).dp
     val userAlpha = settings.dockOpacity.coerceIn(0.35f, 1.0f)
 
     // When Unified / Full Width and gear is shown, include Settings slot inside the main bar
@@ -700,15 +710,27 @@ fun LiquidGlassDock(
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 val chosenKind = if (selected) tab.selectedIconKind ?: tab.iconKind else tab.iconKind
+                                val iconLiftY by animateDpAsState(
+                                    targetValue = if (selected && !reducedMotion) (-1.5).dp else 0.dp,
+                                    animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
+                                    label = "dock_icon_lift_$idx"
+                                )
+                                val iconTilt by animateFloatAsState(
+                                    targetValue = if (selected && !reducedMotion && tab.id == "Search") -10f else 0f,
+                                    animationSpec = spring(dampingRatio = 0.50f, stiffness = 300f),
+                                    label = "dock_icon_tilt_$idx"
+                                )
                                 if (chosenKind != null) {
                                     ScoldIcon(
                                         kind = chosenKind,
                                         tint = tint,
                                         size = iconSize,
-                                        strokeWidth = 1.9.dp,
+                                        strokeWidth = if (selected) 2.1.dp else 1.85.dp,
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
+                                            translationY = iconLiftY.toPx()
+                                            rotationZ = iconTilt
                                         }
                                     )
                                 } else {
@@ -721,6 +743,8 @@ fun LiquidGlassDock(
                                             .graphicsLayer {
                                                 scaleX = iconScale
                                                 scaleY = iconScale
+                                                translationY = iconLiftY.toPx()
+                                                rotationZ = iconTilt
                                             }
                                     )
                                 }
@@ -778,40 +802,52 @@ fun LiquidGlassDock(
             }
         }
 
-        // Detached circular floating Settings gear button (handset-store crisp stroke style)
+        // Detached circular floating Settings gear button (strictly clipped to CircleShape — zero square halo)
         if (!isUnified && showGear) {
             val gearShape = CircleShape
-            Surface(
-                shape = gearShape,
-                color = Color.Transparent,
-                shadowElevation = 0.dp,
+            var gearSpinCount by remember { mutableStateOf(0) }
+            val gearAngle by animateFloatAsState(
+                targetValue = gearSpinCount * 90f,
+                animationSpec = if (reducedMotion) spring(stiffness = 1000f) else spring(dampingRatio = 0.58f, stiffness = 240f),
+                label = "dock_gear_spin"
+            )
+            val gearFill = when {
+                surfaceStyle == "Solid" -> Brush.verticalGradient(listOf(ScoldColors.SurfaceElevated, ScoldColors.SurfaceElevated))
+                else -> dockFill
+            }
+            Box(
                 modifier = Modifier
                     .size(baseHeight)
-                    .liquidPress(enabled = !isPreview)
-                    .unifiedGlassSurface(
-                        shape = gearShape,
-                        cornerRadiusForSheen = baseHeight / 2,
-                        elevated = true,
-                        preferRefraction = !isPreview && !isMinimal,
-                        surfaceAlphaOverride = userAlpha,
-                        borderWidth = if (isMinimal) 0.dp else borderWidth,
-                        fallbackFillBrush = dockFill,
-                        fallbackBorderBrush = if (isMinimal) null else dockBorder
+                    .liquidPress(enabled = !isPreview, shape = gearShape)
+                    .clip(gearShape)
+                    .background(gearFill, gearShape)
+                    .then(
+                        if (!isMinimal) {
+                            Modifier.border(borderWidth, dockBorder, gearShape)
+                        } else Modifier
                     )
-                    .liquidClickable(pressedScale = 0.90f, haptic = dockHapticsOn, onClick = onSettingsClick)
+                    .let { m ->
+                        if (sheenOn && !isMinimal && surfaceStyle != "Solid") {
+                            m.adaptiveGlassSheen(cornerRadius = baseHeight / 2, topAlpha = if (isLight) 0.24f else 0.16f, isLight = isLight)
+                        } else m
+                    }
+                    .liquidClickable(pressedScale = 0.90f, haptic = dockHapticsOn) {
+                        gearSpinCount++
+                        onSettingsClick()
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    ScoldIcon(
-                        kind = ScoldIconKind.SETTINGS,
-                        tint = if (isLight) ScoldColors.TextPrimary else Color(0xFFDCDFE5),
-                        size = when (settings.dockSize) {
-                            "Compact" -> 21.dp
-                            "Large" -> 25.dp
-                            else -> 23.dp
-                        },
-                        strokeWidth = 1.9.dp
-                    )
-                }
+                ScoldIcon(
+                    kind = ScoldIconKind.SETTINGS,
+                    tint = if (isLight) ScoldColors.TextPrimary else ScoldColors.TextPrimary.copy(alpha = 0.92f),
+                    size = when (settings.dockSize) {
+                        "Compact" -> 21.dp
+                        "Large" -> 25.dp
+                        else -> 23.dp
+                    },
+                    strokeWidth = 1.9.dp,
+                    modifier = Modifier.graphicsLayer { rotationZ = gearAngle }
+                )
             }
         }
     }

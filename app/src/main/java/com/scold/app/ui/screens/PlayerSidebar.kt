@@ -243,6 +243,8 @@ internal fun PlayerSidebarOverlay(
     hasSelectionActive: Boolean = true,
     manualSourceLocked: Boolean = false,
     bufferingSkippedCount: Int = 0,
+    failedUrls: Set<String> = emptySet(),
+    bufferingUrls: Set<String> = emptySet(),
     autoQualityMode: Boolean,
     selectedSubtitleUrl: String?,
     textTracks: List<AudioTrackOption> = emptyList(),
@@ -800,6 +802,23 @@ internal fun PlayerSidebarOverlay(
                                             else -> extractHostGroup(s).equals(selectedCategory, ignoreCase = true)
                                         }
                                     }
+                                    fun bestSourceScore(s: StreamSource): Long {
+                                        val isFailed = s.url in failedUrls
+                                        val isBufferingSlow = s.url in bufferingUrls
+                                        val healthBonus = when {
+                                            isFailed -> -1_000_000_000L
+                                            isBufferingSlow -> -500_000_000L
+                                            else -> 0L
+                                        }
+                                        val qScore = qualityTierOrder(s.qualityLabel).coerceAtLeast(0) * 10_000_000L
+                                        val formatBonus = when {
+                                            !s.isM3u8 && !s.isDash -> 3_000_000L
+                                            s.isM3u8 -> 2_000_000L
+                                            else -> 1_000_000L
+                                        }
+                                        val sizeBonus = (parseSizeToBytes(s) / (1024L * 1024L)).coerceIn(0L, 50_000L)
+                                        return healthBonus + qScore + formatBonus + sizeBonus
+                                    }
                                     when (sourceSortField) {
                                         "Quality" -> if (sourceSortDesc) {
                                             filtered.sortedWith(compareByDescending<IndexedValue<StreamSource>> { qualityTierOrder(it.value.qualityLabel) }.thenByDescending { parseSizeToBytes(it.value) })
@@ -811,7 +830,7 @@ internal fun PlayerSidebarOverlay(
                                         } else {
                                             filtered.sortedWith(compareBy<IndexedValue<StreamSource>> { parseSizeToBytes(it.value).let { b -> if (b <= 0L) Long.MAX_VALUE else b } }.thenByDescending { qualityTierOrder(it.value.qualityLabel) })
                                         }
-                                        else -> filtered
+                                        else -> filtered.sortedByDescending { bestSourceScore(it.value) }
                                     }
                                 }
 

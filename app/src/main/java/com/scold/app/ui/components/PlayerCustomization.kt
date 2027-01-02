@@ -1,13 +1,23 @@
 package com.scold.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -721,6 +731,36 @@ fun PlayerCenterTransportButtons(
         }
     }
     val playIconTint = if (centerButtonStyle == "Cinema Filled") Color(0xFF0A0C10) else Color.White
+    var rewindKick by remember { mutableStateOf(0) }
+    var forwardKick by remember { mutableStateOf(0) }
+    val rewindAngle by animateFloatAsState(
+        targetValue = rewindKick * -360f,
+        animationSpec = if (compact) snap() else spring(dampingRatio = 0.62f, stiffness = 260f),
+        label = "player_rewind_spin"
+    )
+    val forwardAngle by animateFloatAsState(
+        targetValue = forwardKick * 360f,
+        animationSpec = if (compact) snap() else spring(dampingRatio = 0.62f, stiffness = 260f),
+        label = "player_forward_spin"
+    )
+
+    val animatedPlayPauseIcon: @Composable (Float) -> Unit = { sizeDp ->
+        AnimatedContent(
+            targetState = isPlaying,
+            transitionSpec = {
+                (fadeIn(tween(150)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f))) togetherWith
+                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.65f))
+            },
+            label = "player_play_pause_morph"
+        ) { playing ->
+            Icon(
+                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playing) "Pause" else "Play",
+                tint = playIconTint,
+                modifier = Modifier.size(sizeDp.dp)
+            )
+        }
+    }
 
     if (centerButtonStyle == "Capsule Split") {
         Surface(
@@ -739,10 +779,20 @@ fun PlayerCenterTransportButtons(
                         modifier = Modifier
                             .size((42f * m).dp)
                             .clip(CircleShape)
-                            .liquidClickable(pressedScale = 0.88f, haptic = !compact, onClick = onRewind),
+                            .liquidClickable(pressedScale = 0.88f, haptic = !compact) {
+                                rewindKick++
+                                onRewind()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Replay10, "-${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                        Icon(
+                            Icons.Rounded.Replay10,
+                            "-${seekStepSeconds}s",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(skipIconSize.dp)
+                                .graphicsLayer { rotationZ = rewindAngle }
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -759,12 +809,7 @@ fun PlayerCenterTransportButtons(
                         .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onTogglePlay),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        "Play/Pause",
-                        tint = Color.White,
-                        modifier = Modifier.size((32f * m).dp)
-                    )
+                    animatedPlayPauseIcon(32f * m)
                 }
                 if (showSeekButtons && design.id != "Minimal Clean") {
                     Box(
@@ -777,10 +822,20 @@ fun PlayerCenterTransportButtons(
                         modifier = Modifier
                             .size((42f * m).dp)
                             .clip(CircleShape)
-                            .liquidClickable(pressedScale = 0.88f, haptic = !compact, onClick = onForward),
+                            .liquidClickable(pressedScale = 0.88f, haptic = !compact) {
+                                forwardKick++
+                                onForward()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Forward10, "+${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                        Icon(
+                            Icons.Rounded.Forward10,
+                            "+${seekStepSeconds}s",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(skipIconSize.dp)
+                                .graphicsLayer { rotationZ = forwardAngle }
+                        )
                     }
                 }
             }
@@ -799,10 +854,20 @@ fun PlayerCenterTransportButtons(
                     modifier = Modifier
                         .size(skipSize.dp)
                         .let { mod -> if (!isMinimal && centerButtonStyle != "Minimal Icon") mod.adaptiveShadow(elevation = (8f * unit).dp, shape = btnShape, ambientAlpha = 0.55f) else mod }
-                        .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onRewind)
+                        .liquidClickable(pressedScale = 0.90f, haptic = !compact) {
+                            rewindKick++
+                            onRewind()
+                        }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Replay10, "-${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                        Icon(
+                            Icons.Rounded.Replay10,
+                            "-${seekStepSeconds}s",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(skipIconSize.dp)
+                                .graphicsLayer { rotationZ = rewindAngle }
+                        )
                     }
                 }
             }
@@ -830,12 +895,7 @@ fun PlayerCenterTransportButtons(
                         .liquidClickable(pressedScale = 0.91f, haptic = !compact, onClick = onTogglePlay)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            "Play/Pause",
-                            tint = playIconTint,
-                            modifier = Modifier.size(playIconSize.dp)
-                        )
+                        animatedPlayPauseIcon(playIconSize)
                     }
                 }
             }
@@ -847,10 +907,20 @@ fun PlayerCenterTransportButtons(
                     modifier = Modifier
                         .size(skipSize.dp)
                         .let { mod -> if (!isMinimal && centerButtonStyle != "Minimal Icon") mod.adaptiveShadow(elevation = (8f * unit).dp, shape = btnShape, ambientAlpha = 0.55f) else mod }
-                        .liquidClickable(pressedScale = 0.90f, haptic = !compact, onClick = onForward)
+                        .liquidClickable(pressedScale = 0.90f, haptic = !compact) {
+                            forwardKick++
+                            onForward()
+                        }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Forward10, "+${seekStepSeconds}s", tint = Color.White, modifier = Modifier.size(skipIconSize.dp))
+                        Icon(
+                            Icons.Rounded.Forward10,
+                            "+${seekStepSeconds}s",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(skipIconSize.dp)
+                                .graphicsLayer { rotationZ = forwardAngle }
+                        )
                     }
                 }
             }

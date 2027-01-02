@@ -560,6 +560,16 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onRemoveRecent = viewModel::removeRecentSearch,
                     onClearRecent = viewModel::clearRecentSearches,
                     onItemClick = viewModel::openDetails,
+                    onToggleMyList = viewModel::toggleMyList,
+                    onResumeContinueWatching = viewModel::resumeContinueWatchingDirect,
+                    onChooseStream = { item ->
+                        viewModel.openDetails(item)
+                        viewModel.triggerPrimaryAction(
+                            previewItem = item,
+                            downloadMode = false,
+                            forcePicker = true
+                        )
+                    },
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
                     initialGenre = pendingSearchGenre,
                     genreRequestToken = searchGenreToken,

@@ -1,21 +1,20 @@
-## What's New in v3.33.0
+## What's New in v3.34.0
 
-### Theme & Visual Fixes
-- **Long-press quick action popup:** Replaced hardcoded dark/amber colors in `PosterQuickActionsModal` and `KeepWatchingQuickActionsModal` with full `ScoldColors` + `unifiedGlassSurface` theming so every Appearance theme, surface style, accent, gradient, and Light/Dark/AMOLED mode applies accurately.
-- **Sliding capsule tabs (Home & Library):** Unified `HomeCategorySlidingPill` (`Movies | Anime | Series`) with Library's raised frosted-glass sliding capsule design (`ScoldSegmentedTabs`), including stretchy motion, crisp top rim, and full Appearance theme adaptation across both pills.
-- **Home header above status-bar blur:** Tightened `ProgressiveStatusBarBlur` (`extraHeight = 4.dp`) so the Home brand icon and active source pill remain crisp and unblurred.
-- **Action tile white halo fix:** Clipped `Modifier.liquidPress(shape = ...)` strictly inside each tile, pill, and circle button shape so the specular touch highlight never bleeds outside rounded borders.
-- **Search bar tint fix:** Removed the pale focused wash from `SearchScreen`'s `LiquidGlassPanel` and replaced it with a subtle accent focus border.
-- **Cleaner player UI:** Removed the `"Saved source: ..."` toast pill shown after selecting a stream.
+### Player Seeking, Buffering, Lock & Source Sorting
+- **HTTP Range seeking fix:** Forced explicit `Accept-Encoding: identity` on both player OkHttp clients (`playerHttpClient` and `playerFallbackHttpClient`) and removed `setConstantBitrateSeekingAlwaysEnabled(true)` so CDNs return `206 Partial Content` on seeks instead of `200 OK` resets to `0:00`.
+- **Faster start & buffering recovery:** Tuned `DefaultLoadControl` buffer durations (`Balanced`: `18s/95s/750ms/1.5s`, `Smooth`: `30s/130s/1s/2.2s`), switched to `SeekParameters.DEFAULT`, and tightened player HTTP connect/read timeouts (`<=14s` connect / `+20s` read).
+- **Best source shown first:** Default sort across all `PlayerSidebar` Sources tabs now ranks working/non-buffering servers first, then highest quality tier, format reliability (`Direct` > `HLS` > `DASH`), and largest valid file size.
+- **Lock pill animation, auto-hide & vignette removal:** Kept the Lock button anchored in place at `CenterEnd`, animating smoothly from a circular icon into the `"Tap to unlock"` pill, removing the dark gradient vignette while locked, and auto-hiding after `2.5s`.
+- **Animated modern Player icons:** Added spring Play ↔ Pause morph (`AnimatedContent`) and `360°` spin-kick animations on `-10s`/`+10s` skip buttons.
 
-### Player & Episode Fixes
-- **Manual source lock & Quality isolation:** Manually selecting a source in the player sidebar now locks that source against scan-completion auto-picks, buffering-stall watchdogs, and error auto-failover. The Quality tab no longer highlights or overrides a manually locked source, and clearly indicates when a manual source is locked.
-- **Full sidebar theming:** Applied explicit theme-adaptive fill and border opacity across `PlayerSidebar` panels for `Liquid Glass`, `Frosted Glass`, `Soft Glass`, `Smoky Glass`, `Solid`, Light, Dark, and AMOLED modes.
-- **Pause overlay fix:** The `PAUSED` details card now appears only when a loaded video (`STATE_READY` with a rendered frame or non-zero position) is genuinely paused by the user—never on a black loading screen at `0:00`.
-- **Background playback fix:** Added a lifecycle observer in `PlayerScreen` so minimizing the app or locking the screen outside PiP pauses playback and saves progress immediately.
-- **Seeking reliability:** Enabled `SeekParameters.CLOSEST_SYNC`, `DefaultExtractorsFactory.setConstantBitrateSeekingAlwaysEnabled(true)`, and an extended `5s` seek-lock window so seeks stop jumping back to `0:00` on stubborn streams.
-- **Hide non-playable episodes:** Filtered archive files (`.zip`, `.rar`, `.7z`, `.torrent`, subtitles), season packs, and raw release-dump entries (e.g., `S01 - Dark S01 2160p NF WEB-DL SDR 10bit HEVC`) out of the Details episode list via `StreamUrlHelper.isPlayableEpisode`.
+### Popups, Details Performance & Theme Consistency
+- **Long-press popups everywhere:** Added `onLongClick` support to `MediaPosterCard` and wired `PosterQuickActionsModal` onto **Search** posters and **Details → Related** posters (alongside Home).
+- **Details speed & PNG logo loading:** Removed the redundant second full-width `Offscreen` `BlendMode.DstIn` continuation image on the Details hero; seeded Details immediately with poster/title while prefetching the resolved PNG `logoUrl` before emitting state so PNG titles load alongside posters.
+- **Full Appearance theme adaptation:** Updated the Details `4K HDHUB ↓` provider badge pill, Home header source switcher pill, and both Home Hero CTA button rows (`Watch Now`, `+`, `i`) to adapt across all surface styles, accents, gradients, and Light/Dark/AMOLED modes.
+- **Removed white square around Dock Settings gear:** Replaced the detached gear `Surface` with a `CircleShape`-clipped `Box` using shape-aware `liquidPress`, eliminating the square translucent box behind the gear icon.
 
-### Performance Optimization (Low-End Devices)
-- **Fixed low-end device detection:** Called `detectLowEndDevice()` in `ScoldApp.onCreate()` (previously unused) so devices with <=4.6GB RAM, <=4 cores, or `isLowRamDevice` automatically throttle AGSL refraction, dispersion, and blur radius.
-- **Faster glass & Details scrolling:** Skipped `AndroidRuntimeShader`, outer shadows, and inner sheen passes on `PERFORMANCE`/`BATTERY_SAVER` profiles; removed an unused extra `HazeState` recording wrapper around Details' `LazyColumn`; and replaced per-episode `LiquidGlassPanel` blur passes with lightweight theme-adaptive translucent card surfaces.
+### Extensions, TMDB Browser Connect, Animated Dock & New Styles
+- **TMDB Connection inside Settings → Extensions:** Added the TMDB Connection card inside `Extensions` with primary browser sign-in button and optional API key/v4 token input.
+- **Auto-update sources toggle:** Added a working **Auto-update sources** toggle in `Extension Settings` (`StreamingExtraSettings.autoUpdateSources`) that quietly downloads and reloads newer `.cs3` source updates on launch.
+- **Animated modern Dock icons:** Added spring bounce/lift/tilt animations for active tabs and a smooth `90°` spring spin on the Settings gear button.
+- **More unique Hero & Dock styles:** Exposed `Spotlight Fade`, `Poster Split`, `Magazine Banner`, `Neon Frame`, and `Glass Card` Hero styles, plus `Neon Rail`, `Orbital Island`, and `Crystal Notch` Dock styles in Settings.

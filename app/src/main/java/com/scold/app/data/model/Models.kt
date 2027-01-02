@@ -441,6 +441,7 @@ data class StreamingExtraSettings(
     val reverseEpisodesDefault: Boolean = false,
     val openDetailsOnEpisodes: Boolean = false,
     val hideSpoilers: Boolean = false,
+    val autoUpdateSources: Boolean = false,
     // Discovery, Region & Downloads
     val contentRegion: String = "Auto", // Auto, IN, US, GB, JP, KR, GLOBAL
     val searchSuggestionsEnabled: Boolean = true,

@@ -741,7 +741,7 @@ fun LiquidGlassPill(
         }
         "Smoky Glass" -> when {
             selected -> Brush.verticalGradient(
-                listOf(Color(0xD8565960), Color(0xDC3A3D43))
+                listOf(accentColor.copy(alpha = if (isLight) 0.30f else 0.38f), accentEnd.copy(alpha = if (isLight) 0.18f else 0.24f))
             )
             isLight -> Brush.verticalGradient(listOf(Color(0xE8F3F5F8), Color(0xDCE6E9EF)))
             else -> Brush.verticalGradient(

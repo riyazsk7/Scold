@@ -198,8 +198,10 @@ fun DetailsOverlay(
     val context = LocalContext.current
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
     var showSwitchSourcePopup by remember { mutableStateOf(false) }
+    var quickActionRelatedItem by remember { mutableStateOf<MediaItem?>(null) }
     BackHandler {
         when {
+            quickActionRelatedItem != null -> quickActionRelatedItem = null
             showBatchDownloadSheet -> showBatchDownloadSheet = false
             showSwitchSourcePopup -> showSwitchSourcePopup = false
             else -> onDismiss()
@@ -535,35 +537,7 @@ fun DetailsOverlay(
                                         )
                                     }
                             )
-                            // Feathered soft continuation using low-res bilinear upscaling (zero GPU blur cost)
-                            ScoldImage(
-                                url = heroBackdrop,
-                                headers = details.posterHeaders,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                sizePx = 96,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(360.dp)
-                                    .graphicsLayer {
-                                        compositingStrategy = CompositingStrategy.Offscreen
-                                    }
-                                    .drawWithContent {
-                                        drawContent()
-                                        drawRect(
-                                            brush = Brush.verticalGradient(
-                                                0.00f to Color.Transparent,
-                                                0.30f to Color.Transparent,
-                                                0.52f to Color.White.copy(alpha = 0.68f),
-                                                0.72f to Color.White.copy(alpha = 0.28f),
-                                                0.86f to Color.Transparent,
-                                                1.00f to Color.Transparent
-                                            ),
-                                            blendMode = BlendMode.DstIn
-                                        )
-                                    }
-                            )
-                            // Always-smooth vertical fade scrim (guarantees zero hard seam even on API < 31)
+                            // Always-smooth vertical fade scrim (guarantees zero hard seam without extra Offscreen pass)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -616,6 +590,10 @@ fun DetailsOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val provInk = when (ScoldColors.surfaceStyle) {
+                                            "Solid" -> ScoldColors.OnAccent
+                                            else -> ScoldColors.TextPrimary
+                                        }
                                         LiquidGlassPill(
                                             selected = true,
                                             accentColor = ScoldColors.Crimson,
@@ -630,12 +608,12 @@ fun DetailsOverlay(
                                                     text = details.providerName.ifBlank { "Source" },
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White
+                                                    color = provInk
                                                 )
                                                 Icon(
                                                     imageVector = Icons.Rounded.SwapVert,
                                                     contentDescription = "Switch Source",
-                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                    tint = provInk.copy(alpha = 0.85f),
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                             }
@@ -1536,6 +1514,7 @@ fun DetailsOverlay(
                                                 item = rec,
                                                 showRatingBadge = state.settings.showRatingBadges,
                                                 onClick = { onRecommendationClick(rec) },
+                                                onLongClick = { quickActionRelatedItem = rec },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -1564,6 +1543,26 @@ fun DetailsOverlay(
                         }
                     }
                 }
+                }
+
+                // Related poster Hold Quick-Actions Popup
+                quickActionRelatedItem?.let { recItem ->
+                    val cwMatch = state.continueWatching.firstOrNull {
+                        it.id == recItem.id || (it.url == recItem.url && it.providerName.equals(recItem.providerName, ignoreCase = true))
+                    }
+                    com.scold.app.ui.components.PosterQuickActionsModal(
+                        item = recItem,
+                        inMyList = state.myList.any { it.id == recItem.id },
+                        keepWatchingItem = cwMatch,
+                        onDismiss = { quickActionRelatedItem = null },
+                        onResume = null,
+                        onChooseStream = {
+                            onRecommendationClick(recItem)
+                            onTriggerPrimaryAction(recItem, false, true)
+                        },
+                        onToggleMyList = { onToggleMyList(recItem) },
+                        onOpenDetails = { onRecommendationClick(recItem) }
+                    )
                 }
 
                 // Clean Theme-Adaptive Stream Selector & Download Bottom Sheet

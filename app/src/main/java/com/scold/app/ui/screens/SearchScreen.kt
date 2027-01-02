@@ -150,6 +150,9 @@ fun SearchScreen(
     onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onItemClick: (MediaItem) -> Unit,
+    onToggleMyList: (MediaItem) -> Unit = {},
+    onChooseStream: (MediaItem) -> Unit = { onItemClick(it) },
+    onResumeContinueWatching: (com.scold.app.data.model.ContinueWatchingItem) -> Unit = {},
     onNavigateToRepos: () -> Unit = {},
     initialGenre: String? = null,
     genreRequestToken: Int = 0,
@@ -164,6 +167,7 @@ fun SearchScreen(
 
     var isFieldFocused by remember { mutableStateOf(false) }
     var sortPanelOpen by remember { mutableStateOf(false) }
+    var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
 
     LaunchedEffect(sortPanelOpen) {
         onSortPanelVisibilityChanged(sortPanelOpen)
@@ -780,6 +784,7 @@ fun SearchScreen(
                             MediaPosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },
+                                onLongClick = { quickActionItem = item },
                                 showProviderBadge = s.searchShowProviderBadges,
                                 showRatingBadge = s.searchShowRatingBadges,
                                 imageSizePx = 380
@@ -917,6 +922,23 @@ fun SearchScreen(
                 }
             }
             }
+        }
+
+        // Poster Hold Quick-Actions Popup on Search & Catalog posters
+        quickActionItem?.let { item ->
+            val cwMatch = state.continueWatching.firstOrNull {
+                it.id == item.id || (it.url == item.url && it.providerName.equals(item.providerName, ignoreCase = true))
+            }
+            com.scold.app.ui.components.PosterQuickActionsModal(
+                item = item,
+                inMyList = state.myList.any { it.id == item.id },
+                keepWatchingItem = cwMatch,
+                onDismiss = { quickActionItem = null },
+                onResume = cwMatch?.let { cw -> { onResumeContinueWatching(cw) } },
+                onChooseStream = { onChooseStream(item) },
+                onToggleMyList = { onToggleMyList(item) },
+                onOpenDetails = { onItemClick(item) }
+            )
         }
     }
 }

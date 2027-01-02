@@ -416,18 +416,19 @@ class ScoldApp : Application(), ImageLoaderFactory {
     }
 
     private fun buildPlayerHttpClient(settings: ScoldSettings): OkHttpClient {
-        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 60).toLong()
+        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 45).toLong()
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
         // Dedicated high-throughput streaming client: pooled HTTP/2 keep-alive connections,
-        // strips foreign Referer/Origin/Cookie across cross-origin redirects to prevent CDN 403s.
+        // explicit Accept-Encoding: identity so CDNs honor byte-range seeks (206 Partial Content)
+        // instead of gzip-resetting to 0:00, and strips foreign Referer/Origin/Cookie across redirects.
         return OkHttpClient.Builder()
             .dispatcher(playerDispatcher)
             .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
-            .connectTimeout(timeout, TimeUnit.SECONDS)
-            .readTimeout(timeout + 25L, TimeUnit.SECONDS)
+            .connectTimeout(timeout.coerceAtMost(14L), TimeUnit.SECONDS)
+            .readTimeout(timeout + 20L, TimeUnit.SECONDS)
             .retryOnConnectionFailure(settings.connectionRetries > 0)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -440,6 +441,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
                 if (req.header("Accept").isNullOrBlank()) {
                     builder.header("Accept", "*/*")
                 }
+                // Critical for HTTP byte-range seeking on MP4/MKV/TS CDNs
+                builder.header("Accept-Encoding", "identity")
                 chain.proceed(builder.build())
             }
             .addNetworkInterceptor { chain ->
@@ -458,6 +461,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
                             .removeHeader("Origin")
                             .removeHeader("Cookie")
                             .removeHeader("Authorization")
+                            .header("Accept-Encoding", "identity")
                             .build()
                     )
                 } else if (isStrictCdn && !priorHost.isNullOrBlank() && priorHost != reqHost) {
@@ -466,6 +470,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
                             .removeHeader("Referer")
                             .removeHeader("Origin")
                             .removeHeader("Cookie")
+                            .header("Accept-Encoding", "identity")
                             .build()
                     )
                 } else {
@@ -476,7 +481,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
     }
 
     private fun buildPlayerFallbackHttpClient(settings: ScoldSettings): OkHttpClient {
-        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 60).toLong()
+        val timeout = settings.requestTimeoutSeconds.coerceIn(10, 45).toLong()
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
         // Cookie-free HTTP/1.1 client for strict Cloudflare/R2/Pixeldrain/workers.dev 401/403 recovery
         return OkHttpClient.Builder()
@@ -484,8 +489,8 @@ class ScoldApp : Application(), ImageLoaderFactory {
             .connectionPool(sharedPool)
             .protocols(listOf(Protocol.HTTP_1_1))
             .cookieJar(CookieJar.NO_COOKIES)
-            .connectTimeout(timeout, TimeUnit.SECONDS)
-            .readTimeout(timeout + 25L, TimeUnit.SECONDS)
+            .connectTimeout(timeout.coerceAtMost(14L), TimeUnit.SECONDS)
+            .readTimeout(timeout + 20L, TimeUnit.SECONDS)
             .retryOnConnectionFailure(settings.connectionRetries > 0)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -499,6 +504,7 @@ class ScoldApp : Application(), ImageLoaderFactory {
                 if (req.header("Accept").isNullOrBlank()) {
                     builder.header("Accept", "*/*")
                 }
+                builder.header("Accept-Encoding", "identity")
                 if (isPresigned) {
                     builder.removeHeader("Referer")
                         .removeHeader("Origin")
