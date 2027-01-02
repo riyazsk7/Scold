@@ -471,5 +471,26 @@ class ScoldFixesTest {
             )
         )
     }
+
+    @Test
+    fun v337_showEpisodeTitleDefaultAndEpisodeCleanup() {
+        val defaults = com.scold.app.data.model.ScoldSettings()
+        assertTrue(defaults.streamingPrefs.showEpisodeTitleInPlayer)
+
+        val (_, cleanTitle) = com.scold.app.data.provider.StreamUrlHelper.formatEpisodeDisplay(
+            season = 1,
+            episode = 2,
+            rawName = "S1 E2 • I Become Supreme Lord of the Bathroom"
+        )
+        assertEquals("I Become Supreme Lord of the Bathroom", cleanTitle)
+
+        val (prefixOnly, duplicateRemoved) = com.scold.app.data.provider.StreamUrlHelper.formatEpisodeDisplay(
+            season = 1,
+            episode = 2,
+            rawName = "Episode 2"
+        )
+        assertEquals("S1 E2", prefixOnly)
+        assertNull(duplicateRemoved)
+    }
 }
 

@@ -491,6 +491,10 @@ fun PlayerOverlay(
                 buildUponParameters()
                     .setAllowVideoMixedMimeTypeAdaptiveness(true)
                     .setAllowVideoNonSeamlessAdaptiveness(true)
+                    .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                    .setAllowAudioMixedSampleRateAdaptiveness(true)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+                    .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
             )
         }
     }
@@ -506,12 +510,13 @@ fun PlayerOverlay(
 
     val exoPlayer = remember(settings.bufferingProfile, settings.hardwareAcceleration, trackSelector) {
         val (minBuf, maxBuf, startBuf, rebuf) = when (settings.bufferingProfile) {
-            "Low Latency" -> listOf(8_000, 45_000, 650, 1_400)
-            "Smooth" -> listOf(30_000, 130_000, 1_000, 2_200)
-            else -> listOf(18_000, 95_000, 750, 1_500)
+            "Low Latency" -> listOf(10_000, 50_000, 600, 1_200)
+            "Smooth" -> listOf(32_000, 140_000, 1_000, 2_200)
+            else -> listOf(20_000, 100_000, 750, 1_500)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
+            .setTargetBufferBytes(C.LENGTH_UNSET)
             .setBackBuffer(settings.streamingPrefs.rewindBufferSeconds.coerceIn(10, 120) * 1000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -1377,21 +1382,23 @@ fun PlayerOverlay(
                     }
                 }
                 val isAdaptiveUrl = activeStream?.let {
-                    it.isM3u8 || it.isDash ||
-                        it.url.contains(".m3u8", ignoreCase = true) ||
-                        it.url.contains(".mpd", ignoreCase = true)
+                    StreamUrlHelper.isAdaptiveStreamUrl(streamUrlOverride ?: it.url, it.isM3u8, it.isDash)
                 } == true
                 if (!forceAutoMime && isAdaptiveUrl) {
                     recoveryNote = "Retrying with auto-detected stream format…"
                     forceAutoMime = true
                     return
                 }
-                // For unspecified/unexpected runtime errors (e.g. HubCloud MGT Server), try a clean
-                // header-free fallback once before failing over to the next working server.
-                if (!request.isOfflineLocal &&
-                    error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED &&
-                    headerFallbackMode == 0
-                ) {
+                // For parsing/container/IO errors on non-strict streams (e.g. HubCloud MGT / proxy redirects),
+                // try one clean cookie-free HTTP/1.1 fallback before failing over to the next working server.
+                val retryableRuntimeError = error.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+                )
+                if (!request.isOfflineLocal && retryableRuntimeError && headerFallbackMode == 0) {
                     recoveryNote = "Retrying stream connection…"
                     headerFallbackMode = 1
                     return
@@ -1583,7 +1590,11 @@ fun PlayerOverlay(
         request.providerName,
         request.type,
         request.season,
-        request.episode
+        request.episode,
+        request.subtitle,
+        request.allEpisodes,
+        request.episodeData,
+        settings.streamingPrefs.showEpisodeTitleInPlayer
     ) {
         val isSeries = (request.season != null && request.episode != null) ||
             request.type.contains("series", ignoreCase = true) ||
@@ -1591,6 +1602,26 @@ fun PlayerOverlay(
             request.type.contains("anime", ignoreCase = true) ||
             request.type.contains("ova", ignoreCase = true) ||
             request.type.contains("drama", ignoreCase = true)
+        val rawEpTitle = if (isSeries && settings.streamingPrefs.showEpisodeTitleInPlayer) {
+            val matchedEp = request.allEpisodes.firstOrNull {
+                (request.episodeData.isNotBlank() && it.data == request.episodeData) ||
+                    (request.season != null && request.episode != null && it.season == request.season && it.episode == request.episode)
+            }
+            val candidate = matchedEp?.name?.takeIf { it.isNotBlank() }
+                ?: request.subtitle
+                    .substringAfter("•", "")
+                    .ifBlank { request.subtitle.substringAfter("·", "") }
+                    .ifBlank { request.subtitle }
+            val (_, cleanedTitle) = StreamUrlHelper.formatEpisodeDisplay(
+                season = request.season,
+                episode = request.episode,
+                rawName = candidate.trim()
+            )
+            cleanedTitle
+                ?.replace(Regex("""^(?i)(?:s\d+\s*e\d+|ep(?:isode)?\s*\d+)\s*[-:•·]*\s*"""), "")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals(request.providerName, ignoreCase = true) && !it.equals(request.title, ignoreCase = true) }
+        } else null
         buildList {
             activeStream?.qualityLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
             request.providerName.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -1599,6 +1630,9 @@ fun PlayerOverlay(
                     request.season != null && request.episode != null -> add("S${request.season} E${request.episode}")
                     request.season != null -> add("S${request.season}")
                     request.episode != null -> add("E${request.episode}")
+                }
+                if (!rawEpTitle.isNullOrBlank()) {
+                    add(rawEpTitle)
                 }
             }
         }.joinToString(" · ")

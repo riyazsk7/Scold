@@ -20,7 +20,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,6 +85,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -193,7 +197,8 @@ fun DetailsOverlay(
     onSwitchProviderSearch: (String, String) -> Unit = { _, _ -> },
     onSwitchSourceDirect: (String, String, Int?, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onLoadMoreRelated: () -> Unit = {},
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    onChooseStreamDirect: (MediaItem) -> Unit = { onTriggerPrimaryAction(it, false, true) }
 ) {
     val context = LocalContext.current
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
@@ -585,14 +590,15 @@ fun DetailsOverlay(
                                         .padding(bottom = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
-                                    // Clean glass provider & format chips
+                                    // Clean glass provider & format chips adapting to every Appearance theme
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        val provInk = when (ScoldColors.surfaceStyle) {
-                                            "Solid" -> ScoldColors.OnAccent
-                                            else -> ScoldColors.TextPrimary
+                                        val provInk = when {
+                                            ScoldColors.surfaceStyle == "Solid" -> contrastInk(ScoldColors.Crimson)
+                                            ScoldColors.isLightMode -> Color(0xFF0E1116)
+                                            else -> Color.White
                                         }
                                         LiquidGlassPill(
                                             selected = true,
@@ -602,7 +608,7 @@ fun DetailsOverlay(
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
                                             ) {
                                                 Text(
                                                     text = details.providerName.ifBlank { "Source" },
@@ -613,7 +619,7 @@ fun DetailsOverlay(
                                                 Icon(
                                                     imageVector = Icons.Rounded.SwapVert,
                                                     contentDescription = "Switch Source",
-                                                    tint = provInk.copy(alpha = 0.85f),
+                                                    tint = provInk.copy(alpha = 0.88f),
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                             }
@@ -624,21 +630,17 @@ fun DetailsOverlay(
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = ScoldColors.TextPrimary,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
                                             )
                                         }
                                         details.contentRating?.let { cr ->
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = Color.White.copy(alpha = 0.10f),
-                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f))
-                                            ) {
+                                            LiquidGlassPill {
                                                 Text(
                                                     text = cr,
                                                     fontSize = 9.5.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    color = ScoldColors.TextPrimary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp)
                                                 )
                                             }
                                         }
@@ -899,6 +901,8 @@ fun DetailsOverlay(
                                 Brush.verticalGradient(listOf(Color.White, Color.White))
                             }
 
+                            val currentTabs by rememberUpdatedState(tabs)
+                            val currentSafeIndex by rememberUpdatedState(safeIndex)
                             LiquidGlassPanel(
                                 shape = CircleShape,
                                 cornerRadiusForSheen = 28.dp,
@@ -911,37 +915,57 @@ fun DetailsOverlay(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(4.dp)
-                                        .pointerInput(tabs.size) {
-                                            val slotPx = (size.width / tabs.size.toFloat()).coerceAtLeast(1f)
-                                            detectHorizontalDragGestures(
-                                                onDragStart = { offset ->
-                                                    isDragging = true
-                                                    val frac = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
-                                                    dragFraction = frac
-                                                    lastHapticSlot = kotlin.math.round(frac).toInt().coerceIn(0, tabs.lastIndex)
-                                                },
-                                                onDragEnd = {
-                                                    val target = kotlin.math.round(dragFraction).toInt().coerceIn(0, tabs.lastIndex)
-                                                    isDragging = false
-                                                    userSelectedTab = true
-                                                    activeTabIndex = target
-                                                },
-                                                onDragCancel = {
-                                                    isDragging = false
-                                                },
-                                                onHorizontalDrag = { change, _ ->
-                                                    change.consume()
-                                                    val frac = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
-                                                    dragFraction = frac
-                                                    val nearest = kotlin.math.round(frac).toInt().coerceIn(0, tabs.lastIndex)
-                                                    if (nearest != lastHapticSlot) {
-                                                        lastHapticSlot = nearest
-                                                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                                        userSelectedTab = true
-                                                        activeTabIndex = nearest
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                                val startX = down.position.x
+                                                val startY = down.position.y
+                                                var draggingHoriz = false
+                                                var lastSlot = currentSafeIndex
+                                                val touchSlop = viewConfiguration.touchSlop
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) {
+                                                        if (draggingHoriz) {
+                                                            val maxIdx = (currentTabs.size - 1).coerceAtLeast(0)
+                                                            val target = kotlin.math.round(dragFraction).toInt().coerceIn(0, maxIdx)
+                                                            isDragging = false
+                                                            userSelectedTab = true
+                                                            activeTabIndex = target
+                                                            change.consume()
+                                                        }
+                                                        break
+                                                    }
+                                                    val dx = change.position.x - startX
+                                                    val dy = change.position.y - startY
+                                                    if (!draggingHoriz && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.1f) {
+                                                        draggingHoriz = true
+                                                        isDragging = true
+                                                        val count = currentTabs.size.coerceAtLeast(1)
+                                                        val slotPx = (size.width / count.toFloat()).coerceAtLeast(1f)
+                                                        val startFrac = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                                        dragFraction = startFrac
+                                                        lastSlot = kotlin.math.round(startFrac).toInt().coerceIn(0, count - 1)
+                                                        lastHapticSlot = lastSlot
+                                                    }
+                                                    if (draggingHoriz) {
+                                                        change.consume()
+                                                        val count = currentTabs.size.coerceAtLeast(1)
+                                                        val slotPx = (size.width / count.toFloat()).coerceAtLeast(1f)
+                                                        val frac = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                                        dragFraction = frac
+                                                        val nearest = kotlin.math.round(frac).toInt().coerceIn(0, count - 1)
+                                                        if (nearest != lastSlot) {
+                                                            lastSlot = nearest
+                                                            lastHapticSlot = nearest
+                                                            runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                                            userSelectedTab = true
+                                                            activeTabIndex = nearest
+                                                        }
                                                     }
                                                 }
-                                            )
+                                            }
                                         }
                                 ) {
                                     val slotWidth = maxWidth / tabs.size
@@ -1557,36 +1581,10 @@ fun DetailsOverlay(
                         onDismiss = { quickActionRelatedItem = null },
                         onResume = null,
                         onChooseStream = {
-                            onRecommendationClick(recItem)
-                            onTriggerPrimaryAction(recItem, false, true)
+                            onChooseStreamDirect(recItem)
                         },
                         onToggleMyList = { onToggleMyList(recItem) },
                         onOpenDetails = { onRecommendationClick(recItem) }
-                    )
-                }
-
-                // Clean Theme-Adaptive Stream Selector & Download Bottom Sheet
-                if (state.streamPickerVisible) {
-                    StreamPickerBottomSheet(
-                        title = if (state.streamPickerDownloadMode) "Choose Stream to Download" else "Select Source",
-                        subtitle = state.pendingStreamTitle,
-                        providerName = details.providerName,
-                        downloadMode = state.streamPickerDownloadMode,
-                        isLoading = state.isLoadingStreams,
-                        error = state.streamError,
-                        streams = state.foundStreams,
-                        subtitles = state.foundSubtitles,
-                        onDismiss = onDismissStreamPicker,
-                        onPrimaryClick = { stream ->
-                            if (state.streamPickerDownloadMode) {
-                                onStreamDownload(details, stream, state.pendingEpisodeItem)
-                            } else {
-                                onStreamSelected(details, stream, state.pendingEpisodeItem)
-                            }
-                        },
-                        onDownloadClick = { stream ->
-                            onStreamDownload(details, stream, state.pendingEpisodeItem)
-                        }
                     )
                 }
 

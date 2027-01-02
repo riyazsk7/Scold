@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 data class SourceUnavailablePrompt(
@@ -118,6 +120,7 @@ data class ScoldUiState(
     val streamError: String? = null,
     val streamPickerVisible: Boolean = false,
     val streamPickerDownloadMode: Boolean = false,
+    val streamPickerStandaloneDetails: MediaDetails? = null,
     val pendingStreamTitle: String = "",
     val pendingEpisodeData: String = "",
     val pendingEpisodeItem: EpisodeItem? = null,
@@ -190,6 +193,12 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaDetails>?): Boolean =
             size > 64
     }
+    private val attemptedLogoIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val logoTitleCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val logoPrefetchSemaphore = Semaphore(3)
+
+    private fun normalizeLogoKey(title: String): String =
+        title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
     private var searchJob: Job? = null
     private var catalogJob: Job? = null
@@ -1129,7 +1138,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             wifiOnly = _uiState.value.settings.wifiOnlyDownloads
         )
         res.onSuccess {
-            _uiState.update { it.copy(streamPickerVisible = false) }
+            _uiState.update { it.copy(streamPickerVisible = false, streamPickerStandaloneDetails = null) }
             showStatus("Download started: ${it.title}${if (it.subtitle.isNotBlank()) " (${it.subtitle})" else ""}")
         }.onFailure { err ->
             showStatus(err.message ?: "Could not start download")
@@ -2081,6 +2090,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         relatedJob?.cancel()
 
         val existingHeroLogo = _uiState.value.heroLogoUrls[item.id]
+            ?: logoTitleCache[normalizeLogoKey(item.title)]
         app.prefetchImage(item.posterUrl, item.posterHeaders, sizePx = 560)
         if (!item.backgroundUrl.isNullOrBlank() && item.backgroundUrl != item.posterUrl) {
             app.prefetchImage(item.backgroundUrl, item.posterHeaders, sizePx = 800)
@@ -2289,6 +2299,179 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             loadStreamsAndShowPicker(det, primaryData, primaryEp, downloadMode, forcePicker, forceLoadingOverlay)
+        }
+    }
+
+    /**
+     * Opens the Select Source stream picker directly for a poster item without opening DetailsScreen.
+     */
+    fun chooseStreamDirectly(item: MediaItem) {
+        if (item.url.startsWith("cinemeta://") || item.url.startsWith("tmdb://")) {
+            openRelatedItem(item)
+            return
+        }
+        streamPickerJob?.cancel()
+        pendingActionJob?.cancel()
+
+        val cachedLogo = _uiState.value.heroLogoUrls[item.id]
+            ?: logoTitleCache[normalizeLogoKey(item.title)]
+        val cachedDetails = getCachedDetails(item.providerName, item.url)
+        val seedDetails = cachedDetails ?: MediaDetails(
+            title = item.title,
+            url = item.url,
+            providerName = item.providerName,
+            type = item.type,
+            posterUrl = item.posterUrl,
+            backgroundUrl = item.backgroundUrl ?: item.posterUrl,
+            posterHeaders = item.posterHeaders,
+            year = item.year,
+            rating = item.rating,
+            plot = item.plot,
+            logoUrl = cachedLogo
+        )
+
+        _uiState.update {
+            it.copy(
+                streamPickerVisible = true,
+                streamPickerDownloadMode = false,
+                streamPickerStandaloneDetails = seedDetails,
+                isLoadingStreams = true,
+                streamError = null,
+                pendingStreamTitle = item.title,
+                pendingEpisodeData = "",
+                pendingEpisodeItem = null,
+                foundStreams = emptyList(),
+                foundSubtitles = emptyList()
+            )
+        }
+
+        streamPickerJob = viewModelScope.launch {
+            val det = if (cachedDetails != null && (cachedDetails.movieDataUrl != null || cachedDetails.episodes.isNotEmpty())) {
+                cachedDetails
+            } else {
+                mediaRepo.loadDetails(item.url, item.providerName).getOrElse { err ->
+                    _uiState.update { cur ->
+                        if (cur.streamPickerStandaloneDetails?.url != item.url) return@update cur
+                        cur.copy(
+                            isLoadingStreams = false,
+                            streamError = err.message ?: "Unable to fetch details from ${item.providerName}"
+                        )
+                    }
+                    return@launch
+                }.let { loaded ->
+                    val withLogo = if (loaded.logoUrl.isNullOrBlank() && !cachedLogo.isNullOrBlank()) {
+                        loaded.copy(logoUrl = cachedLogo)
+                    } else loaded
+                    putCachedDetails(withLogo)
+                    withLogo
+                }
+            }
+
+            val mediaId = "${det.providerName}::${det.url}"
+            val cw = _uiState.value.continueWatching.firstOrNull { it.id == mediaId }
+            val resumeEp = cw?.episodeData?.let { d -> det.episodes.firstOrNull { it.data == d } }
+            val primaryEp = if (det.movieDataUrl == null) resumeEp ?: det.episodes.firstOrNull() else null
+            val primaryData = primaryEp?.data ?: det.movieDataUrl ?: det.episodes.firstOrNull()?.data
+            if (primaryData.isNullOrBlank()) {
+                _uiState.update { cur ->
+                    if (cur.streamPickerStandaloneDetails?.url != item.url) return@update cur
+                    cur.copy(
+                        streamPickerStandaloneDetails = det,
+                        isLoadingStreams = false,
+                        streamError = "No playable link found from ${det.providerName}"
+                    )
+                }
+                return@launch
+            }
+
+            val label = if (primaryEp != null) {
+                "S${primaryEp.season} E${primaryEp.episode} • ${primaryEp.name}"
+            } else det.title
+            val cacheKey = streamsCacheKey(det.providerName, primaryData)
+            val cachedStreams = episodeStreamsCache[cacheKey]?.takeIf { it.first.isNotEmpty() }
+            if (cachedStreams != null) {
+                val sortedCached = sortByPreferredQuality(
+                    com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(cachedStreams.first)
+                )
+                _uiState.update { cur ->
+                    if (cur.streamPickerStandaloneDetails?.url != item.url) return@update cur
+                    cur.copy(
+                        streamPickerStandaloneDetails = det,
+                        isLoadingStreams = false,
+                        streamError = null,
+                        pendingStreamTitle = label,
+                        pendingEpisodeData = primaryData,
+                        pendingEpisodeItem = primaryEp,
+                        foundStreams = sortedCached,
+                        foundSubtitles = cachedStreams.second
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { cur ->
+                if (cur.streamPickerStandaloneDetails?.url != item.url) return@update cur
+                cur.copy(
+                    streamPickerStandaloneDetails = det,
+                    pendingStreamTitle = label,
+                    pendingEpisodeData = primaryData,
+                    pendingEpisodeItem = primaryEp,
+                    isLoadingStreams = true,
+                    streamError = null
+                )
+            }
+
+            val res = mediaRepo.loadLinks(
+                data = primaryData,
+                providerName = det.providerName,
+                fastMode = false,
+                onStreamFound = { stream ->
+                    _uiState.update { cur ->
+                        if (cur.pendingEpisodeData != primaryData) return@update cur
+                        val merged = com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(cur.foundStreams + stream)
+                        if (merged.size == cur.foundStreams.size) return@update cur
+                        val sortedLive = sortByPreferredQuality(merged)
+                        episodeStreamsCache[cacheKey] = sortedLive to cur.foundSubtitles
+                        cur.copy(foundStreams = sortedLive)
+                    }
+                },
+                onSubtitleFound = { sub ->
+                    _uiState.update { cur ->
+                        if (cur.pendingEpisodeData != primaryData) return@update cur
+                        if (cur.foundSubtitles.any { it.url == sub.url }) return@update cur
+                        val subs = cur.foundSubtitles + sub
+                        if (cur.foundStreams.isNotEmpty()) {
+                            episodeStreamsCache[cacheKey] = cur.foundStreams to subs
+                        }
+                        cur.copy(foundSubtitles = subs)
+                    }
+                }
+            )
+            res.onSuccess { (streams, subtitles) ->
+                val sorted = sortByPreferredQuality(
+                    com.scold.app.data.provider.StreamUrlHelper.dedupeStreams(streams)
+                )
+                if (sorted.isNotEmpty()) {
+                    episodeStreamsCache[cacheKey] = sorted to subtitles
+                }
+                _uiState.update { cur ->
+                    if (cur.pendingEpisodeData != primaryData) return@update cur
+                    cur.copy(
+                        isLoadingStreams = false,
+                        foundStreams = sorted,
+                        foundSubtitles = subtitles,
+                        streamError = if (sorted.isEmpty()) "No playable streams found from ${det.providerName}" else null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { cur ->
+                    if (cur.pendingEpisodeData != primaryData) return@update cur
+                    cur.copy(
+                        isLoadingStreams = false,
+                        streamError = err.message ?: "Failed to extract streams"
+                    )
+                }
+            }
         }
     }
 
@@ -3650,7 +3833,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissStreamPicker() {
         streamPickerJob?.cancel()
         streamPickerJob = null
-        _uiState.update { it.copy(streamPickerVisible = false, isLoadingStreams = false) }
+        _uiState.update { it.copy(streamPickerVisible = false, streamPickerStandaloneDetails = null, isLoadingStreams = false) }
     }
 
     fun dismissSourceUnavailable() {
@@ -3867,6 +4050,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     streamPickerVisible = false,
+                    streamPickerStandaloneDetails = null,
                     pendingExternalStream = selectedStream to fullTitle
                 )
             }
@@ -3876,6 +4060,7 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 streamPickerVisible = false,
+                streamPickerStandaloneDetails = null,
                 playerRequest = PlayerLaunchRequest(
                     mediaId = mediaId,
                     title = details.title,
@@ -4436,19 +4621,85 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
         if (items.isEmpty()) return
         val targets = items.take(7)
         val existing = _uiState.value.heroLogoUrls
+        val immediate = mutableMapOf<String, String>()
         targets.forEach { item ->
             app.prefetchImage(item.backgroundUrl ?: item.posterUrl, item.posterHeaders, sizePx = 800)
-            existing[item.id]?.takeIf { it.isNotBlank() }?.let { cachedLogo ->
+            val cachedLogo = existing[item.id]?.takeIf { it.isNotBlank() }
+                ?: logoTitleCache[normalizeLogoKey(item.title)]
+            if (!cachedLogo.isNullOrBlank()) {
                 app.prefetchImage(cachedLogo, item.posterHeaders, sizePx = 0)
+                if (existing[item.id].isNullOrBlank()) {
+                    immediate[item.id] = cachedLogo
+                }
             }
         }
-        val missing = targets.filter { existing[it.id].isNullOrBlank() }
+        if (immediate.isNotEmpty()) {
+            _uiState.update { st -> st.copy(heroLogoUrls = st.heroLogoUrls + immediate) }
+        }
+        val missing = targets.filter {
+            existing[it.id].isNullOrBlank() &&
+                immediate[it.id].isNullOrBlank() &&
+                attemptedLogoIds.add(it.id)
+        }
         if (missing.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             missing.forEach { item ->
                 launch {
-                    val logo = runCatching { metadataEnricher.resolveLogoUrl(item) }.getOrNull()
+                    val logo = logoPrefetchSemaphore.withPermit {
+                        runCatching { metadataEnricher.resolveLogoUrl(item) }.getOrNull()
+                    }
                     if (!logo.isNullOrBlank()) {
+                        logoTitleCache[normalizeLogoKey(item.title)] = logo
+                        app.prefetchImage(logo, item.posterHeaders, sizePx = 0)
+                        _uiState.update { st ->
+                            st.copy(heroLogoUrls = st.heroLogoUrls + (item.id to logo))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Prefetches PNG title logos alongside Home section rails and Search posters so opening
+     * DetailsScreen displays the already-loaded logo immediately without a late reload.
+     */
+    fun prefetchLogos(items: List<MediaItem>, maxCount: Int = 24) {
+        if (items.isEmpty() || maxCount <= 0) return
+        val existing = _uiState.value.heroLogoUrls
+        val unique = items.distinctBy { it.id }.take(maxCount)
+        val immediate = mutableMapOf<String, String>()
+        val missing = mutableListOf<MediaItem>()
+
+        unique.forEach { item ->
+            val key = normalizeLogoKey(item.title)
+            val known = existing[item.id]?.takeIf { it.isNotBlank() }
+                ?: if (key.isNotBlank()) logoTitleCache[key] else null
+            if (!known.isNullOrBlank()) {
+                if (key.isNotBlank()) logoTitleCache.putIfAbsent(key, known)
+                app.prefetchImage(known, item.posterHeaders, sizePx = 0)
+                if (existing[item.id].isNullOrBlank()) {
+                    immediate[item.id] = known
+                }
+            } else if (attemptedLogoIds.add(item.id)) {
+                missing.add(item)
+            }
+        }
+
+        if (immediate.isNotEmpty()) {
+            _uiState.update { st -> st.copy(heroLogoUrls = st.heroLogoUrls + immediate) }
+        }
+        if (missing.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            missing.forEach { item ->
+                launch {
+                    val logo = logoPrefetchSemaphore.withPermit {
+                        runCatching { metadataEnricher.resolveLogoUrl(item) }.getOrNull()
+                    }
+                    if (!logo.isNullOrBlank()) {
+                        val key = normalizeLogoKey(item.title)
+                        if (key.isNotBlank()) logoTitleCache[key] = logo
                         app.prefetchImage(logo, item.posterHeaders, sizePx = 0)
                         _uiState.update { st ->
                             st.copy(heroLogoUrls = st.heroLogoUrls + (item.id to logo))

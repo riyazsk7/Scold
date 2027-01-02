@@ -177,6 +177,7 @@ fun HomeScreen(
     onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
     onChooseStream: (MediaItem) -> Unit = onItemClick,
     onResolveHeroLogos: (List<MediaItem>) -> Unit = {},
+    onPrefetchLogos: (List<MediaItem>) -> Unit = {},
     onLoadMoreCategory: () -> Unit = {},
     scrollToTopToken: Int = 0,
     listState: LazyListState = rememberLazyListState()
@@ -336,6 +337,13 @@ fun HomeScreen(
     LaunchedEffect(heroSlides) {
         if (heroSlides.isNotEmpty()) {
             onResolveHeroLogos(heroSlides)
+        }
+    }
+
+    LaunchedEffect(state.homeSections) {
+        val visiblePool = state.homeSections.flatMap { it.items.take(8) }.distinctBy { it.id }.take(24)
+        if (visiblePool.isNotEmpty()) {
+            onPrefetchLogos(visiblePool)
         }
     }
 

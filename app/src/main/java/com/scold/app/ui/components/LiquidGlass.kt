@@ -766,25 +766,25 @@ fun LiquidGlassPill(
             selected -> if (gradOn) {
                 Brush.linearGradient(
                     listOf(
-                        accentColor.copy(alpha = if (isLight) 0.24f else 0.30f),
-                        ScoldColors.GlassWarmTint.copy(alpha = if (isLight) 0.08f else 0.24f),
-                        accentEnd.copy(alpha = if (isLight) 0.14f else 0.22f)
+                        accentColor.copy(alpha = if (isLight) 0.22f else 0.24f),
+                        ScoldColors.GlassFillElevated.copy(alpha = if (isLight) 0.38f else 0.42f),
+                        accentEnd.copy(alpha = if (isLight) 0.14f else 0.18f)
                     )
                 )
             } else {
-                val c = accentColor.copy(alpha = if (isLight) 0.20f else 0.28f)
+                val c = accentColor.copy(alpha = if (isLight) 0.18f else 0.22f)
                 Brush.verticalGradient(listOf(c, c))
             }
             else -> if (gradOn) {
                 Brush.verticalGradient(
                     listOf(
-                        glass.copy(alpha = 0.80f),
-                        ScoldColors.GlassFill.copy(alpha = 0.64f),
-                        ScoldColors.GlassWarmTint.copy(alpha = if (isLight) 0.08f else 0.38f)
+                        glass.copy(alpha = if (isLight) 0.80f else 0.62f),
+                        ScoldColors.GlassFill.copy(alpha = if (isLight) 0.66f else 0.48f),
+                        ScoldColors.GlassWarmTint.copy(alpha = if (isLight) 0.08f else 0.24f)
                     )
                 )
             } else {
-                val c = glass.copy(alpha = 0.72f)
+                val c = glass.copy(alpha = if (isLight) 0.72f else 0.56f)
                 Brush.verticalGradient(listOf(c, c))
             }
         }
@@ -795,41 +795,52 @@ fun LiquidGlassPill(
         "Soft Glass" -> if (isLight) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.22f)))
         } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (selected) 0.42f else 0.30f), Color.White.copy(alpha = 0.08f)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (selected) 0.46f else 0.30f), Color.White.copy(alpha = 0.10f)))
         }
         "Smoky Glass" -> if (isLight) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.14f)))
         } else {
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = if (selected) 0.44f else 0.32f),
+                    Color.White.copy(alpha = if (selected) 0.46f else 0.32f),
                     Color.White.copy(alpha = 0.14f),
-                    Color.White.copy(alpha = 0.24f)
+                    accentColor.copy(alpha = if (selected) 0.40f else 0.10f)
                 )
             )
         }
         "Frosted Glass" -> if (selected) {
-            if (gradOn) Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentEnd.copy(alpha = 0.45f)))
-            else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor.copy(alpha = 0.6f)))
+            if (gradOn) Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.72f), accentEnd.copy(alpha = 0.48f)))
+            else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.66f), accentColor.copy(alpha = 0.66f)))
         } else Brush.verticalGradient(listOf(borderCol, borderCol))
         else -> if (selected) {
             if (gradOn) Brush.linearGradient(
                 listOf(
-                    pearl.copy(alpha = 0.64f),
-                    amber.copy(alpha = 0.42f),
-                    accentColor.copy(alpha = 0.76f)
+                    pearl.copy(alpha = 0.68f),
+                    accentColor.copy(alpha = 0.70f),
+                    accentEnd.copy(alpha = 0.56f)
                 )
-            ) else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.7f), accentColor.copy(alpha = 0.7f)))
+            ) else Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.68f), accentColor.copy(alpha = 0.68f)))
         } else if (gradOn) {
             Brush.linearGradient(
                 listOf(
-                    pearl.copy(alpha = if (isLight) 0.92f else 0.36f),
+                    pearl.copy(alpha = if (isLight) 0.92f else 0.38f),
                     amber.copy(alpha = if (isLight) 0.24f else 0.16f),
                     borderCol
                 )
             )
         } else {
             Brush.verticalGradient(listOf(borderCol, borderCol))
+        }
+    }
+    val pillAlphaOverride = when (style) {
+        "Solid" -> 0.98f
+        "Soft Glass" -> if (isLight) 0.68f else 0.42f
+        "Smoky Glass" -> if (isLight) 0.74f else 0.58f
+        "Frosted Glass" -> if (isLight) 0.78f else 0.66f
+        else -> if (selected) {
+            if (isLight) 0.36f else 0.28f
+        } else {
+            if (isLight) 0.60f else 0.44f
         }
     }
     val finalMod = modifier
@@ -840,7 +851,8 @@ fun LiquidGlassPill(
             accentTinted = selected,
             accentColor = accentColor,
             preferRefraction = false,
-            borderWidth = 0.85.dp,
+            surfaceAlphaOverride = pillAlphaOverride,
+            borderWidth = if (selected) 1.dp else 0.85.dp,
             fallbackFillBrush = fill,
             fallbackBorderBrush = border
         )

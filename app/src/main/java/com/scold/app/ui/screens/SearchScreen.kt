@@ -152,6 +152,7 @@ fun SearchScreen(
     onItemClick: (MediaItem) -> Unit,
     onToggleMyList: (MediaItem) -> Unit = {},
     onChooseStream: (MediaItem) -> Unit = { onItemClick(it) },
+    onPrefetchLogos: (List<MediaItem>) -> Unit = {},
     onResumeContinueWatching: (com.scold.app.data.model.ContinueWatchingItem) -> Unit = {},
     onNavigateToRepos: () -> Unit = {},
     initialGenre: String? = null,
@@ -332,6 +333,12 @@ fun SearchScreen(
     LaunchedEffect(sortBy, typeFilter, qualityFilter, ratingFilter, yearFilter, genreFilter) {
         if (displayedItems.isNotEmpty() && gridState.firstVisibleItemIndex > 0) {
             gridState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(displayedItems) {
+        if (displayedItems.isNotEmpty()) {
+            onPrefetchLogos(displayedItems.take(18))
         }
     }
 

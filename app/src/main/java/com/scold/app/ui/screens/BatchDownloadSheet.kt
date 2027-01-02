@@ -1,14 +1,21 @@
 package com.scold.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,18 +55,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,8 +85,10 @@ import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidGlassPanel
+import com.scold.app.ui.components.LiquidMotion
 import com.scold.app.ui.components.ScoldImage
 import com.scold.app.ui.components.liquidClickable
+import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.theme.ScoldColors
 import kotlinx.coroutines.launch
 
@@ -510,23 +528,14 @@ fun BatchEpisodeDownloadSheet(
                         }
                     }
 
-                    // Optional Season Selector
+                    // Optional Season Selector (finger-draggable sliding capsule bar!)
                     if (seasons.size > 1) {
                         item(key = "batch_seasons") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                seasons.forEach { sNum ->
-                                    BatchChoiceChip(
-                                        label = "Season $sNum",
-                                        selected = selectedSeason == sNum,
-                                        onClick = { selectedSeason = sNum }
-                                    )
-                                }
-                            }
+                            BatchSlidingSeasonTabs(
+                                seasons = seasons,
+                                selectedSeason = selectedSeason,
+                                onSelectSeason = { selectedSeason = it }
+                            )
                         }
                     }
 
@@ -562,7 +571,7 @@ fun BatchEpisodeDownloadSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (checked) {
-                                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Rounded.Check, null, tint = contrastInk(ScoldColors.Crimson), modifier = Modifier.size(14.dp))
                                     }
                                 }
                                 ScoldImage(
@@ -654,6 +663,172 @@ fun BatchEpisodeDownloadSheet(
 }
 
 @Composable
+private fun BatchSlidingSeasonTabs(
+    seasons: List<Int>,
+    selectedSeason: Int,
+    onSelectSeason: (Int) -> Unit
+) {
+    if (seasons.size > 4) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            seasons.forEach { sNum ->
+                BatchChoiceChip(
+                    label = "Season $sNum",
+                    selected = selectedSeason == sNum,
+                    onClick = { onSelectSeason(sNum) }
+                )
+            }
+        }
+        return
+    }
+    val reducedMotion = rememberReducedMotion()
+    val haptics = LocalHapticFeedback.current
+    val safeIndex = seasons.indexOf(selectedSeason).coerceIn(0, seasons.lastIndex)
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(safeIndex.toFloat()) }
+    val currentSeasons by rememberUpdatedState(seasons)
+    val currentOnSelect by rememberUpdatedState(onSelectSeason)
+
+    val targetPos = if (isDragging) dragFraction else safeIndex.toFloat()
+    val animatedPos by animateFloatAsState(
+        targetValue = targetPos,
+        animationSpec = if (isDragging || reducedMotion) {
+            spring(dampingRatio = 0.95f, stiffness = 1400f)
+        } else {
+            LiquidMotion.SpringDockStretch
+        },
+        label = "batch_season_slide_pos"
+    )
+    val travel = kotlin.math.abs(animatedPos - targetPos).coerceIn(0f, 1f)
+    val scaleX by animateFloatAsState(
+        targetValue = if (!reducedMotion) 1f + maxOf(travel * 0.16f, if (isDragging) 0.10f else 0f) else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "batch_season_sx"
+    )
+    val scaleY by animateFloatAsState(
+        targetValue = if (!reducedMotion) 1f - maxOf(travel * 0.06f, if (isDragging) 0.04f else 0f) else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "batch_season_sy"
+    )
+    val activeBg = if (ScoldColors.gradientsEnabled) ScoldColors.AccentBrush
+    else Brush.verticalGradient(listOf(ScoldColors.Crimson, ScoldColors.Crimson))
+    val activeText = contrastInk(ScoldColors.Crimson)
+
+    LiquidGlassPanel(
+        shape = CircleShape,
+        cornerRadiusForSheen = 26.dp,
+        elevated = false,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val startX = down.position.x
+                        val startY = down.position.y
+                        var draggingHoriz = false
+                        var lastSlot = safeIndex
+                        val touchSlop = viewConfiguration.touchSlop
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (draggingHoriz) {
+                                    val target = kotlin.math.round(dragFraction).toInt().coerceIn(0, currentSeasons.lastIndex)
+                                    isDragging = false
+                                    currentOnSelect(currentSeasons[target])
+                                    change.consume()
+                                }
+                                break
+                            }
+                            val dx = change.position.x - startX
+                            val dy = change.position.y - startY
+                            if (!draggingHoriz && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.1f) {
+                                draggingHoriz = true
+                                isDragging = true
+                                lastSlot = kotlin.math.round(dragFraction).toInt().coerceIn(0, currentSeasons.lastIndex)
+                            }
+                            if (draggingHoriz) {
+                                change.consume()
+                                val count = currentSeasons.size.coerceAtLeast(1)
+                                val slotPx = (size.width / count.toFloat()).coerceAtLeast(1f)
+                                val frac = ((change.position.x / slotPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                dragFraction = frac
+                                val nearest = kotlin.math.round(frac).toInt().coerceIn(0, count - 1)
+                                if (nearest != lastSlot) {
+                                    lastSlot = nearest
+                                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    currentOnSelect(currentSeasons[nearest])
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            val slotW = maxWidth / seasons.size
+            Box(
+                modifier = Modifier
+                    .offset(x = slotW * animatedPos)
+                    .width(slotW)
+                    .height(34.dp)
+                    .graphicsLayer {
+                        this.scaleX = scaleX
+                        this.scaleY = scaleY
+                    }
+                    .clip(CircleShape)
+                    .background(activeBg, CircleShape)
+                    .border(0.8.dp, Color.White.copy(alpha = 0.48f), CircleShape)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                seasons.forEachIndexed { idx, sNum ->
+                    val visualSel = kotlin.math.round(animatedPos).toInt().coerceIn(0, seasons.lastIndex) == idx
+                    val ink by animateColorAsState(
+                        targetValue = if (visualSel) activeText else ScoldColors.TextSecondary,
+                        animationSpec = tween(140),
+                        label = "batch_season_ink_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (selectedSeason != sNum) {
+                                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                }
+                                onSelectSeason(sNum)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Season $sNum",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (visualSel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = ink,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BatchChoiceChip(
     label: String,
     selected: Boolean,
@@ -681,7 +856,7 @@ private fun BatchChoiceChip(
             text = label,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = if (selected) Color.White else ScoldColors.TextPrimary,
+            color = if (selected) contrastInk(ScoldColors.Crimson) else ScoldColors.TextPrimary,
             maxLines = 1
         )
     }

@@ -446,7 +446,8 @@ data class StreamingExtraSettings(
     val contentRegion: String = "Auto", // Auto, IN, US, GB, JP, KR, GLOBAL
     val searchSuggestionsEnabled: Boolean = true,
     val maxConcurrentDownloads: Int = 2, // 1, 2, 3, 4
-    val showStreamRawNames: Boolean = false
+    val showStreamRawNames: Boolean = false,
+    val showEpisodeTitleInPlayer: Boolean = true
 )
 
 data class UserAccount(

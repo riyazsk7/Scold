@@ -534,15 +534,9 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     },
                     onRemoveContinueWatching = viewModel::removeContinueWatching,
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect,
-                    onChooseStream = { item ->
-                        viewModel.openDetails(item)
-                        viewModel.triggerPrimaryAction(
-                            previewItem = item,
-                            downloadMode = false,
-                            forcePicker = true
-                        )
-                    },
+                    onChooseStream = viewModel::chooseStreamDirectly,
                     onResolveHeroLogos = viewModel::resolveHeroLogos,
+                    onPrefetchLogos = viewModel::prefetchLogos,
                     onLoadMoreCategory = viewModel::loadNextCategoryPage,
                     scrollToTopToken = homeScrollToTopToken,
                     listState = homeListState
@@ -562,14 +556,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onItemClick = viewModel::openDetails,
                     onToggleMyList = viewModel::toggleMyList,
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect,
-                    onChooseStream = { item ->
-                        viewModel.openDetails(item)
-                        viewModel.triggerPrimaryAction(
-                            previewItem = item,
-                            downloadMode = false,
-                            forcePicker = true
-                        )
-                    },
+                    onChooseStream = viewModel::chooseStreamDirectly,
+                    onPrefetchLogos = viewModel::prefetchLogos,
                     onNavigateToRepos = { subOverlay = SubOverlay.Repos },
                     initialGenre = pendingSearchGenre,
                     genreRequestToken = searchGenreToken,
@@ -621,14 +609,7 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     myListIds = state.myList.map { it.id }.toSet(),
                     continueWatching = state.continueWatching,
                     onToggleMyList = viewModel::toggleMyList,
-                    onChooseStream = { item ->
-                        viewModel.openDetails(item)
-                        viewModel.triggerPrimaryAction(
-                            previewItem = item,
-                            downloadMode = false,
-                            forcePicker = true
-                        )
-                    },
+                    onChooseStream = viewModel::chooseStreamDirectly,
                     onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
                 )
             }
@@ -971,7 +952,8 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                 },
                 onSwitchSourceDirect = viewModel::switchDetailsToProvider,
                 onLoadMoreRelated = viewModel::loadMoreRelated,
-                onRefresh = viewModel::refreshCurrentDetails
+                onRefresh = viewModel::refreshCurrentDetails,
+                onChooseStreamDirect = viewModel::chooseStreamDirectly
             )
         }
 
@@ -1019,6 +1001,32 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onReloadSources = viewModel::reloadPlayerSources
                 )
             }
+        }
+
+        // Root-scoped Stream Selector & Download Bottom Sheet (works directly from Home, Search, Section Pages, or Details)
+        val pickerDetails = state.streamPickerStandaloneDetails ?: state.selectedDetails
+        if (state.streamPickerVisible && !showPlayer && pickerDetails != null) {
+            com.scold.app.ui.screens.StreamPickerBottomSheet(
+                title = if (state.streamPickerDownloadMode) "Choose Stream to Download" else "Select Source",
+                subtitle = state.pendingStreamTitle.ifBlank { pickerDetails.title },
+                providerName = pickerDetails.providerName,
+                downloadMode = state.streamPickerDownloadMode,
+                isLoading = state.isLoadingStreams,
+                error = state.streamError,
+                streams = state.foundStreams,
+                subtitles = state.foundSubtitles,
+                onDismiss = viewModel::dismissStreamPicker,
+                onPrimaryClick = { stream ->
+                    if (state.streamPickerDownloadMode) {
+                        viewModel.startDownload(pickerDetails, stream, state.pendingEpisodeItem)
+                    } else {
+                        viewModel.startPlayback(pickerDetails, stream, state.pendingEpisodeItem)
+                    }
+                },
+                onDownloadClick = { stream ->
+                    viewModel.startDownload(pickerDetails, stream, state.pendingEpisodeItem)
+                }
+            )
         }
 
         // Source Unavailable Liquid Glass Modal (real Haze blur + Backdrop refraction)

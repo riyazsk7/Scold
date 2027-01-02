@@ -407,7 +407,8 @@ fun Modifier.unifiedGlassSurface(
         smoothBlurDp > 0.5.dp
 
     val baseTint = when {
-        accentTinted -> accentColor.copy(alpha = (cfg.effectiveTintAlpha * 1.15f + 0.06f).coerceIn(0.08f, 0.58f))
+        accentTinted && ScoldColors.surfaceStyle == "Solid" -> accentColor.copy(alpha = 0.94f)
+        accentTinted -> accentColor.copy(alpha = (cfg.effectiveTintAlpha * 0.55f + 0.08f).coerceIn(0.08f, 0.28f))
         isLight -> Color.White.copy(alpha = (smoothAlpha * 0.62f + cfg.effectiveTintAlpha * 0.28f).coerceIn(0.20f, 0.90f))
         isAmoled -> Color.Black.copy(alpha = (smoothAlpha * 0.80f).coerceIn(0.45f, 0.94f))
         else -> ScoldColors.GlassFillElevated.copy(alpha = (smoothAlpha * 0.58f + cfg.effectiveTintAlpha * 0.30f).coerceIn(0.16f, 0.90f))

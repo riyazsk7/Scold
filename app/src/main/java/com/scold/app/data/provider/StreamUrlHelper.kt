@@ -346,9 +346,10 @@ object StreamUrlHelper {
 
     private val duplicateEpPattern = Regex("""^\s*s\d+\s*[-_.\s]*e\d+\s*$""", RegexOption.IGNORE_CASE)
     private val plainEpPattern = Regex("""^\s*(?:ep(?:isode)?)\s*\d+\s*$""", RegexOption.IGNORE_CASE)
+    private val leadingEpPrefixPattern = Regex("""^\s*(?:s\d+\s*[-_.\s]*e\d+|ep(?:isode)?\s*\d+)\s*[-:•·|]+\s*""", RegexOption.IGNORE_CASE)
 
     /**
-     * Formats Up Next / Episode labels cleanly without duplicating "S1 E3 • S1E3".
+     * Formats Up Next / Episode labels cleanly without duplicating "S1 E3 • S1E3" or "S1 E2 • S1 E2 · Title".
      */
     fun formatEpisodeDisplay(season: Int?, episode: Int?, rawName: String?): Pair<String, String?> {
         val code = when {
@@ -357,6 +358,8 @@ object StreamUrlHelper {
             else -> ""
         }
         val cleaned = rawName.orEmpty().trim()
+            .replace(leadingEpPrefixPattern, "")
+            .trim()
         val isDuplicateName = cleaned.isBlank() ||
             duplicateEpPattern.matches(cleaned) ||
             (episode != null && plainEpPattern.matches(cleaned)) ||

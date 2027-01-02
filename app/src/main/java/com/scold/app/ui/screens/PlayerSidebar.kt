@@ -128,7 +128,7 @@ internal data class AudioTrackOption(
     val trackIndex: Int
 )
 
-private fun contrastInk(bg: Color): Color =
+internal fun contrastInk(bg: Color): Color =
     if (bg.luminance() > 0.56f) Color(0xFF0A0C12) else Color.White
 
 private fun extractHostGroup(stream: StreamSource): String {
@@ -772,8 +772,43 @@ internal fun PlayerSidebarOverlay(
                                     }
                                 }
 
-                                val categories = remember(request.preloadedStreams) {
-                                    val streams = request.preloadedStreams
+                                val dedupedWithIndex = remember(request.preloadedStreams) {
+                                    val seenUrls = HashSet<String>()
+                                    val seenKeys = HashSet<String>()
+                                    val out = mutableListOf<IndexedValue<StreamSource>>()
+                                    // Always include the currently active stream index if present
+                                    val primaryOrder = buildList {
+                                        if (activeStreamIndex in request.preloadedStreams.indices) {
+                                            add(IndexedValue(activeStreamIndex, request.preloadedStreams[activeStreamIndex]))
+                                        }
+                                        request.preloadedStreams.withIndex().forEach { iv ->
+                                            if (iv.index != activeStreamIndex) add(iv)
+                                        }
+                                    }
+                                    primaryOrder.forEach { iv ->
+                                        val s = iv.value
+                                        val urlKey = s.url.trim().substringBefore("?").trimEnd('/').lowercase()
+                                        val exactKey = s.url.trim()
+                                        if (exactKey !in seenUrls && urlKey !in seenKeys) {
+                                            seenUrls.add(exactKey)
+                                            seenKeys.add(urlKey)
+                                            out.add(iv)
+                                        }
+                                    }
+                                    out.sortedBy { it.index }
+                                }
+                                val resolvedSelectedIndex = remember(request.preloadedStreams, activeStream?.url, activeStreamIndex, dedupedWithIndex) {
+                                    val targetUrl = activeStream?.url?.trim().orEmpty()
+                                    if (targetUrl.isNotEmpty()) {
+                                        dedupedWithIndex.firstOrNull { it.value.url.trim() == targetUrl }?.index
+                                            ?: dedupedWithIndex.firstOrNull { it.index == activeStreamIndex }?.index
+                                            ?: -1
+                                    } else {
+                                        dedupedWithIndex.firstOrNull { it.index == activeStreamIndex }?.index ?: -1
+                                    }
+                                }
+                                val categories = remember(dedupedWithIndex) {
+                                    val streams = dedupedWithIndex.map { it.value }
                                     val qTiers = streams.map { it.qualityLabel }.distinct()
                                         .sortedByDescending { qualityTierOrder(it) }
                                     val hosts = streams.map { extractHostGroup(it) }.distinct()
@@ -791,8 +826,8 @@ internal fun PlayerSidebarOverlay(
                                         }
                                     }
                                 }
-                                val filteredWithIndex = remember(request.preloadedStreams, selectedCategory, sourceSortField, sourceSortDesc, probedSizes.size) {
-                                    val filtered = request.preloadedStreams.withIndex().filter { (_, s) ->
+                                val filteredWithIndex = remember(dedupedWithIndex, selectedCategory, sourceSortField, sourceSortDesc, probedSizes.size, failedUrls, bufferingUrls) {
+                                    val filtered = dedupedWithIndex.filter { (_, s) ->
                                         when (selectedCategory) {
                                             "All" -> true
                                             "Direct" -> !s.isM3u8 && !s.isDash
@@ -854,8 +889,8 @@ internal fun PlayerSidebarOverlay(
                                                 color = accentBright
                                             )
                                             Text(
-                                                text = if (dedupedStreams.isEmpty()) "Scanning all available sources…"
-                                                else "Scanning… (${dedupedStreams.size} found) · selection starts when complete",
+                                                text = if (dedupedWithIndex.isEmpty()) "Scanning all available sources…"
+                                                else "Scanning… (${dedupedWithIndex.size} found) · selection starts when complete",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = textPrimary,
@@ -863,7 +898,7 @@ internal fun PlayerSidebarOverlay(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    } else if (request.isOfflineLocal && request.episodeData.isNotBlank() && dedupedStreams.none { !it.url.startsWith("file://") }) {
+                                    } else if (request.isOfflineLocal && request.episodeData.isNotBlank() && dedupedWithIndex.none { !it.value.url.startsWith("file://") }) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -914,8 +949,8 @@ internal fun PlayerSidebarOverlay(
                                         ) {
                                             items(categories) { cat ->
                                                 val sel = cat == selectedCategory
-                                                val count = if (cat == "All") request.preloadedStreams.size else {
-                                                    request.preloadedStreams.count { s ->
+                                                val count = if (cat == "All") dedupedWithIndex.size else {
+                                                    dedupedWithIndex.count { (_, s) ->
                                                         when (cat) {
                                                             "Direct" -> !s.isM3u8 && !s.isDash
                                                             "HLS" -> s.isM3u8
@@ -985,7 +1020,7 @@ internal fun PlayerSidebarOverlay(
                                             isSourcesLoading -> "Fetching sources from providers…"
                                             request.sourceLoadState == com.scold.app.data.model.SourceLoadState.ERROR ->
                                                 request.streamLoadError ?: "Failed to load sources."
-                                            request.preloadedStreams.isEmpty() ->
+                                            dedupedWithIndex.isEmpty() ->
                                                 request.streamLoadError ?: "No playable sources found for this episode."
                                             else -> "No sources match \"$selectedCategory\"."
                                         }
@@ -1037,7 +1072,7 @@ internal fun PlayerSidebarOverlay(
                                                             )
                                                         }
                                                     }
-                                                    items(list, key = { "${tier}_${it.index}_${it.value.url}" }) { indexed ->
+                                                    items(list, key = { "${tier}_${it.value.url}" }) { indexed ->
                                                         val stream = indexed.value
                                                         val resolvedSize = stream.sizeLabel?.takeIf { it.isNotBlank() }
                                                             ?: probedSizes[stream.url]
@@ -1050,14 +1085,14 @@ internal fun PlayerSidebarOverlay(
                                                         ModernSourceCard(
                                                             stream = stream,
                                                             resolvedSize = resolvedSize,
-                                                            selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == activeStreamIndex,
+                                                            selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == resolvedSelectedIndex,
                                                             showRawName = showStreamRawNames,
                                                             onClick = { onSelectSource(indexed.index, stream) }
                                                         )
                                                     }
                                                 }
                                             } else {
-                                                items(filteredWithIndex, key = { "${it.index}_${it.value.url}" }) { indexed ->
+                                                items(filteredWithIndex, key = { it.value.url }) { indexed ->
                                                     val stream = indexed.value
                                                     val resolvedSize = stream.sizeLabel?.takeIf { it.isNotBlank() }
                                                         ?: probedSizes[stream.url]
@@ -1070,7 +1105,7 @@ internal fun PlayerSidebarOverlay(
                                                     ModernSourceCard(
                                                         stream = stream,
                                                         resolvedSize = resolvedSize,
-                                                        selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == activeStreamIndex,
+                                                        selected = hasSelectionActive && (manualSourceLocked || !isSourcesLoading) && indexed.index == resolvedSelectedIndex,
                                                         showRawName = showStreamRawNames,
                                                         onClick = { onSelectSource(indexed.index, stream) }
                                                     )

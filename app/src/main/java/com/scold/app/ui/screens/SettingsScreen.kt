@@ -3093,6 +3093,13 @@ private fun VideoPlayerSectionContent(
             ToggleRow("Double-tap to seek", "Tap left/right halves to jump", s.doubleTapToSeek) { v ->
                 onUpdate { it.copy(doubleTapToSeek = v) }
             }
+            ToggleRow(
+                "Show episode title",
+                "Display episode name beside S# E# in player header",
+                s.streamingPrefs.showEpisodeTitleInPlayer
+            ) { v ->
+                onUpdate { it.copy(streamingPrefs = it.streamingPrefs.copy(showEpisodeTitleInPlayer = v)) }
+            }
         }
     }
 }
@@ -3747,127 +3754,6 @@ private fun HomeScreenSectionContent(
             ) { src ->
                 onUpdate { it.copy(defaultHomeSource = src, lastHomeSource = src) }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "TMDB Connection",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ScoldColors.TextPrimary
-            )
-            Text(
-                "Primary: Connect your TMDB account in browser. Secondary: Paste a v3 API key or v4 Read Access Token.",
-                fontSize = 10.5.sp,
-                color = ScoldColors.TextSecondary
-            )
-            Spacer(Modifier.height(8.dp))
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val isTmdbConnected = s.tmdbSessionId.isNotBlank()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = {
-                        if (s.tmdbApiKey.isNotBlank()) {
-                            scope.launch {
-                                val res = com.scold.app.ScoldApp.instance.metadataEnricher
-                                    .createTmdbRequestToken(s.tmdbApiKey)
-                                res.onSuccess { token ->
-                                    val authUrl = "https://www.themoviedb.org/authenticate/$token?redirect_to=scold://tmdb-auth"
-                                    runCatching {
-                                        ctx.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(authUrl)
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                }.onFailure {
-                                    runCatching {
-                                        ctx.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse("https://www.themoviedb.org/settings/api")
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            runCatching {
-                                ctx.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("https://www.themoviedb.org/settings/api")
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF01B4E4),
-                        contentColor = Color(0xFF0D253F)
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isTmdbConnected) {
-                            "Connected${s.tmdbAccountName.takeIf { it.isNotBlank() }?.let { " (@$it)" }.orEmpty()}"
-                        } else if (s.tmdbApiKey.isNotBlank()) {
-                            "Connect via Browser"
-                        } else {
-                            "Open TMDB in Browser"
-                        },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isTmdbConnected) {
-                    OutlinedButton(
-                        onClick = {
-                            onUpdate { it.copy(tmdbSessionId = "", tmdbAccountName = "") }
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Disconnect", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Option 2: API Key / v4 Read Access Token",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ScoldColors.TextSecondary
-            )
-            Spacer(Modifier.height(6.dp))
-            androidx.compose.material3.OutlinedTextField(
-                value = s.tmdbApiKey,
-                onValueChange = { key -> onUpdate { it.copy(tmdbApiKey = key.trim()) } },
-                placeholder = { Text("Paste TMDB v3 key or v4 token", fontSize = 12.sp, color = ScoldColors.TextMuted) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ScoldColors.SurfaceElevated,
-                    unfocusedContainerColor = ScoldColors.Surface,
-                    focusedBorderColor = Color(0xFF01B4E4),
-                    unfocusedBorderColor = ScoldColors.GlassBorder,
-                    focusedTextColor = ScoldColors.TextPrimary,
-                    unfocusedTextColor = ScoldColors.TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
         OutlinedButton(
