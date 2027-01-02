@@ -419,13 +419,14 @@ class ScoldApp : Application(), ImageLoaderFactory {
         val timeout = settings.requestTimeoutSeconds.coerceIn(10, 45).toLong()
         val ua = settings.customUserAgent.ifBlank { ScoldSettings.DEFAULT_USER_AGENT }
 
-        // Dedicated high-throughput streaming client: pooled HTTP/2 keep-alive connections,
-        // explicit Accept-Encoding: identity so CDNs honor byte-range seeks (206 Partial Content)
-        // instead of gzip-resetting to 0:00, and strips foreign Referer/Origin/Cookie across redirects.
+        // Dedicated high-throughput streaming client: pooled HTTP/1.1 keep-alive connections
+        // avoid CDN HTTP/2 RST_STREAM stalls during rapid byte-range seeks, explicit
+        // Accept-Encoding: identity ensures 206 Partial Content responses instead of gzip resets,
+        // and network interceptor strips foreign Referer/Origin/Cookie across strict CDN redirects.
         return OkHttpClient.Builder()
             .dispatcher(playerDispatcher)
             .connectionPool(sharedPool)
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_1_1))
             .cookieJar(sharedCookieJar)
             .connectTimeout(timeout.coerceAtMost(14L), TimeUnit.SECONDS)
             .readTimeout(timeout + 20L, TimeUnit.SECONDS)

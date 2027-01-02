@@ -400,4 +400,67 @@ class ScoldFixesTest {
         assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(16, "Subtitles", "https://example.com/subs.srt")))
         assertFalse(com.scold.app.data.provider.StreamUrlHelper.isPlayableEpisode(mkEp(17, "Dark S01 2160p NF WEB-DL...", "https://example.com/pack5")))
     }
+
+    @Test
+    fun v335_sanitizeStreamHeaders_stripsHardcodedRangeAndCachingHeaders() {
+        val raw = mapOf(
+            "User-Agent" to "Mozilla/5.0",
+            "Referer" to "https://origin.example.com/",
+            "Range" to "bytes=0-",
+            "if-range" to "\"etag-1\"",
+            "Content-Range" to "bytes 0-100/500",
+            "Accept-Ranges" to "none",
+            "If-Match" to "\"abc\"",
+            "If-None-Match" to "\"xyz\"",
+            "If-Modified-Since" to "Wed, 01 Jan 2027 00:00:00 GMT",
+            "Accept-Encoding" to "gzip",
+            "Host" to "evil.example.com"
+        )
+        val clean = com.scold.app.data.provider.StreamUrlHelper.sanitizeStreamHeaders(raw)
+        assertEquals(mapOf("User-Agent" to "Mozilla/5.0", "Referer" to "https://origin.example.com/"), clean)
+    }
+
+    @Test
+    fun v335_isRangeResponseSeekable_andAdaptiveDetection() {
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isHlsStreamUrl("https://proxy.example.com/stream?format=hls"))
+        assertTrue(com.scold.app.data.provider.StreamUrlHelper.isDashStreamUrl("https://cdn.example.com/video.mpd?token=1"))
+        assertFalse(com.scold.app.data.provider.StreamUrlHelper.isAdaptiveStreamUrl("https://cdn.example.com/movie.mp4"))
+
+        // Progressive response with Accept-Ranges: none is unseekable
+        assertFalse(
+            com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = 0L,
+                responseHeaders = mapOf("Accept-Ranges" to listOf("none")),
+                isAdaptiveStream = false
+            )
+        )
+        // Progressive response to non-zero seek missing Content-Range is unseekable (server ignored Range)
+        assertFalse(
+            com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = 1_048_576L,
+                responseHeaders = mapOf("Content-Type" to listOf("video/mp4")),
+                isAdaptiveStream = false
+            )
+        )
+        // Progressive 206 Partial Content with Content-Range is seekable
+        assertTrue(
+            com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = 1_048_576L,
+                responseHeaders = mapOf(
+                    "Accept-Ranges" to listOf("bytes"),
+                    "Content-Range" to listOf("bytes 1048576-2097151/10485760")
+                ),
+                isAdaptiveStream = false
+            )
+        )
+        // Adaptive HLS/DASH playlists seek by segment URL, never blocked by missing Content-Range
+        assertTrue(
+            com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = 1024L,
+                responseHeaders = mapOf("Accept-Ranges" to listOf("none")),
+                isAdaptiveStream = true
+            )
+        )
+    }
 }
+

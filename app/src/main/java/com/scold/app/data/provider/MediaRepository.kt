@@ -861,20 +861,8 @@ class MediaRepository(
         return String.format(Locale.US, "%.1f", normalized).removeSuffix(".0")
     }
 
-    private fun sanitizeHeaders(input: Map<String, String>): Map<String, String> {
-        val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
-        val seen = mutableSetOf<String>()
-        val out = linkedMapOf<String, String>()
-        input.forEach { (k, v) ->
-            val key = k.trim()
-            val low = key.lowercase(Locale.US)
-            val value = v.replace("\r", "").replace("\n", "").trim()
-            if (key.isNotEmpty() && value.isNotEmpty() && low !in blocked && seen.add(low)) {
-                out[key] = value
-            }
-        }
-        return out
-    }
+    private fun sanitizeHeaders(input: Map<String, String>): Map<String, String> =
+        StreamUrlHelper.sanitizeStreamHeaders(input)
 
     private fun friendlyError(t: Throwable): String {
         val msg = t.message?.trim().orEmpty()

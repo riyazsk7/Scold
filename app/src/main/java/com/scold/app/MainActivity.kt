@@ -617,7 +617,19 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                     onRefresh = viewModel::refreshHomeSectionPage,
                     onLoadMore = viewModel::loadNextHomeSectionPage,
                     onItemClick = viewModel::openDetails,
-                    reloadIconStyle = state.settings.reloadIconStyle
+                    reloadIconStyle = state.settings.reloadIconStyle,
+                    myListIds = state.myList.map { it.id }.toSet(),
+                    continueWatching = state.continueWatching,
+                    onToggleMyList = viewModel::toggleMyList,
+                    onChooseStream = { item ->
+                        viewModel.openDetails(item)
+                        viewModel.triggerPrimaryAction(
+                            previewItem = item,
+                            downloadMode = false,
+                            forcePicker = true
+                        )
+                    },
+                    onResumeContinueWatching = viewModel::resumeContinueWatchingDirect
                 )
             }
         }

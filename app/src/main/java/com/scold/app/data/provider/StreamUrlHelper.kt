@@ -489,5 +489,96 @@ object StreamUrlHelper {
         }
         return pool.maxByOrNull { idx -> scoreStream(idx, streams[idx]) }
     }
+
+    /**
+     * Request/response headers that must never be forwarded verbatim from plugin/provider maps
+     * because OkHttp/Media3 manages framing, compression, and byte-range seeking itself.
+     * Forwarding a hardcoded `Range: bytes=0-` header forces servers to restart from 0:00 on every seek.
+     */
+    val BLOCKED_STREAM_HEADERS: Set<String> = setOf(
+        "host",
+        "content-length",
+        "connection",
+        "transfer-encoding",
+        "accept-encoding",
+        "range",
+        "if-range",
+        "content-range",
+        "accept-ranges",
+        "if-match",
+        "if-none-match",
+        "if-modified-since"
+    )
+
+    fun sanitizeStreamHeaders(input: Map<String, String>): Map<String, String> {
+        val seen = mutableSetOf<String>()
+        val out = linkedMapOf<String, String>()
+        input.forEach { (k, v) ->
+            val key = k.trim()
+            val low = key.lowercase(java.util.Locale.US)
+            val value = v.replace("\r", "").replace("\n", "").trim()
+            if (key.isNotEmpty() && value.isNotEmpty() && low !in BLOCKED_STREAM_HEADERS && seen.add(low)) {
+                out[key] = value
+            }
+        }
+        return out
+    }
+
+    fun isHlsStreamUrl(url: String, isM3u8Hint: Boolean = false): Boolean {
+        if (isM3u8Hint) return true
+        val lower = url.lowercase(java.util.Locale.US)
+        return lower.contains(".m3u8") ||
+            lower.contains("format=hls") ||
+            lower.contains("type=hls") ||
+            lower.contains("format=m3u8") ||
+            lower.contains("ext=m3u8") ||
+            lower.contains("application/vnd.apple.mpegurl") ||
+            lower.contains("application/x-mpegurl")
+    }
+
+    fun isDashStreamUrl(url: String, isDashHint: Boolean = false): Boolean {
+        if (isDashHint) return true
+        val lower = url.lowercase(java.util.Locale.US)
+        return lower.contains(".mpd") ||
+            lower.contains("format=dash") ||
+            lower.contains("type=dash") ||
+            lower.contains("application/dash+xml")
+    }
+
+    fun isAdaptiveStreamUrl(
+        url: String,
+        isM3u8Hint: Boolean = false,
+        isDashHint: Boolean = false
+    ): Boolean = isHlsStreamUrl(url, isM3u8Hint) || isDashStreamUrl(url, isDashHint)
+
+    /**
+     * Checks whether a progressive video HTTP response honors byte-range seeking.
+     * Adaptive playlists (HLS/DASH) seek by segment URL, so only progressive responses are inspected.
+     */
+    fun isRangeResponseSeekable(
+        requestStartPosition: Long,
+        responseHeaders: Map<String, List<String>>,
+        isAdaptiveStream: Boolean
+    ): Boolean {
+        if (isAdaptiveStream) return true
+        if (responseHeaders.isEmpty()) return true
+        val acceptRanges = responseHeaders.entries
+            .firstOrNull { it.key.equals("accept-ranges", ignoreCase = true) }
+            ?.value
+            ?.firstOrNull()
+            ?.trim()
+            ?.lowercase(java.util.Locale.US)
+        if (acceptRanges == "none") return false
+        if (requestStartPosition > 0L) {
+            val contentRange = responseHeaders.entries
+                .firstOrNull { it.key.equals("content-range", ignoreCase = true) }
+                ?.value
+                ?.firstOrNull()
+                ?.trim()
+            if (contentRange.isNullOrBlank()) return false
+        }
+        return true
+    }
 }
+
 

@@ -133,6 +133,7 @@ import com.scold.app.ui.components.adaptiveShadow
 import com.scold.app.ui.components.glassBackdropSource
 import com.scold.app.ui.components.liquidBlur
 import com.scold.app.ui.components.liquidClickable
+import com.scold.app.ui.components.liquidCombinedClickable
 import com.scold.app.ui.components.liquidInnerSheen
 import com.scold.app.ui.components.rememberReducedMotion
 import com.scold.app.ui.state.ScoldUiState
@@ -467,6 +468,7 @@ fun HomeScreen(
                                 hasTopCategoryBar = showCatBarTop,
                                 hasTopChrome = showTopChrome,
                                 onItemClick = onItemClick,
+                                onItemLongClick = { quickActionItem = it },
                                 onHeroPlay = onHeroPlay,
                                 onToggleMyList = onToggleMyList
                             )
@@ -479,6 +481,7 @@ fun HomeScreen(
                                 scrollParallaxProvider = { if (s.homeHeroParallax) scrollParallax else 0f },
                                 canvasBg = bgColor,
                                 onItemClick = onItemClick,
+                                onItemLongClick = { quickActionItem = it },
                                 onHeroPlay = onHeroPlay,
                                 onToggleMyList = onToggleMyList
                             )
@@ -1440,6 +1443,7 @@ private fun ReferenceHeroCarousel(
     scrollParallaxProvider: () -> Float,
     canvasBg: Color,
     onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit = {},
     onHeroPlay: (MediaItem) -> Unit,
     onToggleMyList: (MediaItem) -> Unit
 ) {
@@ -1551,7 +1555,12 @@ private fun ReferenceHeroCarousel(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable { onItemClick(item) }
+                    .liquidCombinedClickable(
+                        pressedScale = 0.985f,
+                        haptic = true,
+                        onLongClick = { onItemLongClick(item) },
+                        onClick = { onItemClick(item) }
+                    )
             ) {
                 ScoldImage(
                     url = item.backgroundUrl ?: item.posterUrl,
@@ -2056,7 +2065,9 @@ private fun ReferenceKeepWatchingCard(
         modifier = Modifier
             .width(cardWidth)
             .clip(shape)
-            .combinedClickable(
+            .liquidCombinedClickable(
+                pressedScale = 0.95f,
+                haptic = true,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -2189,7 +2200,9 @@ private fun ReferencePosterCard(
     Column(
         modifier = sizeMod
             .clip(shape)
-            .combinedClickable(
+            .liquidCombinedClickable(
+                pressedScale = 0.95f,
+                haptic = true,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -3138,6 +3151,7 @@ private fun ShowcaseHeroCarousel(
     hasTopCategoryBar: Boolean,
     hasTopChrome: Boolean,
     onItemClick: (MediaItem) -> Unit,
+    onItemLongClick: (MediaItem) -> Unit = {},
     onHeroPlay: (MediaItem) -> Unit,
     onToggleMyList: (MediaItem) -> Unit
 ) {
@@ -3243,7 +3257,12 @@ private fun ShowcaseHeroCarousel(
                             )
                         } else Modifier
                     )
-                    .clickable { onItemClick(item) }
+                    .liquidCombinedClickable(
+                        pressedScale = 0.985f,
+                        haptic = true,
+                        onLongClick = { onItemLongClick(item) },
+                        onClick = { onItemClick(item) }
+                    )
             ) {
                 // Full-bleed portrait artwork filling entire card with top alignment (prevents head cropping & bottom seam!)
                 val usePortraitShowcase = settings.homeHeroPosterStyle == "Portrait"

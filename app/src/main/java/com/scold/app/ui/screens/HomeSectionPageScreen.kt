@@ -33,6 +33,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,10 +47,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scold.app.data.model.ContinueWatchingItem
 import com.scold.app.data.model.MediaItem
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
 import com.scold.app.ui.components.MediaPosterCard
+import com.scold.app.ui.components.PosterQuickActionsModal
 import com.scold.app.ui.components.ShimmerBox
 import com.scold.app.ui.state.HomeSectionPageState
 import com.scold.app.ui.theme.ScoldColors
@@ -67,9 +73,17 @@ fun HomeSectionPageScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onItemClick: (MediaItem) -> Unit,
-    reloadIconStyle: String = "Circular"
+    reloadIconStyle: String = "Circular",
+    myListIds: Set<String> = emptySet(),
+    continueWatching: List<ContinueWatchingItem> = emptyList(),
+    onToggleMyList: (MediaItem) -> Unit = {},
+    onChooseStream: (MediaItem) -> Unit = onItemClick,
+    onResumeContinueWatching: (ContinueWatchingItem) -> Unit = {}
 ) {
-    BackHandler(onBack = onBack)
+    var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
+    BackHandler(onBack = {
+        if (quickActionItem != null) quickActionItem = null else onBack()
+    })
 
     val cols = gridColumns.coerceIn(2, 4)
     val gridState = rememberLazyGridState()
@@ -203,6 +217,7 @@ fun HomeSectionPageScreen(
                         MediaPosterCard(
                             item = item,
                             onClick = { onItemClick(item) },
+                            onLongClick = { quickActionItem = item },
                             showProviderBadge = showProviderBadges,
                             showRatingBadge = showRatingBadges,
                             imageSizePx = 380
@@ -266,6 +281,22 @@ fun HomeSectionPageScreen(
                 }
                 }
             }
+        }
+
+        quickActionItem?.let { item ->
+            val cwMatch = continueWatching.firstOrNull {
+                it.id == item.id || (it.url == item.url && it.providerName.equals(item.providerName, ignoreCase = true))
+            }
+            PosterQuickActionsModal(
+                item = item,
+                inMyList = item.id in myListIds,
+                keepWatchingItem = cwMatch,
+                onDismiss = { quickActionItem = null },
+                onResume = cwMatch?.let { cw -> { onResumeContinueWatching(cw) } },
+                onChooseStream = { onChooseStream(item) },
+                onToggleMyList = { onToggleMyList(item) },
+                onOpenDetails = { onItemClick(item) }
+            )
         }
     }
 }

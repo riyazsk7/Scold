@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.scold.app.data.model.ContinueWatchingItem
@@ -1714,41 +1717,56 @@ private fun SmoothPosterModalHost(
         else -> if (isLight) 0.88f else if (isAmoled) 0.94f else 0.84f
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(scrimColor)
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null
-            ) { triggerDismiss {} },
-        contentAlignment = Alignment.Center
+    Dialog(
+        onDismissRequest = { triggerDismiss {} },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 324.dp)
-                .padding(horizontal = 24.dp)
-                .graphicsLayer {
-                    val s = 0.94f + 0.06f * p
-                    scaleX = s
-                    scaleY = s
-                    alpha = p
-                }
-                .unifiedGlassSurface(
-                    shape = cardShape,
-                    cornerRadiusForSheen = 22.dp,
-                    elevated = true,
-                    preferRefraction = false,
-                    surfaceAlphaOverride = modalAlphaOverride,
-                    borderWidth = 1.dp
-                )
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) {}
+        CompositionLocalProvider(
+            LocalHazeState provides null,
+            LocalLayerBackdrop provides null
         ) {
-            content(triggerDismiss)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimColor)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { triggerDismiss {} },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 324.dp)
+                        .graphicsLayer {
+                            val s = 0.94f + 0.06f * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
+                        .unifiedGlassSurface(
+                            shape = cardShape,
+                            cornerRadiusForSheen = 22.dp,
+                            elevated = true,
+                            preferRefraction = false,
+                            surfaceAlphaOverride = modalAlphaOverride,
+                            borderWidth = 1.dp
+                        )
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                ) {
+                    content(triggerDismiss)
+                }
+            }
         }
     }
 }

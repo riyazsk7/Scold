@@ -1,20 +1,12 @@
-## What's New in v3.34.0
+## What's New in v3.35.0
 
-### Player Seeking, Buffering, Lock & Source Sorting
-- **HTTP Range seeking fix:** Forced explicit `Accept-Encoding: identity` on both player OkHttp clients (`playerHttpClient` and `playerFallbackHttpClient`) and removed `setConstantBitrateSeekingAlwaysEnabled(true)` so CDNs return `206 Partial Content` on seeks instead of `200 OK` resets to `0:00`.
-- **Faster start & buffering recovery:** Tuned `DefaultLoadControl` buffer durations (`Balanced`: `18s/95s/750ms/1.5s`, `Smooth`: `30s/130s/1s/2.2s`), switched to `SeekParameters.DEFAULT`, and tightened player HTTP connect/read timeouts (`<=14s` connect / `+20s` read).
-- **Best source shown first:** Default sort across all `PlayerSidebar` Sources tabs now ranks working/non-buffering servers first, then highest quality tier, format reliability (`Direct` > `HLS` > `DASH`), and largest valid file size.
-- **Lock pill animation, auto-hide & vignette removal:** Kept the Lock button anchored in place at `CenterEnd`, animating smoothly from a circular icon into the `"Tap to unlock"` pill, removing the dark gradient vignette while locked, and auto-hiding after `2.5s`.
-- **Animated modern Player icons:** Added spring Play ↔ Pause morph (`AnimatedContent`) and `360°` spin-kick animations on `-10s`/`+10s` skip buttons.
+### Player Seeking & Seek Bar Reliability
+- **Stripped hardcoded `Range` & conditional headers:** Centralized `StreamUrlHelper.BLOCKED_STREAM_HEADERS` and `sanitizeStreamHeaders` (shared by `MediaRepository` and `PlayerScreen`) to block `Range`, `If-Range`, `Content-Range`, `Accept-Ranges`, `If-Match`, `If-None-Match`, and `If-Modified-Since` headers from plugin stream maps so servers never restart at `0:00` on every seek.
+- **HTTP/1.1 player client:** Switched primary `playerHttpClient` to `Protocol.HTTP_1_1` (matching `playerFallbackHttpClient`) to avoid HTTP/2 `RST_STREAM` stalls and byte-range resets during rapid seeks on video CDNs.
+- **Fragmented MP4 & MPEG-TS extractor improvements:** Added `FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS`, expanded `TsExtractor` timestamp search bytes (`10×`) for reliable duration/PCR detection, and explicitly set `setConstantBitrateSeekingAlwaysEnabled(false)`.
+- **Byte-range rejection & silent reset detection:** Enhanced `RoutingDataSource` to detect progressive servers returning `Accept-Ranges: none` or omitting `Content-Range` on non-zero seeks, plus settled silent seek-to-`0:00` resets in `onPositionDiscontinuity` / `onPlaybackStateChanged`. These streams are flagged unseekable with a clear toast instead of restarting playback from the beginning or overwriting Continue Watching with `0:00`.
+- **Reliable `ReferenceSeekBar` scrubbing:** Replaced restarting `pointerInput(durationMs, isSeekable)` keys with stable `pointerInput(Unit)` + `rememberUpdatedState` so duration ticks never cancel active drags, expanded the touch target from `26.dp` to `38.dp`, relaxed keyframe snap tolerance (`15s`), polled duration/buffered state during `STATE_BUFFERING`, and added tap feedback when duration is still loading or unsupported.
 
-### Popups, Details Performance & Theme Consistency
-- **Long-press popups everywhere:** Added `onLongClick` support to `MediaPosterCard` and wired `PosterQuickActionsModal` onto **Search** posters and **Details → Related** posters (alongside Home).
-- **Details speed & PNG logo loading:** Removed the redundant second full-width `Offscreen` `BlendMode.DstIn` continuation image on the Details hero; seeded Details immediately with poster/title while prefetching the resolved PNG `logoUrl` before emitting state so PNG titles load alongside posters.
-- **Full Appearance theme adaptation:** Updated the Details `4K HDHUB ↓` provider badge pill, Home header source switcher pill, and both Home Hero CTA button rows (`Watch Now`, `+`, `i`) to adapt across all surface styles, accents, gradients, and Light/Dark/AMOLED modes.
-- **Removed white square around Dock Settings gear:** Replaced the detached gear `Surface` with a `CircleShape`-clipped `Box` using shape-aware `liquidPress`, eliminating the square translucent box behind the gear icon.
-
-### Extensions, TMDB Browser Connect, Animated Dock & New Styles
-- **TMDB Connection inside Settings → Extensions:** Added the TMDB Connection card inside `Extensions` with primary browser sign-in button and optional API key/v4 token input.
-- **Auto-update sources toggle:** Added a working **Auto-update sources** toggle in `Extension Settings` (`StreamingExtraSettings.autoUpdateSources`) that quietly downloads and reloads newer `.cs3` source updates on launch.
-- **Animated modern Dock icons:** Added spring bounce/lift/tilt animations for active tabs and a smooth `90°` spring spin on the Settings gear button.
-- **More unique Hero & Dock styles:** Exposed `Spotlight Fade`, `Poster Split`, `Magazine Banner`, `Neon Frame`, and `Glass Card` Hero styles, plus `Neon Rail`, `Orbital Island`, and `Crystal Notch` Dock styles in Settings.
+### Home Hold Poster Popup Fixes
+- **Top-level `Dialog` window for poster popups:** Moved `SmoothPosterModalHost` (backing both `PosterQuickActionsModal` and `KeepWatchingOptionsModal`) into a full-screen Compose `Dialog` with cleared cross-window Haze/Backdrop locals so the popup always renders centered above the Dock, status-bar blur, header, and `AnimatedContent` layers on every screen and appearance theme.
+- **Long-press everywhere on Home:** Added `onItemLongClick` with tactile `liquidCombinedClickable` haptic press feedback to both `ReferenceHeroCarousel` and `ShowcaseHeroCarousel`, upgraded `ReferencePosterCard` and `ReferenceKeepWatchingCard` to `liquidCombinedClickable`, and wired `PosterQuickActionsModal` into the Home **"View more"** section grid (`HomeSectionPageScreen`).

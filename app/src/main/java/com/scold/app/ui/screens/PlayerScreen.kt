@@ -156,8 +156,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -188,7 +190,10 @@ import kotlin.math.roundToInt
 private class RoutingDataSource(
     private val videoSource: DataSource,
     private val subtitleSource: DataSource,
-    private val subtitleUrls: Set<String>
+    private val subtitleUrls: Set<String>,
+    private val streamKey: String = "",
+    private val isAdaptiveStream: Boolean = false,
+    private val onRangeRejected: (String) -> Unit = {}
 ) : DataSource {
     private var active: DataSource = videoSource
 
@@ -200,8 +205,20 @@ private class RoutingDataSource(
     override fun open(dataSpec: DataSpec): Long {
         val uriStr = dataSpec.uri.toString()
         val normUri = runCatching { Uri.parse(uriStr).toString() }.getOrDefault(uriStr)
-        active = if (uriStr in subtitleUrls || normUri in subtitleUrls) subtitleSource else videoSource
-        return active.open(dataSpec)
+        val isSub = uriStr in subtitleUrls || normUri in subtitleUrls
+        active = if (isSub) subtitleSource else videoSource
+        val length = active.open(dataSpec)
+        if (!isSub && streamKey.isNotBlank() && !isAdaptiveStream) {
+            val seekable = StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = dataSpec.position,
+                responseHeaders = active.responseHeaders,
+                isAdaptiveStream = false
+            )
+            if (!seekable) {
+                onRangeRejected(streamKey)
+            }
+        }
+        return length
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
@@ -292,6 +309,9 @@ fun PlayerOverlay(
     val activeStream = request.preloadedStreams.getOrNull(safeStreamIndex)
     val failedStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
     val bufferingStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
+    val nonSeekableStreamUrls = remember(currentEpisodeKey) { mutableStateListOf<String>() }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var lastRangeWarnedUrl by remember(currentEpisodeKey) { mutableStateOf<String?>(null) }
     val isLiveStream = request.type.contains("Live", ignoreCase = true)
     val isSourcesScanningNow = request.isLoadingStreams ||
         request.sourceLoadState == com.scold.app.data.model.SourceLoadState.LOADING
@@ -334,6 +354,7 @@ fun PlayerOverlay(
     var isMediaSeekable by remember(currentEpisodeKey) { mutableStateOf(!isLiveStream) }
     var seekLockUntilMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
     var lastSeekTargetMs by remember(currentEpisodeKey) { mutableLongStateOf(-1L) }
+    var seekIssuedAtMs by remember(currentEpisodeKey) { mutableLongStateOf(0L) }
     var playbackSpeed by remember(request.mediaId) {
         mutableFloatStateOf(
             request.savedPlaybackSpeed?.takeIf { it in 0.25f..3.0f } ?: settings.defaultPlaybackSpeed
@@ -517,7 +538,10 @@ fun PlayerOverlay(
     val extractorsFactory = remember {
         DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(false)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 10)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
@@ -526,9 +550,32 @@ fun PlayerOverlay(
 
     val latestRequest by rememberUpdatedState(request)
     val latestPlayer by rememberUpdatedState(exoPlayer)
+    val latestActiveStream by rememberUpdatedState(activeStream)
+    val latestStreamUrlOverride by rememberUpdatedState(streamUrlOverride)
     var lastPreparedEpisodeKey by remember(exoPlayer) { mutableStateOf(currentEpisodeKey) }
     var lastPreparedMediaKey by remember(exoPlayer) { mutableStateOf("") }
     var readyEpisodeKey by remember(exoPlayer) { mutableStateOf<String?>(null) }
+
+    val computeEffectiveStreamUrl: () -> String = {
+        val ov = latestStreamUrlOverride
+        if (!ov.isNullOrBlank()) ov
+        else latestActiveStream?.url?.let { StreamUrlHelper.normalizeStreamUrl(it) }.orEmpty()
+    }
+    val computeIsStreamSeekable: () -> Boolean = {
+        val s = latestActiveStream
+        val urlNow = computeEffectiveStreamUrl()
+        val isAdaptiveNow = s != null && StreamUrlHelper.isAdaptiveStreamUrl(urlNow.ifBlank { s.url }, s.isM3u8, s.isDash)
+        val liveAllowed = StreamUrlHelper.isSeekAllowed(
+            isLiveType = isLiveStream,
+            isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
+            isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
+        )
+        val rangeRejected = urlNow.isNotBlank() && urlNow in nonSeekableStreamUrls
+        val unindexedProgressive = !isAdaptiveNow &&
+            exoPlayer.playbackState == Player.STATE_READY &&
+            !exoPlayer.isCurrentMediaItemSeekable
+        liveAllowed && !rangeRejected && !unindexedProgressive
+    }
 
     val activeSourceIdFor: (PlayerLaunchRequest, StreamSource?) -> String? = { req, stream ->
         stream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(req.providerName, it) }
@@ -564,25 +611,30 @@ fun PlayerOverlay(
 
     val performSeekTo: (Long, Boolean) -> Boolean = { rawTargetMs, showFeedbackIfUnseekable ->
         val dur = safePlayerDurationMs()
-        val seekable = StreamUrlHelper.isSeekAllowed(
+        val liveAllowed = StreamUrlHelper.isSeekAllowed(
             isLiveType = isLiveStream,
             isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
             isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
         )
+        val seekable = computeIsStreamSeekable()
         if (!seekable) {
+            isMediaSeekable = false
             if (showFeedbackIfUnseekable) {
-                Toast.makeText(context, "Seeking is not supported for live streams", Toast.LENGTH_SHORT).show()
+                val msg = if (!liveAllowed) {
+                    "Seeking is not supported for live streams"
+                } else {
+                    "This server doesn't support seeking — try another source"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
             false
         } else {
             val clamped = if (dur > 0L) rawTargetMs.coerceIn(0L, dur) else rawTargetMs.coerceAtLeast(0L)
             lastSeekTargetMs = clamped
-            seekLockUntilMs = android.os.SystemClock.elapsedRealtime() + 5_000L
+            seekIssuedAtMs = android.os.SystemClock.elapsedRealtime()
+            seekLockUntilMs = seekIssuedAtMs + 5_000L
             positionMs = clamped
             exoPlayer.seekTo(clamped)
-            if (readyEpisodeKey == currentEpisodeKey && dur > 0L) {
-                saveCurrentProgressSafe(latestRequest, clamped, dur, true)
-            }
             true
         }
     }
@@ -694,6 +746,8 @@ fun PlayerOverlay(
             durationMs = 0L
             lastSeekTargetMs = -1L
             seekLockUntilMs = 0L
+            seekIssuedAtMs = 0L
+            lastRangeWarnedUrl = null
             isMediaSeekable = !isLiveStream
             pendingResumeSeekMs = if (request.startPositionMs > 2_000L && !isLiveStream) {
                 request.startPositionMs
@@ -838,11 +892,36 @@ fun PlayerOverlay(
             val subFactory = OkHttpDataSource.Factory(ScoldApp.instance.playerHttpClient)
                 .setDefaultRequestProperties(subHeaders)
 
+            val isAdaptiveEffective = StreamUrlHelper.isAdaptiveStreamUrl(
+                url = effectiveUrl,
+                isM3u8Hint = stream.isM3u8,
+                isDashHint = stream.isDash
+            )
             DataSource.Factory {
                 RoutingDataSource(
                     videoSource = videoFactory.createDataSource(),
                     subtitleSource = subFactory.createDataSource(),
-                    subtitleUrls = subUrls
+                    subtitleUrls = subUrls,
+                    streamKey = effectiveUrl,
+                    isAdaptiveStream = isAdaptiveEffective,
+                    onRangeRejected = { rejectedUrl ->
+                        mainHandler.post {
+                            if (rejectedUrl !in nonSeekableStreamUrls) {
+                                nonSeekableStreamUrls.add(rejectedUrl)
+                            }
+                            if (computeEffectiveStreamUrl() == rejectedUrl) {
+                                isMediaSeekable = false
+                                if (lastRangeWarnedUrl != rejectedUrl && lastSeekTargetMs >= 10_000L) {
+                                    lastRangeWarnedUrl = rejectedUrl
+                                    Toast.makeText(
+                                        context,
+                                        "This server doesn't support seeking — try another source",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
                 )
             }
         }
@@ -939,11 +1018,7 @@ fun PlayerOverlay(
                 if (dur > 0L && dur != C.TIME_UNSET) {
                     durationMs = dur
                 }
-                val seekable = StreamUrlHelper.isSeekAllowed(
-                    isLiveType = isLiveStream,
-                    isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
-                    isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
-                )
+                val seekable = computeIsStreamSeekable()
                 isMediaSeekable = seekable
                 val resumeTarget = pendingResumeSeekMs
                 if (resumeTarget != null && seekable && durationMs > resumeTarget + 1_500L && exoPlayer.playbackState == Player.STATE_READY) {
@@ -962,12 +1037,31 @@ fun PlayerOverlay(
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                     val np = newPosition.positionMs.coerceAtLeast(0L)
-                    if (lastSeekTargetMs < 0L || kotlin.math.abs(np - lastSeekTargetMs) <= 2_500L || android.os.SystemClock.elapsedRealtime() >= seekLockUntilMs) {
-                        positionMs = np
-                        if (kotlin.math.abs(np - lastSeekTargetMs) <= 2_500L) {
-                            seekLockUntilMs = 0L
-                            lastSeekTargetMs = -1L
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val urlNow = computeEffectiveStreamUrl()
+                    if (lastSeekTargetMs >= 10_000L && np <= 1_500L && exoPlayer.playbackState == Player.STATE_READY) {
+                        // Server silently restarted at 0:00 despite a seek request — flag stream as unseekable
+                        if (urlNow.isNotBlank() && urlNow !in nonSeekableStreamUrls) {
+                            nonSeekableStreamUrls.add(urlNow)
                         }
+                        isMediaSeekable = false
+                        lastSeekTargetMs = -1L
+                        seekLockUntilMs = 0L
+                        positionMs = np
+                        if (lastRangeWarnedUrl != urlNow) {
+                            lastRangeWarnedUrl = urlNow
+                            Toast.makeText(
+                                context,
+                                "This server reset playback on seek — try another source",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else if (lastSeekTargetMs >= 0L && np > 1_500L && kotlin.math.abs(np - lastSeekTargetMs) <= 15_000L) {
+                        positionMs = np
+                        seekLockUntilMs = 0L
+                        lastSeekTargetMs = -1L
+                    } else if (lastSeekTargetMs < 0L || nowMs >= seekLockUntilMs) {
+                        positionMs = np
                     }
                 }
             }
@@ -1058,11 +1152,30 @@ fun PlayerOverlay(
                     if (dur > 0L && dur != C.TIME_UNSET) {
                         durationMs = dur
                     }
-                    isMediaSeekable = StreamUrlHelper.isSeekAllowed(
-                        isLiveType = isLiveStream,
-                        isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
-                        isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
-                    )
+                    isMediaSeekable = computeIsStreamSeekable()
+                    val nowReadyMs = android.os.SystemClock.elapsedRealtime()
+                    if (lastSeekTargetMs >= 10_000L &&
+                        exoPlayer.currentPosition <= 1_500L &&
+                        seekIssuedAtMs > 0L &&
+                        nowReadyMs - seekIssuedAtMs > 1_500L
+                    ) {
+                        val urlNow = computeEffectiveStreamUrl()
+                        if (urlNow.isNotBlank() && urlNow !in nonSeekableStreamUrls) {
+                            nonSeekableStreamUrls.add(urlNow)
+                        }
+                        isMediaSeekable = false
+                        lastSeekTargetMs = -1L
+                        seekLockUntilMs = 0L
+                        positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        if (lastRangeWarnedUrl != urlNow) {
+                            lastRangeWarnedUrl = urlNow
+                            Toast.makeText(
+                                context,
+                                "This server reset playback on seek — try another source",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                     playerError = null
                     recoveryNote = null
                     bufferingStalled = false
@@ -1308,27 +1421,27 @@ fun PlayerOverlay(
             val isReadyForCurrent = readyEpisodeKey == currentEpisodeKey &&
                 lastPreparedEpisodeKey == currentEpisodeKey &&
                 exoPlayer.playbackState == Player.STATE_READY
+            val isBufferingForCurrent = lastPreparedEpisodeKey == currentEpisodeKey &&
+                exoPlayer.playbackState == Player.STATE_BUFFERING
             val inSeekLock = lastSeekTargetMs >= 0L && android.os.SystemClock.elapsedRealtime() < seekLockUntilMs
-            if (isReadyForCurrent && (playing || controlsVisible || isBuffering)) {
+            if ((isReadyForCurrent || isBufferingForCurrent) && (playing || controlsVisible || isBuffering)) {
                 val dur = exoPlayer.duration
                 if (dur > 0L && dur != C.TIME_UNSET && dur != durationMs) durationMs = dur
                 val curBuf = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                 if (curBuf != bufferedMs) bufferedMs = curBuf
-                val seekable = StreamUrlHelper.isSeekAllowed(
-                    isLiveType = isLiveStream,
-                    isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,
-                    isCurrentMediaItemSeekable = exoPlayer.isCurrentMediaItemSeekable
-                )
+                val seekable = computeIsStreamSeekable()
                 if (seekable != isMediaSeekable) isMediaSeekable = seekable
-                if (!inSeekLock && !isDraggingSlider) {
-                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    if (curPos != positionMs) positionMs = curPos
-                } else if (inSeekLock) {
-                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    if (kotlin.math.abs(curPos - lastSeekTargetMs) <= 2_500L) {
-                        seekLockUntilMs = 0L
-                        lastSeekTargetMs = -1L
-                        positionMs = curPos
+                if (isReadyForCurrent) {
+                    if (!inSeekLock && !isDraggingSlider) {
+                        val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        if (curPos != positionMs) positionMs = curPos
+                    } else if (inSeekLock) {
+                        val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        if (curPos > 1_500L && kotlin.math.abs(curPos - lastSeekTargetMs) <= 15_000L) {
+                            seekLockUntilMs = 0L
+                            lastSeekTargetMs = -1L
+                            positionMs = curPos
+                        }
                     }
                 }
             }
@@ -2660,6 +2773,14 @@ fun PlayerOverlay(
                             onSeek = { targetMs ->
                                 performSeekTo(targetMs, true)
                             },
+                            onUnseekableTap = {
+                                val msg = when {
+                                    isLiveStream || exoPlayer.isCurrentMediaItemLive -> "Seeking is not supported for live streams"
+                                    durationMs <= 0L -> "Waiting for stream duration…"
+                                    else -> "This server doesn't support seeking — try another source"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
                             onDragActiveChange = { isDraggingSlider = it },
                             modifier = mod
                         )
@@ -3488,11 +3609,22 @@ private fun ReferenceSeekBar(
     isSeekable: Boolean = true,
     design: PlayerActionRegistry.PlayerDesignSpec,
     onSeek: (Long) -> Unit,
+    onUnseekableTap: () -> Unit = {},
     onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentIsSeekable by rememberUpdatedState(isSeekable)
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentOnUnseekableTap by rememberUpdatedState(onUnseekableTap)
+    val currentOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
+
+    DisposableEffect(Unit) {
+        onDispose { currentOnDragActiveChange(false) }
+    }
 
     val activeFraction = when {
         isDragging -> dragFraction
@@ -3507,35 +3639,50 @@ private fun ReferenceSeekBar(
 
     BoxWithConstraints(
         modifier = modifier
-            .height(26.dp)
-            .pointerInput(durationMs, isSeekable) {
-                if (!canSeek) return@pointerInput
+            .height(38.dp)
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
+                    val dur = currentDurationMs
+                    if (!currentIsSeekable || dur <= 0L) {
+                        currentOnUnseekableTap()
+                        return@detectTapGestures
+                    }
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onSeek((frac * durationMs).toLong())
+                    currentOnSeek((frac * dur).toLong())
                 }
             }
-            .pointerInput(durationMs, isSeekable) {
-                if (!canSeek) return@pointerInput
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        val dur = currentDurationMs
+                        if (!currentIsSeekable || dur <= 0L) {
+                            currentOnUnseekableTap()
+                            return@detectHorizontalDragGestures
+                        }
                         isDragging = true
-                        onDragActiveChange(true)
+                        currentOnDragActiveChange(true)
                         dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     },
                     onHorizontalDrag = { change, _ ->
+                        if (!isDragging) return@detectHorizontalDragGestures
                         change.consume()
                         dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
-                        val target = (dragFraction * durationMs).toLong().coerceIn(0L, durationMs)
+                        if (!isDragging) return@detectHorizontalDragGestures
+                        val dur = currentDurationMs
+                        val target = (dragFraction * dur).toLong().coerceIn(0L, dur.coerceAtLeast(0L))
                         isDragging = false
-                        onDragActiveChange(false)
-                        onSeek(target)
+                        currentOnDragActiveChange(false)
+                        if (currentIsSeekable && dur > 0L) {
+                            currentOnSeek(target)
+                        }
                     },
                     onDragCancel = {
-                        isDragging = false
-                        onDragActiveChange(false)
+                        if (isDragging) {
+                            isDragging = false
+                            currentOnDragActiveChange(false)
+                        }
                     }
                 )
             },
@@ -3558,7 +3705,7 @@ private fun buildVideoHeaders(
     defaultUa: String,
     fallbackMode: Int = 0
 ): Map<String, String> {
-    val blocked = setOf("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
+    val blocked = StreamUrlHelper.BLOCKED_STREAM_HEADERS
     val streamUri = runCatching { URI(stream.url) }.getOrNull()
     val streamHost = streamUri?.host?.lowercase().orEmpty()
     val streamOrigin = if (streamUri?.scheme != null && streamUri.host != null) {
@@ -3653,9 +3800,9 @@ private fun buildMediaItem(
     val builder = MediaItem.Builder().setUri(Uri.parse(stream.url))
     if (!forceAutoMime) {
         when {
-            stream.isM3u8 || stream.url.contains(".m3u8", ignoreCase = true) ->
+            StreamUrlHelper.isHlsStreamUrl(stream.url, stream.isM3u8) ->
                 builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            stream.isDash || stream.url.contains(".mpd", ignoreCase = true) ->
+            StreamUrlHelper.isDashStreamUrl(stream.url, stream.isDash) ->
                 builder.setMimeType(MimeTypes.APPLICATION_MPD)
         }
     }
