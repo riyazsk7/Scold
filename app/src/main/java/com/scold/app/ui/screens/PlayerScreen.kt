@@ -536,16 +536,18 @@ fun PlayerOverlay(
     }
 
     val extractorsFactory = remember {
-        DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(false)
-            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
-            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
-            .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 10)
-            .setTsExtractorFlags(
-                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-            )
+        androidx.media3.extractor.mkv.ScoldExtractorsFactory(
+            DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+                .setConstantBitrateSeekingAlwaysEnabled(false)
+                .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+                .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+                .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 10)
+                .setTsExtractorFlags(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                )
+        )
     }
 
     val latestRequest by rememberUpdatedState(request)
@@ -564,7 +566,8 @@ fun PlayerOverlay(
     val computeIsStreamSeekable: () -> Boolean = {
         val s = latestActiveStream
         val urlNow = computeEffectiveStreamUrl()
-        val isAdaptiveNow = s != null && StreamUrlHelper.isAdaptiveStreamUrl(urlNow.ifBlank { s.url }, s.isM3u8, s.isDash)
+        val isAdaptiveNow = exoPlayer.currentManifest != null ||
+            (s != null && StreamUrlHelper.isAdaptiveStreamUrl(urlNow.ifBlank { s.url }, s.isM3u8, s.isDash))
         val liveAllowed = StreamUrlHelper.isSeekAllowed(
             isLiveType = isLiveStream,
             isCurrentMediaItemLive = exoPlayer.isCurrentMediaItemLive,

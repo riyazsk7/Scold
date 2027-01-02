@@ -553,7 +553,10 @@ object StreamUrlHelper {
 
     /**
      * Checks whether a progressive video HTTP response honors byte-range seeking.
-     * Adaptive playlists (HLS/DASH) seek by segment URL, so only progressive responses are inspected.
+     * Adaptive playlists (HLS/DASH) seek by segment URL, and some CDNs/proxies send
+     * `Accept-Ranges: none` on the initial GET (`position == 0`) while still honoring
+     * byte-range seeks (`Range: bytes=N-`). Therefore, only real non-zero seek responses
+     * missing `Content-Range` on non-adaptive media are rejected.
      */
     fun isRangeResponseSeekable(
         requestStartPosition: Long,
@@ -562,13 +565,20 @@ object StreamUrlHelper {
     ): Boolean {
         if (isAdaptiveStream) return true
         if (responseHeaders.isEmpty()) return true
-        val acceptRanges = responseHeaders.entries
-            .firstOrNull { it.key.equals("accept-ranges", ignoreCase = true) }
+        val contentType = responseHeaders.entries
+            .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
             ?.value
             ?.firstOrNull()
             ?.trim()
             ?.lowercase(java.util.Locale.US)
-        if (acceptRanges == "none") return false
+            .orEmpty()
+        if (contentType.contains("mpegurl") ||
+            contentType.contains("m3u8") ||
+            contentType.contains("dash+xml") ||
+            contentType.contains("text/plain")
+        ) {
+            return true
+        }
         if (requestStartPosition > 0L) {
             val contentRange = responseHeaders.entries
                 .firstOrNull { it.key.equals("content-range", ignoreCase = true) }

@@ -769,8 +769,8 @@ class MediaRepository(
             qualityLabel = qLabel,
             referer = this.referer.trim(),
             headers = mergedHeaders,
-            isM3u8 = this.isM3u8 || cleanUrl.contains(".m3u8", ignoreCase = true),
-            isDash = this.isDash || cleanUrl.contains(".mpd", ignoreCase = true),
+            isM3u8 = StreamUrlHelper.isHlsStreamUrl(cleanUrl, this.isM3u8),
+            isDash = StreamUrlHelper.isDashStreamUrl(cleanUrl, this.isDash),
             sizeLabel = parsedSize
         )
     }

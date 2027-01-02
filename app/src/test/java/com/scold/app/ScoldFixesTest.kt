@@ -426,11 +426,20 @@ class ScoldFixesTest {
         assertTrue(com.scold.app.data.provider.StreamUrlHelper.isDashStreamUrl("https://cdn.example.com/video.mpd?token=1"))
         assertFalse(com.scold.app.data.provider.StreamUrlHelper.isAdaptiveStreamUrl("https://cdn.example.com/movie.mp4"))
 
-        // Progressive response with Accept-Ranges: none is unseekable
-        assertFalse(
+        // Initial GET (position == 0) with Accept-Ranges: none must NOT be prematurely rejected
+        // because many proxies (Movies4u/CDN workers) still honor real Range: bytes=N- seek requests
+        assertTrue(
             com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
                 requestStartPosition = 0L,
                 responseHeaders = mapOf("Accept-Ranges" to listOf("none")),
+                isAdaptiveStream = false
+            )
+        )
+        // Extensionless HLS playlist detected via Content-Type must never be flagged unseekable
+        assertTrue(
+            com.scold.app.data.provider.StreamUrlHelper.isRangeResponseSeekable(
+                requestStartPosition = 1_024L,
+                responseHeaders = mapOf("Content-Type" to listOf("application/vnd.apple.mpegurl")),
                 isAdaptiveStream = false
             )
         )

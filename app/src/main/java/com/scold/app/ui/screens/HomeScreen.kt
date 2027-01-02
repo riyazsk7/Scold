@@ -1385,6 +1385,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
 
         // Clean Modern Image 4 Keep Watching Options Modal with smooth fade + scale transition
         pendingRemoveCw?.let { target ->
@@ -1423,7 +1424,6 @@ fun HomeScreen(
                 onToggleMyList = { onToggleMyList(item) },
                 onOpenDetails = { onItemClick(item) }
             )
-        }
         }
     }
 }
