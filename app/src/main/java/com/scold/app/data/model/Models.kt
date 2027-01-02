@@ -407,6 +407,47 @@ data class LiquidGlassSettings(
     val themeMode: String = "Auto" // Auto, Light, Dark
 )
 
+/**
+ * Curated non-duplicate streaming & UI preferences modeled after Zangetsu, streamlah, and Euthopiar.
+ * Stored as a single nested field on ScoldSettings to stay safely under the JVM 255-slot ctor limit.
+ */
+data class StreamingExtraSettings(
+    // Playback & Player
+    val skipIntroSeconds: Int = 85, // 0 = Off, 60, 85, 90, 120
+    val holdToBoostSpeed: Boolean = true,
+    val boostSpeedMultiplier: Float = 2.0f, // 1.5, 2.0, 2.5, 3.0
+    val showEndTimeClock: Boolean = true, // "Ends at HH:MM"
+    val showPauseDetailsOverlay: Boolean = true,
+    val pauseDetailsDelaySeconds: Int = 3, // 1..8
+    val stillWatchingPromptEpisodes: Int = 0, // 0 = Off, 3, 5, 8
+    val skipFillerEpisodes: Boolean = false,
+    val rememberBrightnessOverride: Boolean = true,
+    val playerDefaultVolumeBoost: Boolean = false,
+    val autoSkipOutroSeconds: Int = 0, // 0 = Off, 30, 60, 90
+    val videoCacheMb: Int = 250, // 0 = Off, 100, 250, 500, 1024
+    val rewindBufferSeconds: Int = 30, // 10, 30, 60, 120
+    // Subtitles (Caption Studio)
+    val subtitleFontStyle: String = "Sans", // Sans, Display, Mono, Serif
+    val subtitleBold: Boolean = true,
+    val subtitleEdgeStyle: String = "Outline", // None, Outline, Drop Shadow, Raised, Depressed
+    val subtitleVerticalPosition: String = "Bottom", // Bottom, Elevated, Top
+    // Interface & Motion
+    val reducedMotion: Boolean = false,
+    val listStaggerAnimations: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val showStatusBarProgressiveBlur: Boolean = true,
+    val detailsLayoutStyle: String = "Poster Ledger", // Classic, Poster Ledger, Key-Art Stage
+    val episodeLayoutStyle: String = "Vertical", // Vertical, Horizontal
+    val reverseEpisodesDefault: Boolean = false,
+    val openDetailsOnEpisodes: Boolean = false,
+    val hideSpoilers: Boolean = false,
+    // Discovery, Region & Downloads
+    val contentRegion: String = "Auto", // Auto, IN, US, GB, JP, KR, GLOBAL
+    val searchSuggestionsEnabled: Boolean = true,
+    val maxConcurrentDownloads: Int = 2, // 1, 2, 3, 4
+    val showStreamRawNames: Boolean = false
+)
+
 data class UserAccount(
     val email: String,
     val displayName: String = "",
@@ -707,7 +748,9 @@ data class ScoldSettings(
     val lastDownloadSource: String = "Auto",
     val lastStreamPickerCategory: String = "All",
     val lastStreamPickerSort: String = "Quality",
-    val lastStreamPickerSortDesc: Boolean = true
+    val lastStreamPickerSortDesc: Boolean = true,
+    // 16. Curated Extra Streaming & Motion Preferences (nested to stay under JVM 255-slot ctor limit)
+    val streamingPrefs: StreamingExtraSettings = StreamingExtraSettings()
 ) {
     companion object {
         const val TMDB_SOURCE = "TMDB"

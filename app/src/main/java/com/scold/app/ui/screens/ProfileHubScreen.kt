@@ -71,44 +71,41 @@ fun ProfileHubScreen(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        // Header row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Profile",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
-                )
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Handset-store Large Header
+        com.scold.app.ui.components.ScoldLargeHeader(
+            title = "Profile",
+            subtitle = account?.email ?: "Local profile · Sync optional",
+            includeStatusBarPadding = false,
+            actions = {
                 if (account != null) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Sync,
-                        contentDescription = "Sync now",
-                        onClick = onSyncNow,
-                        size = 38.dp,
-                        iconSize = 18.dp,
+                    com.scold.app.ui.components.ScoldCircleButton(onClick = onSyncNow, sizeDp = 40.dp) {
+                        com.scold.app.ui.theme.ScoldIcon(
+                            kind = com.scold.app.ui.theme.ScoldIconKind.SYNC,
+                            tint = ScoldColors.TextPrimary,
+                            size = 18.dp
+                        )
+                    }
+                }
+                com.scold.app.ui.components.ScoldCircleButton(onClick = onOpenSettings, sizeDp = 40.dp) {
+                    com.scold.app.ui.theme.ScoldIcon(
+                        kind = com.scold.app.ui.theme.ScoldIconKind.SETTINGS,
                         tint = ScoldColors.TextPrimary,
-                        containerColor = ScoldColors.GlassFillElevated
+                        size = 19.dp
                     )
                 }
-                GlassCircleButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    onClick = onOpenSettings,
-                    size = 38.dp,
-                    iconSize = 19.dp,
-                    tint = ScoldColors.TextPrimary,
-                    containerColor = ScoldColors.GlassFillElevated
-                )
             }
-        }
+        )
+
+        com.scold.app.ui.components.ScoldFactStrip(
+            facts = listOf(
+                com.scold.app.ui.components.ScoldFact("Saved", "${state.myList.size}"),
+                com.scold.app.ui.components.ScoldFact("History", "${state.continueWatching.size}"),
+                com.scold.app.ui.components.ScoldFact("Offline", "${state.downloads.size}"),
+                com.scold.app.ui.components.ScoldFact("Sources", "${state.activeProviders.size}")
+            ),
+            modifier = Modifier.padding(horizontal = com.scold.app.ui.theme.ScoldDimens.ScreenPad)
+        )
+        Spacer(Modifier.height(10.dp))
 
         // Glass Profile Identity Card
         LiquidGlassPanel(

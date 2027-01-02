@@ -1,15 +1,17 @@
-## What's New in v3.31.0
+## What's New in v3.32.0
 
-### Player Source Scanning, Movie Playback & Anti-Buffering Auto Quality
-- **Wait until scan completes before selecting source:** The player sidebar no longer highlights source #0 while scanning is still in progress; auto-selection waits for the full source scan to finish, then picks the best healthy source.
-- **Fixed movies not playing after selecting a source:** Tapping any source or quality tier in the sidebar now clears `waitForAllSourcesBeforePlay`, resets `lastPreparedMediaKey`, and starts playback immediately. Pre-picked movie launches now explicitly enter `LOADED` state.
-- **Advanced Anti-Buffering Auto (Recommended) selector:** Added `StreamUrlHelper.pickBestAutoStreamIndex(...)` which excludes failed and buffering streams, penalizes congested hosts and oversized remuxes, favors fast reliable CDNs and adaptive HLS/DASH, and respects Wi-Fi/mobile quality & data-saver settings. The buffering stall watchdog now tracks slow URLs (`bufferingStreamUrls`) and switches automatically even on default header mode.
+### Complete App-Wide Liquid Glass Redesign (`handset-store` Visual Language)
+- **Typography & spatial grid:** Integrated `Plus Jakarta Sans`, `Space Grotesk`, and `JetBrains Mono` variable fonts with tabular numerals (`tnum`) for ratings, stats, download sizes, and playback clocks across every screen.
+- **Unified geometric icon set (`ScoldIcons`):** Redesigned navigation, dock, player, header, episode, extension, and quick-action icons with crisp uniform `1.85dp` rounded geometric vector strokes.
+- **120Hz stretchy motion & touch physics (`HandsetUiKit`):** Added `DampedDragAnimation` velocity squash-and-stretch springs, `InteractiveHighlight` finger-following specular light (Android 13+ AGSL `RuntimeShader` with translucent alpha fallback), staggered `Modifier.reveal` entrances, stretchy `ScoldLiquidToggle` switches, stretchy `ScoldLiquidSlider` sliders, and draggable `ScoldSegmentedTabs` sliding capsules.
+- **Progressive frosted status-bar blur:** Added `ProgressiveStatusBarBlur` powered by Haze `1.7.2` `HazeProgressive.verticalGradient` (acyclic over Tier 1 `rootHazeState`).
+- **Screen-by-screen polish:** Redesigned **Liquid Dock**, **Home**, **Details** (4-column `ScoldFactStrip` metric ledger + 4-column `ScoldActionTileGrid` + Horizontal/Vertical episode cards + Spoiler Shield), **Search**, **Library** (`Saved | History | Downloads` sliding capsule + `ScoldGlassDialog`), **Extensions** (`CS3 | Stremio | Discover` sliding capsule), **Profile Hub** (live stat strip), **Player** (Skip Intro pill, Boost speed badge, Pause Details card, Ends-at clock), and **Settings** (reorganized cleanly with zero duplicates).
 
-### Player Sidebar & Up Next Redesign
-- **Fixed Player Sidebar background glitch:** Isolated `PlayerOverlay` from the parent Home/Details `HazeState` and `LayerBackdrop` so hidden screen artwork never bleeds through the sidebar over the video player.
-- **Removed the Reload button** from the Sources tab header (Image 1).
-- **Redesigned the Up Next episode card:** Deduplicated labels like `"S1 E3 • S1E3"` → `"S1 E3"`, fixed low-contrast `"Play"` button text, added episode thumbnail preview, dismiss (`×`) button, auto-play countdown progress strip, and full support for all Appearance themes (`Liquid Glass` / `Solid`, Dark / Light / AMOLED, and accent palettes).
-
-### Pull-to-Refresh & Search Filter Performance
-- **Pull-to-refresh icon only shows when pulling:** Fixed `ScoldPullToRefresh` so initial/background loading on Home and Details never floats the spinner at the top of the screen unless the user pulls down to refresh.
-- **Fixed Search Sort & Filter sheet lag:** Eliminated 35+ redundant nested `Haze` blur passes inside `DetailedSortFilterSheet` by isolating its inner environment and switching `FilterChipGroup` pills to fast GPU-free translucent theme chips.
+### New Working Streaming Settings (curated from Zangetsu, streamlah & Euthopiar)
+- **Motion & Tactility (Appearance):** Reduced Motion, Staggered List Animations, Global Haptic Feedback, Progressive Status-Bar Blur.
+- **Details & Episodes (new section):** Details Layout Preset (`Poster Ledger` / `Classic` / `Key-Art Stage`), Episode Orientation (`Vertical` / `Horizontal`), Reverse Episodes by Default, Open Series on Episodes Tab, Hide Unwatched Spoilers.
+- **Home & Search:** Content Discovery Region (`Auto`, `IN`, `US`, `GB`, `JP`, `KR`, `GLOBAL`), Search Suggestions & History Chips toggle.
+- **Smart Playback Controls (Video Player):** Skip Intro Jump (`Off`, `60s`, `85s`, `90s`, `120s`), Hold-to-Boost Speed (`1.5x`–`3.0x`), End-Time Finish Clock (`Ends HH:MM`), Pause Details Overlay & Delay, Auto-Skip Outro Window, Still Watching Prompt, Skip Filler & Recap Episodes, Remember Brightness (2 hours), Dialogue Volume Boost (`LoudnessEnhancer`), Rewind Back-Buffer (`10s`–`120s`), and Show Raw Stream Names.
+- **Caption Studio (Subtitles & Audio):** Font Family (`Sans`, `Display`, `Mono`, `Serif`), Edge Style (`None`, `Outline`, `Drop Shadow`, `Raised`, `Depressed`), Vertical Position (`Bottom`, `Elevated`, `Top`), and Bold Subtitles.
+- **Download Queue (Downloads):** Max Concurrent Downloads (`1`–`4`) with automatic queued pump.
+- **JVM safety & zero duplicates:** Nested all new preferences into `StreamingExtraSettings` (single field on `ScoldSettings`, staying strictly within the JVM 255-slot constructor limit) and verified **91/91** unique Settings search entries with zero duplicates.

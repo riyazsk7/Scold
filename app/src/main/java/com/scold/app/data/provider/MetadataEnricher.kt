@@ -1018,7 +1018,13 @@ class MetadataEnricher(private val clientProvider: () -> OkHttpClient) {
         if (cleanKey.isBlank()) return@withContext emptyList()
         val safePage = page.coerceAtLeast(1)
         val sep = if (path.contains('?')) '&' else '?'
-        val url = "https://api.themoviedb.org/3$path${sep}page=$safePage"
+        val regionPref = runCatching {
+            com.scold.app.ScoldApp.instance.store.loadSettings().streamingPrefs.contentRegion
+        }.getOrDefault("Auto")
+        val regionParam = if (regionPref != "Auto" && regionPref != "GLOBAL" && !path.contains("region=")) {
+            "&region=${encode(regionPref)}"
+        } else ""
+        val url = "https://api.themoviedb.org/3$path${sep}page=$safePage$regionParam"
         val results = getTmdbJson(url, cleanKey, timeoutSec = 7L)
             ?.asJsonObjectOrNull()
             ?.getAsJsonArray("results")

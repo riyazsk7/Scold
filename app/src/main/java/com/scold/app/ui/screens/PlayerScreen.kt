@@ -22,6 +22,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -381,15 +384,38 @@ fun PlayerOverlay(
     var hudIndicator by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
     var isDraggingSlider by remember { mutableStateOf(false) }
 
-    val initialBrightness = remember(activity, context) {
-        val winB = activity?.window?.attributes?.screenBrightness ?: -1f
-        if (winB in 0f..1f) winB
-        else runCatching {
-            val sysB = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-            (sysB / 255f).coerceIn(0.02f, 1f)
-        }.getOrDefault(0.5f)
+    val playerPrefs = remember(context) {
+        context.getSharedPreferences("scold_player_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    val initialBrightness = remember(activity, context, settings.streamingPrefs.rememberBrightnessOverride) {
+        if (settings.streamingPrefs.rememberBrightnessOverride) {
+            val savedB = playerPrefs.getFloat("last_brightness", -1f)
+            val savedAt = playerPrefs.getLong("last_brightness_at", 0L)
+            if (savedB in 0.02f..1f && (System.currentTimeMillis() - savedAt) < 2L * 60L * 60L * 1000L) {
+                savedB
+            } else {
+                val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+                if (winB in 0f..1f) winB
+                else runCatching {
+                    val sysB = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                    (sysB / 255f).coerceIn(0.02f, 1f)
+                }.getOrDefault(0.5f)
+            }
+        } else {
+            val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+            if (winB in 0f..1f) winB
+            else runCatching {
+                val sysB = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                (sysB / 255f).coerceIn(0.02f, 1f)
+            }.getOrDefault(0.5f)
+        }
     }
     var brightnessLevel by remember { mutableFloatStateOf(initialBrightness) }
+    var isHoldBoosting by remember { mutableStateOf(false) }
+    var showPauseDetails by remember { mutableStateOf(false) }
+    var skipIntroDismissed by remember(request.episodeData) { mutableStateOf(false) }
+    var autoPlayedCount by remember(request.mediaId) { mutableIntStateOf(0) }
+    var showStillWatchingDialog by remember { mutableStateOf(false) }
 
     val maxMusicVol = remember(audioManager) {
         audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
@@ -404,6 +430,12 @@ fun PlayerOverlay(
     val applyBrightness: (Float) -> Unit = { target ->
         val clamped = target.coerceIn(0.02f, 1f)
         brightnessLevel = clamped
+        if (settings.streamingPrefs.rememberBrightnessOverride) {
+            playerPrefs.edit()
+                .putFloat("last_brightness", clamped)
+                .putLong("last_brightness_at", System.currentTimeMillis())
+                .apply()
+        }
         activity?.window?.let { win ->
             val lp = win.attributes
             lp.screenBrightness = clamped
@@ -456,7 +488,7 @@ fun PlayerOverlay(
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebuf)
-            .setBackBuffer(20_000, true)
+            .setBackBuffer(settings.streamingPrefs.rewindBufferSeconds.coerceIn(10, 120) * 1000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val bandwidthMeter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
@@ -1028,14 +1060,20 @@ fun PlayerOverlay(
                         saveCurrentProgressSafe(request, finalDur, finalDur, true)
                     }
                     if (settings.autoPlayNext && request.nextEpisode != null) {
-                        val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
-                            ?.takeIf { it.isNotBlank() }
-                        val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
-                        val reqWithSource = request.copy(
-                            selectedSourceKey = activeKey ?: request.selectedSourceKey,
-                            selectedStableSourceId = activeStable ?: request.selectedStableSourceId
-                        )
-                        onPlayNextEpisode(reqWithSource)
+                        val limit = settings.streamingPrefs.stillWatchingPromptEpisodes
+                        if (limit > 0 && autoPlayedCount >= limit) {
+                            showStillWatchingDialog = true
+                        } else {
+                            autoPlayedCount++
+                            val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                                ?.takeIf { it.isNotBlank() }
+                            val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                            val reqWithSource = request.copy(
+                                selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                                selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                            )
+                            onPlayNextEpisode(reqWithSource)
+                        }
                     }
                 }
             }
@@ -1318,11 +1356,28 @@ fun PlayerOverlay(
         else -> Color.White.toArgb()
     }
     val subtitleBg = Color.Black.copy(alpha = settings.subtitleBgOpacity.coerceIn(0f, 1f)).toArgb()
-    val edgeType = if (settings.subtitleEdgeOutline) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE
+    val extra = settings.streamingPrefs
+    val edgeType = when (extra.subtitleEdgeStyle) {
+        "None" -> CaptionStyleCompat.EDGE_TYPE_NONE
+        "Drop Shadow" -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+        "Raised" -> CaptionStyleCompat.EDGE_TYPE_RAISED
+        "Depressed" -> CaptionStyleCompat.EDGE_TYPE_DEPRESSED
+        else -> if (settings.subtitleEdgeOutline) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE
+    }
+    val subtitleTypeface = remember(extra.subtitleFontStyle, extra.subtitleBold) {
+        val base = when (extra.subtitleFontStyle) {
+            "Mono" -> android.graphics.Typeface.MONOSPACE
+            "Serif" -> android.graphics.Typeface.SERIF
+            "Display" -> android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
+            else -> android.graphics.Typeface.SANS_SERIF
+        }
+        android.graphics.Typeface.create(base, if (extra.subtitleBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+    }
 
+    val upNextWindowMs = if (extra.autoSkipOutroSeconds > 0) (extra.autoSkipOutroSeconds * 1000L).coerceAtLeast(20_000L) else 20_000L
     val showUpNextBanner = request.nextEpisode != null &&
         durationMs > 60_000L &&
-        (durationMs - positionMs) in 1..20_000L &&
+        (durationMs - positionMs) in 1..upNextWindowMs &&
         playerError == null &&
         activeMenuTab == null
 
@@ -1395,14 +1450,21 @@ fun PlayerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(exoPlayer, isLocked, isInPipMode, settings.doubleTapToSeek, seekMs, durationMs, activeMenuTab) {
+            .pointerInput(exoPlayer, isLocked, isInPipMode, settings.doubleTapToSeek, seekMs, durationMs, activeMenuTab, settings.streamingPrefs.holdToBoostSpeed) {
                 if (isInPipMode) return@pointerInput
                 detectTapGestures(
                     onTap = {
-                        if (activeMenuTab != null) {
+                        if (isHoldBoosting) {
+                            isHoldBoosting = false
+                        } else if (activeMenuTab != null) {
                             activeMenuTab = null
                         } else {
                             controlsVisible = !controlsVisible
+                        }
+                    },
+                    onLongPress = {
+                        if (!isLocked && activeMenuTab == null && settings.streamingPrefs.holdToBoostSpeed && isPlaying) {
+                            isHoldBoosting = true
                         }
                     },
                     onDoubleTap = { offset ->
@@ -1425,6 +1487,16 @@ fun PlayerOverlay(
                         }
                     }
                 )
+            }
+            .pointerInput(settings.streamingPrefs.holdToBoostSpeed) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                        if (isHoldBoosting && ev.changes.none { it.pressed }) {
+                            isHoldBoosting = false
+                        }
+                    }
+                }
             }
             .pointerInput(
                 isLocked,
@@ -1498,6 +1570,13 @@ fun PlayerOverlay(
                     useController = false
                     this.resizeMode = resizeMode
                     subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, settings.subtitleSizeSp)
+                    subtitleView?.setBottomPaddingFraction(
+                        when (extra.subtitleVerticalPosition) {
+                            "Elevated" -> 0.16f
+                            "Top" -> 0.78f
+                            else -> 0.08f
+                        }
+                    )
                     subtitleView?.setStyle(
                         CaptionStyleCompat(
                             subtitleFg,
@@ -1505,7 +1584,7 @@ fun PlayerOverlay(
                             android.graphics.Color.TRANSPARENT,
                             edgeType,
                             android.graphics.Color.BLACK,
-                            null
+                            subtitleTypeface
                         )
                     )
                     layoutParams = FrameLayout.LayoutParams(
@@ -1517,6 +1596,13 @@ fun PlayerOverlay(
             update = { view ->
                 view.resizeMode = resizeMode
                 view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, settings.subtitleSizeSp)
+                view.subtitleView?.setBottomPaddingFraction(
+                    when (extra.subtitleVerticalPosition) {
+                        "Elevated" -> 0.16f
+                        "Top" -> 0.78f
+                        else -> 0.08f
+                    }
+                )
                 view.subtitleView?.setStyle(
                     CaptionStyleCompat(
                         subtitleFg,
@@ -1524,7 +1610,7 @@ fun PlayerOverlay(
                         android.graphics.Color.TRANSPARENT,
                         edgeType,
                         android.graphics.Color.BLACK,
-                        null
+                        subtitleTypeface
                     )
                 )
             },
@@ -1576,6 +1662,208 @@ fun PlayerOverlay(
                     }
                 }
             }
+        }
+
+        // Gentle optional audio LoudnessEnhancer boost (streamingPrefs.playerDefaultVolumeBoost)
+        DisposableEffect(exoPlayer, settings.streamingPrefs.playerDefaultVolumeBoost) {
+            val enhancer = if (settings.streamingPrefs.playerDefaultVolumeBoost) {
+                runCatching {
+                    android.media.audiofx.LoudnessEnhancer(exoPlayer.audioSessionId).apply {
+                        setTargetGain(350)
+                        enabled = true
+                    }
+                }.getOrNull()
+            } else null
+            onDispose { runCatching { enhancer?.release() } }
+        }
+
+        // Delayed Pause Details Card overlay (streamlah-style)
+        LaunchedEffect(isPlaying, controlsVisible, activeMenuTab, playerError, settings.streamingPrefs.showPauseDetailsOverlay, settings.streamingPrefs.pauseDetailsDelaySeconds) {
+            if (!isPlaying && !controlsVisible && activeMenuTab == null && playerError == null && settings.streamingPrefs.showPauseDetailsOverlay) {
+                delay(settings.streamingPrefs.pauseDetailsDelaySeconds.coerceIn(1, 10) * 1000L)
+                showPauseDetails = true
+            } else {
+                showPauseDetails = false
+            }
+        }
+
+        // Hold-to-boost live playback speed
+        LaunchedEffect(isHoldBoosting, settings.streamingPrefs.boostSpeedMultiplier, exoPlayer) {
+            val target = if (isHoldBoosting) settings.streamingPrefs.boostSpeedMultiplier.coerceIn(1.25f, 3.0f) else playbackSpeed
+            runCatching { exoPlayer.playbackParameters = PlaybackParameters(target) }
+        }
+
+        // Glowing Boost Speed indicator pill at top center
+        AnimatedVisibility(
+            visible = isHoldBoosting && !isInPipMode,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.90f),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xD90A0B0E), CircleShape)
+                    .border(0.9.dp, ScoldColors.CrimsonBright.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                com.scold.app.ui.theme.ScoldIcon(
+                    kind = com.scold.app.ui.theme.ScoldIconKind.BOLT,
+                    tint = ScoldColors.CrimsonBright,
+                    size = 15.dp
+                )
+                Text(
+                    text = "${"%.1f".format(settings.streamingPrefs.boostSpeedMultiplier)}x Speed",
+                    style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+            }
+        }
+
+        // Skip Intro quick action pill (appears during first 5 minutes when configured > 0s)
+        val skipSec = settings.streamingPrefs.skipIntroSeconds
+        val showSkipIntro = !isInPipMode &&
+            skipSec > 0 &&
+            !skipIntroDismissed &&
+            !isPlayerLoading &&
+            playerError == null &&
+            activeMenuTab == null &&
+            !isLocked &&
+            isMediaSeekable &&
+            durationMs > 180_000L &&
+            positionMs in 2_000L..300_000L
+        AnimatedVisibility(
+            visible = showSkipIntro,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(140)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .displayCutoutPadding()
+                .padding(start = 24.dp, bottom = if (controlsVisible) 108.dp else 28.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xD90E1015), CircleShape)
+                    .border(0.9.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .liquidClickable(pressedScale = 0.94f, haptic = true) {
+                        val target = (positionMs + skipSec * 1000L).coerceAtMost(durationMs)
+                        performSeekTo(target, true)
+                        skipIntroDismissed = true
+                    }
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                com.scold.app.ui.theme.ScoldIcon(
+                    kind = com.scold.app.ui.theme.ScoldIconKind.SKIP_FORWARD,
+                    tint = Color.White,
+                    size = 15.dp
+                )
+                Text(
+                    text = "Skip Intro +${skipSec}s",
+                    style = com.scold.app.ui.theme.ScoldType.TileLabel.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+            }
+        }
+
+        // Translucent Pause Details Overlay (handset-store style)
+        AnimatedVisibility(
+            visible = showPauseDetails && !isInPipMode && !controlsVisible && activeMenuTab == null,
+            enter = fadeIn(tween(260)) + scaleIn(initialScale = 0.96f),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .displayCutoutPadding()
+                .padding(start = 28.dp, end = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .clip(RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius))
+                    .background(Color(0xCC0A0B0E), RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius))
+                    .border(0.9.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius))
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "PAUSED",
+                    style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                    color = ScoldColors.CrimsonBright
+                )
+                Text(
+                    text = request.title,
+                    style = com.scold.app.ui.theme.ScoldType.PostTitle,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (request.subtitle.isNotBlank()) {
+                    Text(
+                        text = request.subtitle,
+                        style = com.scold.app.ui.theme.ScoldType.BodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (durationMs > 0L) {
+                    val leftStr = formatTime((durationMs - positionMs).coerceAtLeast(0L))
+                    val endClock = if (settings.streamingPrefs.showEndTimeClock) {
+                        val cal = java.util.Calendar.getInstance()
+                        cal.add(java.util.Calendar.MILLISECOND, (durationMs - positionMs).coerceAtLeast(0L).toInt())
+                        " · Ends ${"%02d:%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))}"
+                    } else ""
+                    Text(
+                        text = "${formatTime(positionMs)} / ${formatTime(durationMs)} · $leftStr left$endClock",
+                        style = com.scold.app.ui.theme.ScoldType.MonoData.copy(fontSize = 11.5.sp),
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+            }
+        }
+
+        if (showStillWatchingDialog && request.nextEpisode != null) {
+            com.scold.app.ui.components.ScoldGlassDialog(
+                onDismissRequest = { showStillWatchingDialog = false },
+                title = { Text("Are you still watching?", style = com.scold.app.ui.theme.ScoldType.PostTitle, color = ScoldColors.TextPrimary) },
+                text = {
+                    Text(
+                        "You've watched $autoPlayedCount episodes in a row. Continue to the next episode?",
+                        style = com.scold.app.ui.theme.ScoldType.Body,
+                        color = ScoldColors.TextSecondary
+                    )
+                },
+                confirmButton = {
+                    com.scold.app.ui.components.ScoldPillButton(
+                        label = "Continue Watching",
+                        icon = com.scold.app.ui.theme.ScoldIconKind.PLAY_FILLED,
+                        onClick = {
+                            showStillWatchingDialog = false
+                            autoPlayedCount = 0
+                            val activeKey = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.canonicalSourceKey(it) }
+                                ?.takeIf { it.isNotBlank() }
+                            val activeStable = activeStream?.let { com.scold.app.data.store.SelectedSourceTempStore.stableSourceId(request.providerName, it) }
+                            val reqWithSource = request.copy(
+                                selectedSourceKey = activeKey ?: request.selectedSourceKey,
+                                selectedStableSourceId = activeStable ?: request.selectedStableSourceId
+                            )
+                            onPlayNextEpisode(reqWithSource)
+                        }
+                    )
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showStillWatchingDialog = false }) {
+                        Text("Pause", color = ScoldColors.TextSecondary, style = com.scold.app.ui.theme.ScoldType.TileLabel)
+                    }
+                }
+            )
         }
 
         // Double-tap seek feedback pill
@@ -1825,8 +2113,13 @@ fun PlayerOverlay(
 
             val leftTimeText = formatTime(positionMs)
             val rightTimeText = if (durationMs > 0L) {
-                if (settings.playerShowTimeRemaining) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
+                val base = if (settings.playerShowTimeRemaining) "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
                 else formatTime(durationMs)
+                if (settings.streamingPrefs.showEndTimeClock && (durationMs - positionMs) > 60_000L) {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.add(java.util.Calendar.MILLISECOND, (durationMs - positionMs).coerceAtLeast(0L).toInt())
+                    "$base · Ends ${"%02d:%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))}"
+                } else base
             } else "--:--"
 
             @Composable
@@ -3026,7 +3319,8 @@ fun PlayerOverlay(
             },
             onReloadSources = {
                 onReloadSources(latestRequest)
-            }
+            },
+            showStreamRawNames = settings.streamingPrefs.showStreamRawNames
         )
     }
 }

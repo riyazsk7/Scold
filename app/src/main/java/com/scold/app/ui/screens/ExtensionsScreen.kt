@@ -169,32 +169,13 @@ fun ExtensionsScreen(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        // Sleek Modern Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Extensions", style = MaterialTheme.typography.headlineMedium)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HeaderStatBadge(text = "$activeCount CS3", color = ScoldColors.Success)
-                    HeaderStatBadge(text = "$activeStremioCount Stremio", color = Color(0xFFA78BFA))
-                    HeaderStatBadge(text = "${state.repos.size} repos", color = ScoldColors.Verified)
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassCircleButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Sync",
+        // Handset-store Large Header with circular glass Sync & pill Add action
+        com.scold.app.ui.components.ScoldLargeHeader(
+            title = "Extensions",
+            subtitle = "$activeCount CS3 · $activeStremioCount Stremio · ${state.repos.size} repos",
+            includeStatusBarPadding = false,
+            actions = {
+                com.scold.app.ui.components.ScoldCircleButton(
                     onClick = {
                         when (selectedTab) {
                             0 -> onRefreshRepos()
@@ -202,78 +183,52 @@ fun ExtensionsScreen(
                             else -> onLoadDirectory(true)
                         }
                     },
-                    size = 38.dp,
-                    iconSize = 18.dp,
-                    containerColor = ScoldColors.SurfaceElevated
-                )
-                Button(
+                    sizeDp = 40.dp
+                ) {
+                    com.scold.app.ui.theme.ScoldIcon(
+                        kind = com.scold.app.ui.theme.ScoldIconKind.REFRESH,
+                        tint = ScoldColors.TextPrimary,
+                        size = 18.dp
+                    )
+                }
+                com.scold.app.ui.components.ScoldPillButton(
+                    label = if (selectedTab == 1) "Add-on" else "Add",
+                    icon = com.scold.app.ui.theme.ScoldIconKind.ADD,
+                    filled = true,
+                    containerColor = ScoldColors.TextPrimary,
+                    contentColor = ScoldColors.Background,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                     onClick = {
                         if (selectedTab == 1) showAddStremioDialog = true
                         else showAddDialog = true
-                    },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ScoldColors.TextPrimary,
-                        contentColor = ScoldColors.Background
-                    ),
-                    modifier = Modifier.height(38.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (selectedTab == 1) "Add-on" else "Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
-        }
-
-        // Frosted Glass Segmented Tab Switcher (CloudStream | Stremio | Discover)
-        Surface(
-            shape = CircleShape,
-            color = ScoldColors.Surface,
-            border = BorderStroke(0.75.dp, ScoldColors.GlassBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                val repoTabLabel = if (state.directoryRepos.isNotEmpty()) {
-                    "Discover (${state.directoryRepos.size})"
-                } else {
-                    "Discover"
-                }
-                listOf(
-                    "CS3 (${state.installedPlugins.size})",
-                    "Stremio (${state.stremioAddons.size})",
-                    repoTabLabel
-                ).forEachIndexed { idx, label ->
-                    val selected = idx == selectedTab
-                    Surface(
-                        shape = CircleShape,
-                        color = if (selected) ScoldColors.TextPrimary else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .clickable { selectedTab = idx }
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
-                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
-                }
+                )
             }
+        )
+
+        // Handset-store stretchy sliding capsule (CS3 | Stremio | Discover)
+        val repoTabLabel = if (state.directoryRepos.isNotEmpty()) {
+            "Discover"
+        } else {
+            "Repos"
         }
+        com.scold.app.ui.components.ScoldSegmentedTabs(
+            labels = listOf(
+                "CS3 · ${state.installedPlugins.size}",
+                "Stremio · ${state.stremioAddons.size}",
+                repoTabLabel
+            ),
+            icons = listOf(
+                com.scold.app.ui.theme.ScoldIconKind.EXTENSIONS,
+                com.scold.app.ui.theme.ScoldIconKind.GLOBE,
+                com.scold.app.ui.theme.ScoldIconKind.SPARKLES
+            ),
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+            heightDp = 46.dp,
+            modifier = Modifier.padding(horizontal = com.scold.app.ui.theme.ScoldDimens.ScreenPad)
+        )
+        Spacer(Modifier.height(6.dp))
 
         // Glass Search Field
         OutlinedTextField(
@@ -286,7 +241,7 @@ fun ExtensionsScreen(
                         1 -> "Search installed Stremio add-ons…"
                         else -> "Search community repositories…"
                     },
-                    fontSize = 13.sp,
+                    style = com.scold.app.ui.theme.ScoldType.BodySmall,
                     color = ScoldColors.TextMuted
                 )
             },

@@ -188,6 +188,27 @@ class ScoldStore(context: Context) {
                 it in setOf("Auto", "Light", "Dark")
             } ?: defLg.themeMode
         )
+        val rawExtra = raw.streamingPrefs ?: com.scold.app.data.model.StreamingExtraSettings()
+        val defExtra = com.scold.app.data.model.StreamingExtraSettings()
+        val cleanExtra = rawExtra.copy(
+            skipIntroSeconds = rawExtra.skipIntroSeconds.takeIf { it in setOf(0, 60, 85, 90, 120) } ?: defExtra.skipIntroSeconds,
+            boostSpeedMultiplier = if (rawExtra.boostSpeedMultiplier.isNaN() || rawExtra.boostSpeedMultiplier <= 1.0f) defExtra.boostSpeedMultiplier
+                else rawExtra.boostSpeedMultiplier.coerceIn(1.25f, 3.0f),
+            pauseDetailsDelaySeconds = if (rawExtra.pauseDetailsDelaySeconds <= 0) defExtra.pauseDetailsDelaySeconds
+                else rawExtra.pauseDetailsDelaySeconds.coerceIn(1, 10),
+            stillWatchingPromptEpisodes = rawExtra.stillWatchingPromptEpisodes.takeIf { it in setOf(0, 3, 5, 8) } ?: defExtra.stillWatchingPromptEpisodes,
+            autoSkipOutroSeconds = rawExtra.autoSkipOutroSeconds.takeIf { it in setOf(0, 30, 60, 90) } ?: defExtra.autoSkipOutroSeconds,
+            videoCacheMb = rawExtra.videoCacheMb.takeIf { it in setOf(0, 100, 250, 500, 1024) } ?: defExtra.videoCacheMb,
+            rewindBufferSeconds = rawExtra.rewindBufferSeconds.takeIf { it in setOf(10, 30, 60, 120) } ?: defExtra.rewindBufferSeconds,
+            subtitleFontStyle = rawExtra.subtitleFontStyle?.takeIf { it in setOf("Sans", "Display", "Mono", "Serif") } ?: defExtra.subtitleFontStyle,
+            subtitleEdgeStyle = rawExtra.subtitleEdgeStyle?.takeIf { it in setOf("None", "Outline", "Drop Shadow", "Raised", "Depressed") } ?: defExtra.subtitleEdgeStyle,
+            subtitleVerticalPosition = rawExtra.subtitleVerticalPosition?.takeIf { it in setOf("Bottom", "Elevated", "Top") } ?: defExtra.subtitleVerticalPosition,
+            detailsLayoutStyle = rawExtra.detailsLayoutStyle?.takeIf { it in setOf("Classic", "Poster Ledger", "Key-Art Stage") } ?: defExtra.detailsLayoutStyle,
+            episodeLayoutStyle = rawExtra.episodeLayoutStyle?.takeIf { it in setOf("Vertical", "Horizontal") } ?: defExtra.episodeLayoutStyle,
+            contentRegion = rawExtra.contentRegion?.takeIf { it in setOf("Auto", "IN", "US", "GB", "JP", "KR", "GLOBAL") } ?: defExtra.contentRegion,
+            maxConcurrentDownloads = if (rawExtra.maxConcurrentDownloads <= 0) defExtra.maxConcurrentDownloads
+                else rawExtra.maxConcurrentDownloads.coerceIn(1, 4)
+        )
         raw.copy(
             themeMode = raw.themeMode?.ifBlank { def.themeMode } ?: def.themeMode,
             uiSurfaceStyle = raw.uiSurfaceStyle?.takeIf {
@@ -199,6 +220,7 @@ class ScoldStore(context: Context) {
             glassRefractionStrength = if (raw.glassRefractionStrength <= 0f) def.glassRefractionStrength
                 else raw.glassRefractionStrength.coerceIn(0.3f, 1.5f),
             liquidGlassConfig = cleanLg,
+            streamingPrefs = cleanExtra,
             dockStyle = raw.dockStyle?.takeIf {
                 it in setOf(
                     "Floating Pill", "Unified Bar", "Full Width", "Minimal",

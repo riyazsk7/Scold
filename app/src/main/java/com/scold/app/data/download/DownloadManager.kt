@@ -179,7 +179,26 @@ class DownloadManager(
         downloadsRoot.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0L)
 
+    private fun maxConcurrent(): Int = runCatching {
+        store.loadSettings().streamingPrefs.maxConcurrentDownloads.coerceIn(1, 4)
+    }.getOrDefault(2)
+
+    private fun pumpQueue() {
+        val limit = maxConcurrent()
+        if (activeJobs.size >= limit) return
+        val nextQueued = _downloads.value
+            .filter { it.status == DownloadStatus.QUEUED && !activeJobs.containsKey(it.id) }
+            .sortedBy { it.createdAt }
+            .take((limit - activeJobs.size).coerceAtLeast(0))
+        nextQueued.forEach { startJob(it.id) }
+    }
+
     private fun startJob(id: String) {
+        if (activeJobs.size >= maxConcurrent() && !activeJobs.containsKey(id)) {
+            update(id) { if (it.status == DownloadStatus.COMPLETED) it else it.copy(status = DownloadStatus.QUEUED) }
+            DownloadForegroundService.syncServiceState(context, _downloads.value)
+            return
+        }
         activeJobs.remove(id)?.cancel()
         lateinit var job: Job
         job = scope.launch {
@@ -215,6 +234,7 @@ class DownloadManager(
             } finally {
                 activeJobs.remove(id, job)
                 DownloadForegroundService.syncServiceState(context, _downloads.value)
+                pumpQueue()
             }
         }
         activeJobs[id] = job

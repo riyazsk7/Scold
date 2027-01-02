@@ -681,29 +681,16 @@ fun LiquidGlassSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) ScoldColors.Crimson.copy(alpha = 0.85f) else ScoldColors.GlassFillElevated,
-        animationSpec = tween(LocalLiquidGlassConfig.current.effectiveAnimDurationMs),
-        label = "lg_switch_track"
-    )
-    Switch(
+    ScoldLiquidToggle(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        enabled = enabled,
         modifier = modifier,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = trackColor,
-            checkedBorderColor = Color.White.copy(alpha = 0.35f),
-            uncheckedThumbColor = ScoldColors.TextSecondary,
-            uncheckedTrackColor = trackColor,
-            uncheckedBorderColor = ScoldColors.Border
-        )
+        enabled = enabled
     )
 }
 
 /**
- * Unified Liquid Glass slider styled to harmonize with translucent glass settings panels.
+ * Unified Liquid Glass slider powered by handset-store's stretchy damped-drag physics.
  */
 @Composable
 fun LiquidGlassSlider(
@@ -712,16 +699,11 @@ fun LiquidGlassSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier
 ) {
-    Slider(
+    ScoldLiquidSlider(
         value = value,
         onValueChange = onValueChange,
         valueRange = valueRange,
-        modifier = modifier,
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = ScoldColors.CrimsonBright,
-            inactiveTrackColor = ScoldColors.Border.copy(alpha = 0.55f)
-        )
+        modifier = modifier
     )
 }
 

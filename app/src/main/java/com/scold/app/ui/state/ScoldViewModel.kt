@@ -3885,7 +3885,22 @@ class ScoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playNextEpisode(currentRequest: PlayerLaunchRequest) {
-        val next = currentRequest.nextEpisode ?: return
+        val skipFiller = _uiState.value.settings.streamingPrefs.skipFillerEpisodes
+        val next = if (skipFiller && currentRequest.allEpisodes.isNotEmpty()) {
+            val eps = currentRequest.allEpisodes
+            val curIdx = eps.indexOfFirst {
+                it.season == (currentRequest.season ?: 1) &&
+                    it.episode == (currentRequest.episode ?: 1) &&
+                    (it.data == currentRequest.episodeData || currentRequest.episodeData.isBlank())
+            }
+            val fillerRegex = Regex("\\b(filler|recap|ova\\s*recap|special\\s*recap)\\b", RegexOption.IGNORE_CASE)
+            val candidate = if (curIdx >= 0) {
+                eps.drop(curIdx + 1).firstOrNull { !fillerRegex.containsMatchIn(it.name) }
+            } else null
+            candidate ?: currentRequest.nextEpisode
+        } else {
+            currentRequest.nextEpisode
+        } ?: return
         playEpisodeFromPlayer(currentRequest, next)
     }
 

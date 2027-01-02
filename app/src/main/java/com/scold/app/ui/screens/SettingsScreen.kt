@@ -190,21 +190,28 @@ private enum class SettingsSection(
     Home(
         "Personalize",
         "Home Screen",
-        "Live preview, hero, cards, badges & sections",
+        "Hero banner, cards, categories & discovery region",
         Icons.Rounded.Home,
-        "home screen preview hero cinematic editorial minimal card poster backdrop square radius rank numbers badges view more continue watching favorites sort categories"
+        "home screen preview hero cinematic editorial minimal card poster backdrop square radius rank numbers badges view more continue watching favorites sort categories region country"
+    ),
+    Details(
+        "Personalize",
+        "Details & Episodes",
+        "Layout presets, episode cards & spoiler shield",
+        Icons.Rounded.GridView,
+        "details layout poster ledger key art stage classic episodes vertical horizontal reverse newest open spoilers hide unwatched"
     ),
     Search(
         "Personalize",
         "Search Screen",
-        "Live preview, search bar, grid & badges",
+        "Search bar, suggestions, grid & filter badges",
         Icons.Rounded.Search,
-        "search screen preview bar style radius grid columns corner radius provider chips recent searches sort filter badges live typing"
+        "search screen preview bar style radius grid columns corner radius provider chips recent searches suggestions sort filter badges live typing"
     ),
     Library(
         "Personalize",
         "Library Screen",
-        "Live preview, grid/list layout, tabs & badges",
+        "Layout mode, default tab, counts & badges",
         Icons.Rounded.Bookmark,
         "library screen saved history downloads preview grid list layout columns corner radius tab counts sort row badges"
     ),
@@ -368,7 +375,37 @@ private val ALL_SETTING_ENTRIES = listOf(
     // About & Account
     SettingSearchEntry("App Update & What's New", SettingsSection.About, "update apk version check whats new changelog release notes", "App Update"),
     SettingSearchEntry("Backup, Sync & Export / Import", SettingsSection.About, "sync export import backup file auto sync", "Account & Cloud Sync"),
-    SettingSearchEntry("Legal, Licenses & Credits", SettingsSection.About, "licenses terms privacy policy about credits", "Legal & Credits")
+    SettingSearchEntry("Legal, Licenses & Credits", SettingsSection.About, "licenses terms privacy policy about credits", "Legal & Credits"),
+    // Motion & Haptics (Zangetsu / handset-store)
+    SettingSearchEntry("Reduced Motion & Instant Transitions", SettingsSection.Appearance, "reduced motion accessibility snap animations disable", "Motion & Tactility"),
+    SettingSearchEntry("Staggered List Animations", SettingsSection.Appearance, "stagger list reveal entrance animation cards", "Motion & Tactility"),
+    SettingSearchEntry("Global Haptic Feedback", SettingsSection.Appearance, "haptic vibration feedback tactile touch", "Motion & Tactility"),
+    SettingSearchEntry("Progressive Status-Bar Blur", SettingsSection.Appearance, "status bar progressive blur haze top edge frost", "Motion & Tactility"),
+    // Details & Episodes (Euthopiar / Zangetsu / streamlah)
+    SettingSearchEntry("Details Page Layout Style", SettingsSection.Details, "details layout classic poster ledger key art stage", "Layout & Presentation"),
+    SettingSearchEntry("Episode List Orientation", SettingsSection.Details, "episode layout vertical horizontal carousel cards", "Episodes & Spoilers"),
+    SettingSearchEntry("Reverse Episode Order by Default", SettingsSection.Details, "reverse episodes newest first default sort", "Episodes & Spoilers"),
+    SettingSearchEntry("Open Series on Episodes Tab", SettingsSection.Details, "open details episodes tab default", "Episodes & Spoilers"),
+    SettingSearchEntry("Hide Unwatched Episode Spoilers", SettingsSection.Details, "hide spoilers blur thumbnail plot unwatched episodes", "Episodes & Spoilers"),
+    // Home Discovery & Search
+    SettingSearchEntry("Content Discovery Region", SettingsSection.Home, "content region country locale india us uk japan korea global", "Discovery & Region"),
+    SettingSearchEntry("Search Suggestions & History Chips", SettingsSection.Search, "search suggestions history chips recent toggle", "Suggestions & Discovery"),
+    // Advanced Player Controls (streamlah / Euthopiar)
+    SettingSearchEntry("Skip Intro Button Duration", SettingsSection.Player, "skip intro opening op seconds button", "Smart Playback Controls"),
+    SettingSearchEntry("Hold-to-Boost Playback Speed", SettingsSection.Player, "hold long press boost speed 2x 1.5x 2.5x 3x", "Smart Playback Controls"),
+    SettingSearchEntry("End-Time Finish Clock", SettingsSection.Player, "end time clock finish ends at hh:mm duration", "Smart Playback Controls"),
+    SettingSearchEntry("Pause Details Overlay Card", SettingsSection.Player, "pause details overlay title episode delay", "Smart Playback Controls"),
+    SettingSearchEntry("Still Watching Prompt", SettingsSection.Player, "still watching prompt binge episode limit", "Smart Playback Controls"),
+    SettingSearchEntry("Skip Filler & Recap Episodes", SettingsSection.Player, "skip filler recap anime episodes next", "Smart Playback Controls"),
+    SettingSearchEntry("Remember Player Brightness (2h)", SettingsSection.Player, "remember brightness override memory two hours", "Smart Playback Controls"),
+    SettingSearchEntry("Dialogue Volume Boost", SettingsSection.Player, "volume boost loudness enhancer audio gain", "Smart Playback Controls"),
+    SettingSearchEntry("Auto-Skip Outro Window", SettingsSection.Player, "auto skip outro up next countdown seconds", "Smart Playback Controls"),
+    SettingSearchEntry("Rewind Back-Buffer Duration", SettingsSection.Player, "rewind back buffer duration seconds instant seek", "Smart Playback Controls"),
+    SettingSearchEntry("Show Raw Provider Stream Names", SettingsSection.Player, "raw stream names unformatted provider filename", "Smart Playback Controls"),
+    // Caption Studio (Euthopiar)
+    SettingSearchEntry("Caption Studio Font & Styling", SettingsSection.SubtitlesAudio, "subtitle font sans display mono serif bold edge shadow raised depressed position top elevated", "Caption Studio"),
+    // Concurrent Downloads (Zangetsu / streamlah)
+    SettingSearchEntry("Max Concurrent Downloads", SettingsSection.Downloads, "max concurrent parallel downloads queue limit", "Download Queue")
 )
 
 private data class ConfirmAction(
@@ -950,8 +987,8 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                             com.scold.app.ui.components.LiquidGlassPanel(
-                                shape = RoundedCornerShape(24.dp),
-                                cornerRadiusForSheen = 24.dp,
+                                shape = RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius),
+                                cornerRadiusForSheen = com.scold.app.ui.theme.ScoldDimens.CardRadius,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column {
@@ -961,6 +998,7 @@ fun SettingsScreen(
                                             SettingsSection.Appearance -> state.settings.uiSurfaceStyle
                                             SettingsSection.Dock -> state.settings.dockStyle
                                             SettingsSection.Home -> state.settings.homeHeroStyle
+                                            SettingsSection.Details -> state.settings.streamingPrefs.detailsLayoutStyle
                                             SettingsSection.Search -> state.settings.searchBarStyle
                                             SettingsSection.Library -> state.settings.libraryLayoutMode
                                             SettingsSection.Player -> state.settings.playerLayoutStyle
@@ -1128,54 +1166,320 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     when (section) {
-                        SettingsSection.Appearance -> item {
-                            val popularArtUrls = remember(state.heroItems, state.homeSections) {
-                                (state.heroItems + state.homeSections.flatMap { it.items })
-                                    .mapNotNull { it.backgroundUrl?.takeIf { u -> u.isNotBlank() } ?: it.posterUrl?.takeIf { u -> u.isNotBlank() } }
-                                    .distinct()
-                                    .take(20)
+                        SettingsSection.Appearance -> {
+                            item {
+                                val popularArtUrls = remember(state.heroItems, state.homeSections) {
+                                    (state.heroItems + state.homeSections.flatMap { it.items })
+                                        .mapNotNull { it.backgroundUrl?.takeIf { u -> u.isNotBlank() } ?: it.posterUrl?.takeIf { u -> u.isNotBlank() } }
+                                        .distinct()
+                                        .take(20)
+                                }
+                                AppearanceSectionContent(state.settings, popularArtUrls, onUpdateSettings, onPreviewStartupAnimation)
                             }
-                            AppearanceSectionContent(state.settings, popularArtUrls, onUpdateSettings, onPreviewStartupAnimation)
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Motion & Tactility") {
+                                    ToggleRow(
+                                        "Reduced Motion",
+                                        "Replace elastic spring animations with instant, accessible transitions.",
+                                        p.reducedMotion
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(reducedMotion = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Staggered List Animations",
+                                        "Smoothly cascade rows and posters into view as screens open.",
+                                        p.listStaggerAnimations
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(listStaggerAnimations = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Global Haptic Feedback",
+                                        "Tactile micro-ticks on buttons, segmented capsules, and toggles.",
+                                        p.hapticFeedbackEnabled
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(hapticFeedbackEnabled = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Progressive Status-Bar Blur",
+                                        "Apply a soft frosted edge blur behind the top status bar while scrolling.",
+                                        p.showStatusBarProgressiveBlur
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(showStatusBarProgressiveBlur = v)) } }
+                                }
+                            }
                         }
                         SettingsSection.Dock -> item {
                             DockSectionContent(state.settings, onUpdateSettings)
                         }
-                        SettingsSection.Player -> item {
-                            VideoPlayerSectionContent(
-                                s = state.settings,
-                                savedMediaSourceCount = state.mediaSources.size,
-                                onUpdate = onUpdateSettings,
-                                onResetPreferredSource = onResetPreferredSource
-                            )
+                        SettingsSection.Player -> {
+                            item {
+                                VideoPlayerSectionContent(
+                                    s = state.settings,
+                                    savedMediaSourceCount = state.mediaSources.size,
+                                    onUpdate = onUpdateSettings,
+                                    onResetPreferredSource = onResetPreferredSource
+                                )
+                            }
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Smart Playback Controls") {
+                                    ChipSelector(
+                                        "Skip Intro Jump",
+                                        listOf("Off", "60s", "85s", "90s", "120s"),
+                                        if (p.skipIntroSeconds == 0) "Off" else "${p.skipIntroSeconds}s"
+                                    ) { v ->
+                                        val sec = if (v == "Off") 0 else v.removeSuffix("s").toIntOrNull() ?: 85
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(skipIntroSeconds = sec)) }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    ToggleRow(
+                                        "Hold-to-Boost Speed",
+                                        "Press and hold the video surface to temporarily speed up playback.",
+                                        p.holdToBoostSpeed
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(holdToBoostSpeed = v)) } }
+                                    if (p.holdToBoostSpeed) {
+                                        Spacer(Modifier.height(6.dp))
+                                        ChipSelector(
+                                            "Boost Multiplier",
+                                            listOf("1.5x", "2.0x", "2.5x", "3.0x"),
+                                            "${"%.1f".format(p.boostSpeedMultiplier)}x"
+                                        ) { v ->
+                                            val mult = v.removeSuffix("x").toFloatOrNull() ?: 2.0f
+                                            onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(boostSpeedMultiplier = mult)) }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "End-Time Finish Clock",
+                                        "Display the exact clock time playback finishes (e.g. Ends 22:45).",
+                                        p.showEndTimeClock
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(showEndTimeClock = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Pause Details Overlay",
+                                        "Show a clean title and progress card after pausing playback.",
+                                        p.showPauseDetailsOverlay
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(showPauseDetailsOverlay = v)) } }
+                                    if (p.showPauseDetailsOverlay) {
+                                        Spacer(Modifier.height(6.dp))
+                                        ChipSelector(
+                                            "Pause Card Delay",
+                                            listOf("1s", "2s", "3s", "5s"),
+                                            "${p.pauseDetailsDelaySeconds}s"
+                                        ) { v ->
+                                            val sec = v.removeSuffix("s").toIntOrNull() ?: 3
+                                            onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(pauseDetailsDelaySeconds = sec)) }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ChipSelector(
+                                        "Auto-Skip Outro Window",
+                                        listOf("Off", "30s", "60s", "90s"),
+                                        if (p.autoSkipOutroSeconds == 0) "Off" else "${p.autoSkipOutroSeconds}s"
+                                    ) { v ->
+                                        val sec = if (v == "Off") 0 else v.removeSuffix("s").toIntOrNull() ?: 0
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(autoSkipOutroSeconds = sec)) }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    ChipSelector(
+                                        "Still Watching Prompt",
+                                        listOf("Off", "3 eps", "5 eps", "8 eps"),
+                                        if (p.stillWatchingPromptEpisodes == 0) "Off" else "${p.stillWatchingPromptEpisodes} eps"
+                                    ) { v ->
+                                        val cnt = if (v == "Off") 0 else v.removeSuffix(" eps").toIntOrNull() ?: 0
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(stillWatchingPromptEpisodes = cnt)) }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    ToggleRow(
+                                        "Skip Filler & Recap Episodes",
+                                        "Jump past episodes labeled filler or recap when advancing automatically.",
+                                        p.skipFillerEpisodes
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(skipFillerEpisodes = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Remember Brightness (2 Hours)",
+                                        "Restore your last player screen brightness when opening another video soon.",
+                                        p.rememberBrightnessOverride
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(rememberBrightnessOverride = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Dialogue Volume Boost",
+                                        "Apply subtle hardware loudness enhancement for quiet streams.",
+                                        p.playerDefaultVolumeBoost
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(playerDefaultVolumeBoost = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Show Raw Stream Names",
+                                        "Display unmodified filenames from providers inside the player sidebar.",
+                                        p.showStreamRawNames
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(showStreamRawNames = v)) } }
+                                    Spacer(Modifier.height(10.dp))
+                                    ChipSelector(
+                                        "Rewind Back-Buffer",
+                                        listOf("10s", "30s", "60s", "120s"),
+                                        "${p.rewindBufferSeconds}s"
+                                    ) { v ->
+                                        val sec = v.removeSuffix("s").toIntOrNull() ?: 30
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(rewindBufferSeconds = sec)) }
+                                    }
+                                }
+                            }
                         }
                         SettingsSection.Streaming -> item {
                             StreamingSectionContent(state.settings, onUpdateSettings)
                         }
-                        SettingsSection.Downloads -> item {
-                            DownloadsSectionContent(
-                                state = state,
-                                onUpdateSettings = onUpdateSettings,
-                                onClearDownloads = {
-                                    pendingConfirm = ConfirmAction(
-                                        "Clear all downloads?",
-                                        "This permanently deletes all downloaded movies and episodes (${formatBytes(state.downloadStorageBytes)}) from this device.",
-                                        "Delete All",
-                                        onClearAllDownloads
+                        SettingsSection.Downloads -> {
+                            item {
+                                DownloadsSectionContent(
+                                    state = state,
+                                    onUpdateSettings = onUpdateSettings,
+                                    onClearDownloads = {
+                                        pendingConfirm = ConfirmAction(
+                                            "Clear all downloads?",
+                                            "This permanently deletes all downloaded movies and episodes (${formatBytes(state.downloadStorageBytes)}) from this device.",
+                                            "Delete All",
+                                            onClearAllDownloads
+                                        )
+                                    }
+                                )
+                            }
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Download Queue") {
+                                    ChipSelector(
+                                        "Max Concurrent Downloads",
+                                        listOf("1", "2", "3", "4"),
+                                        "${p.maxConcurrentDownloads}"
+                                    ) { v ->
+                                        val cnt = v.toIntOrNull() ?: 2
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(maxConcurrentDownloads = cnt)) }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "Additional episodes wait in queue and start automatically as active downloads finish.",
+                                        style = com.scold.app.ui.theme.ScoldType.BodySmall,
+                                        color = ScoldColors.TextSecondary
                                     )
                                 }
-                            )
+                            }
                         }
-                        SettingsSection.Home -> item {
-                            HomeScreenSectionContent(state.settings, state.activeProviders, onUpdateSettings)
+                        SettingsSection.Home -> {
+                            item {
+                                HomeScreenSectionContent(state.settings, state.activeProviders, onUpdateSettings)
+                            }
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Discovery & Region") {
+                                    ChipSelector(
+                                        "Content Region",
+                                        listOf("Auto", "IN", "US", "GB", "JP", "KR", "GLOBAL"),
+                                        p.contentRegion
+                                    ) { v ->
+                                        onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(contentRegion = v)) }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "Tailors catalog metadata preferences for your region without restricting installed sources.",
+                                        style = com.scold.app.ui.theme.ScoldType.BodySmall,
+                                        color = ScoldColors.TextSecondary
+                                    )
+                                }
+                            }
                         }
-                        SettingsSection.Search -> item {
-                            SearchScreenSectionContent(state.settings, onUpdateSettings)
+                        SettingsSection.Details -> item {
+                            val p = state.settings.streamingPrefs
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                SettingsCard("Layout & Presentation") {
+                                    ChipSelector(
+                                        "Details Layout Preset",
+                                        listOf("Poster Ledger", "Classic", "Key-Art Stage"),
+                                        p.detailsLayoutStyle
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(detailsLayoutStyle = v)) } }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "Poster Ledger matches the sleek Hardware UI metric ledger and 4-column quick action grid.",
+                                        style = com.scold.app.ui.theme.ScoldType.BodySmall,
+                                        color = ScoldColors.TextSecondary
+                                    )
+                                }
+                                SettingsCard("Episodes & Spoilers") {
+                                    ChipSelector(
+                                        "Episode Orientation",
+                                        listOf("Vertical", "Horizontal"),
+                                        p.episodeLayoutStyle
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(episodeLayoutStyle = v)) } }
+                                    Spacer(Modifier.height(8.dp))
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Reverse Episodes by Default",
+                                        "List the newest episodes first whenever opening a series.",
+                                        p.reverseEpisodesDefault
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(reverseEpisodesDefault = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Open Series on Episodes Tab",
+                                        "Jump directly to the Episodes tab instead of Overview for TV shows.",
+                                        p.openDetailsOnEpisodes
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(openDetailsOnEpisodes = v)) } }
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Hide Unwatched Spoilers",
+                                        "Blur thumbnails and hide plot summaries for episodes you have not finished.",
+                                        p.hideSpoilers
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(hideSpoilers = v)) } }
+                                }
+                            }
+                        }
+                        SettingsSection.Search -> {
+                            item {
+                                SearchScreenSectionContent(state.settings, onUpdateSettings)
+                            }
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Suggestions & Discovery") {
+                                    ToggleRow(
+                                        "Search Suggestions & History",
+                                        "Show recent queries and quick discovery chips before typing.",
+                                        p.searchSuggestionsEnabled
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(searchSuggestionsEnabled = v)) } }
+                                }
+                            }
                         }
                         SettingsSection.Library -> item {
                             LibraryScreenSectionContent(state.settings, onUpdateSettings)
                         }
-                        SettingsSection.SubtitlesAudio -> item {
-                            SubtitlesAudioSectionContent(state.settings, onUpdateSettings)
+                        SettingsSection.SubtitlesAudio -> {
+                            item {
+                                SubtitlesAudioSectionContent(state.settings, onUpdateSettings)
+                            }
+                            item {
+                                val p = state.settings.streamingPrefs
+                                SettingsCard("Caption Studio") {
+                                    ChipSelector(
+                                        "Font Family",
+                                        listOf("Sans", "Display", "Mono", "Serif"),
+                                        p.subtitleFontStyle
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(subtitleFontStyle = v)) } }
+                                    Spacer(Modifier.height(10.dp))
+                                    ChipSelector(
+                                        "Edge Style",
+                                        listOf("None", "Outline", "Drop Shadow", "Raised", "Depressed"),
+                                        p.subtitleEdgeStyle
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(subtitleEdgeStyle = v)) } }
+                                    Spacer(Modifier.height(10.dp))
+                                    ChipSelector(
+                                        "Vertical Position",
+                                        listOf("Bottom", "Elevated", "Top"),
+                                        p.subtitleVerticalPosition
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(subtitleVerticalPosition = v)) } }
+                                    Spacer(Modifier.height(8.dp))
+                                    HorizontalDivider(color = ScoldColors.Border.copy(alpha = 0.25f), thickness = 0.6.dp)
+                                    ToggleRow(
+                                        "Bold Subtitles",
+                                        "Render captions with heavier stroke weight for bright scenes.",
+                                        p.subtitleBold
+                                    ) { v -> onUpdateSettings { it.copy(streamingPrefs = it.streamingPrefs.copy(subtitleBold = v)) } }
+                                }
+                            }
                         }
                         SettingsSection.Privacy -> item {
                             PrivacySectionContent(
@@ -6062,10 +6366,10 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
         }
     }
 
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius)
     com.scold.app.ui.components.LiquidGlassPanel(
         shape = cardShape,
-        cornerRadiusForSheen = 24.dp,
+        cornerRadiusForSheen = com.scold.app.ui.theme.ScoldDimens.CardRadius,
         modifier = Modifier
             .fillMaxWidth()
             .bringIntoViewRequester(requester)
@@ -6077,9 +6381,8 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 title.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = ScoldColors.CrimsonBright,
-                letterSpacing = 1.sp
+                style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                color = ScoldColors.CrimsonBright
             )
             Spacer(Modifier.height(10.dp))
             content()
@@ -6098,23 +6401,18 @@ private fun ToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 5.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            Text(title, style = com.scold.app.ui.theme.ScoldType.CardTitle.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), color = ScoldColors.TextPrimary)
+            Spacer(Modifier.height(1.dp))
+            Text(subtitle, style = com.scold.app.ui.theme.ScoldType.BodySmall.copy(fontSize = 12.sp), color = ScoldColors.TextSecondary)
         }
-        Switch(
+        com.scold.app.ui.components.ScoldLiquidToggle(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = ScoldColors.Background,
-                checkedTrackColor = ScoldColors.TextPrimary,
-                uncheckedThumbColor = ScoldColors.TextSecondary,
-                uncheckedTrackColor = ScoldColors.SurfaceElevated
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }

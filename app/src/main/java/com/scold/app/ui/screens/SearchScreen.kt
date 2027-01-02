@@ -379,7 +379,7 @@ fun SearchScreen(
             Column(modifier = Modifier.fillMaxSize()) {
             Spacer(Modifier.height(10.dp))
 
-            // Header: Title + Source Count + Detailed Sort & Filter Button
+            // Handset-store Header: Title + Source Count + Sort & Filter Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -391,10 +391,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         "Search",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.6).sp
-                        ),
+                        style = com.scold.app.ui.theme.ScoldType.HeroTotal,
                         color = ScoldColors.TextPrimary
                     )
                     if (s.searchShowSourceBadge && state.activeProviders.isNotEmpty()) {
@@ -402,13 +399,12 @@ fun SearchScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(ScoldColors.CrimsonSoft)
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "${state.activeProviders.size} source${if (state.activeProviders.size == 1) "" else "s"}",
-                                color = ScoldColors.CrimsonBright,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "${state.activeProviders.size}",
+                                style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontWeight = FontWeight.Bold),
+                                color = ScoldColors.CrimsonBright
                             )
                         }
                     }
@@ -416,37 +412,13 @@ fun SearchScreen(
 
                 // Detailed Sorting & Filtering Pill Button
                 if (s.searchShowSortButton) {
-                    LiquidGlassPill(
-                        selected = activeFilterCount > 0 || sortPanelOpen,
-                        accentColor = ScoldColors.Crimson,
-                        onClick = { sortPanelOpen = true }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Sort and filter",
-                                tint = when {
-                                    activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                    activeFilterCount > 0 -> ScoldColors.CrimsonBright
-                                    else -> ScoldColors.TextPrimary
-                                },
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Text(
-                                text = if (activeFilterCount > 0) "Sort • $activeFilterCount" else "Sort & Filter",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = when {
-                                    activeFilterCount > 0 && ScoldColors.surfaceStyle == "Solid" -> Color.White
-                                    else -> ScoldColors.TextPrimary
-                                }
-                            )
-                        }
-                    }
+                    com.scold.app.ui.components.ScoldPillButton(
+                        label = if (activeFilterCount > 0) "Filter · $activeFilterCount" else "Sort & Filter",
+                        icon = com.scold.app.ui.theme.ScoldIconKind.SLIDERS,
+                        filled = activeFilterCount > 0 || sortPanelOpen,
+                        onClick = { sortPanelOpen = true },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                    )
                 }
             }
 
@@ -462,18 +434,17 @@ fun SearchScreen(
                     placeholder = {
                         Text(
                             "Search movies, series, anime, live…",
+                            style = com.scold.app.ui.theme.ScoldType.Body,
                             color = ScoldColors.TextMuted,
-                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     leadingIcon = {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
+                        com.scold.app.ui.theme.ScoldIcon(
+                            kind = com.scold.app.ui.theme.ScoldIconKind.SEARCH,
                             tint = if (isFieldFocused) ScoldColors.CrimsonBright else ScoldColors.TextSecondary,
-                            modifier = Modifier.size(21.dp)
+                            size = 19.dp
                         )
                     },
                     trailingIcon = {
@@ -491,23 +462,20 @@ fun SearchScreen(
                                     onClick = { onQueryChange("") },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = "Clear",
+                                    com.scold.app.ui.theme.ScoldIcon(
+                                        kind = com.scold.app.ui.theme.ScoldIconKind.CLOSE,
                                         tint = ScoldColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        size = 17.dp
                                     )
                                 }
-                                // Clean icon-only submit arrow matching Close icon (no background circle)
                                 IconButton(
                                     onClick = onSubmitSearch,
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Search",
+                                    com.scold.app.ui.theme.ScoldIcon(
+                                        kind = com.scold.app.ui.theme.ScoldIconKind.CHEVRON_RIGHT,
                                         tint = ScoldColors.TextPrimary,
-                                        modifier = Modifier.size(19.dp)
+                                        size = 18.dp
                                     )
                                 }
                             }
@@ -635,7 +603,7 @@ fun SearchScreen(
             }
 
             // Compact Recent Searches Strip (when blank query & recents exist)
-            if (s.searchShowRecentChips && !isQueryMode && state.recentSearches.isNotEmpty()) {
+            if (s.searchShowRecentChips && s.streamingPrefs.searchSuggestionsEnabled && !isQueryMode && state.recentSearches.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

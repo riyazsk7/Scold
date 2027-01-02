@@ -261,7 +261,8 @@ internal fun PlayerSidebarOverlay(
     onChangeResizeMode: (Int) -> Unit,
     onOpenExternal: (StreamSource) -> Unit,
     onRetryStream: () -> Unit,
-    onReloadSources: () -> Unit = {}
+    onReloadSources: () -> Unit = {},
+    showStreamRawNames: Boolean = false
 ) {
     val isLight = ScoldColors.isLightMode
     val surfaceStyle = ScoldColors.surfaceStyle
@@ -1018,6 +1019,7 @@ internal fun PlayerSidebarOverlay(
                                                             stream = stream,
                                                             resolvedSize = resolvedSize,
                                                             selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
+                                                            showRawName = showStreamRawNames,
                                                             onClick = { onSelectSource(indexed.index, stream) }
                                                         )
                                                     }
@@ -1037,6 +1039,7 @@ internal fun PlayerSidebarOverlay(
                                                         stream = stream,
                                                         resolvedSize = resolvedSize,
                                                         selected = hasSelectionActive && !isSourcesLoading && indexed.index == activeStreamIndex,
+                                                        showRawName = showStreamRawNames,
                                                         onClick = { onSelectSource(indexed.index, stream) }
                                                     )
                                                 }
@@ -1304,6 +1307,7 @@ private fun ModernSourceCard(
     stream: StreamSource,
     resolvedSize: String,
     selected: Boolean,
+    showRawName: Boolean = false,
     onClick: () -> Unit
 ) {
     val isLight = ScoldColors.isLightMode
@@ -1375,11 +1379,13 @@ private fun ModernSourceCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = cleanServerTitle(stream),
+                    text = if (showRawName) stream.name.ifBlank { stream.source } else cleanServerTitle(stream),
                     color = textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
+                    style = com.scold.app.ui.theme.ScoldType.TileLabel.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                    ),
+                    maxLines = if (showRawName) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
 

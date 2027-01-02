@@ -351,5 +351,28 @@ class ScoldFixesTest {
         assertEquals("S1 E3", realCode)
         assertEquals("Past and Present", realTitle)
     }
+
+    @Test
+    fun v332_streamingExtraSettingsDefaultsAndCtorSafety() {
+        val settings = com.scold.app.data.model.ScoldSettings()
+        val extra = settings.streamingPrefs
+        assertEquals(85, extra.skipIntroSeconds)
+        assertTrue(extra.holdToBoostSpeed)
+        assertEquals(2.0f, extra.boostSpeedMultiplier, 0.001f)
+        assertTrue(extra.showEndTimeClock)
+        assertTrue(extra.showPauseDetailsOverlay)
+        assertEquals(30, extra.rewindBufferSeconds)
+        assertEquals("Sans", extra.subtitleFontStyle)
+        assertEquals("Outline", extra.subtitleEdgeStyle)
+        assertEquals("Bottom", extra.subtitleVerticalPosition)
+        assertEquals("Poster Ledger", extra.detailsLayoutStyle)
+        assertEquals("Vertical", extra.episodeLayoutStyle)
+        assertEquals(2, extra.maxConcurrentDownloads)
+        assertFalse(extra.reducedMotion)
+        assertTrue(extra.listStaggerAnimations)
+        assertTrue(extra.hapticFeedbackEnabled)
+        assertTrue(extra.showStatusBarProgressiveBlur)
+        assertFalse(extra.hideSpoilers)
+    }
 }
 

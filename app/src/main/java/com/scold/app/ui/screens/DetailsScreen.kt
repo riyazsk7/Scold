@@ -113,6 +113,7 @@ import com.scold.app.data.model.CastMember
 import com.scold.app.data.model.EpisodeItem
 import com.scold.app.data.model.MediaDetails
 import com.scold.app.data.model.MediaItem
+import com.scold.app.ui.components.liquidPress
 import com.scold.app.data.model.StreamSource
 import com.scold.app.ui.components.GlassCircleButton
 import com.scold.app.ui.components.LiquidAtmosphereBackdrop
@@ -312,7 +313,9 @@ fun DetailsOverlay(
                 var selectedSeason by remember(seasons) {
                     mutableIntStateOf(cwItem?.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1)
                 }
-                var reverseEpisodes by remember { mutableStateOf(false) }
+                var reverseEpisodes by remember(details.url, state.settings.streamingPrefs.reverseEpisodesDefault) {
+                    mutableStateOf(state.settings.streamingPrefs.reverseEpisodesDefault)
+                }
                 var plotExpanded by remember(details.url) { mutableStateOf(false) }
 
                 val relatedPool = remember(state.relatedItems, details.recommendations) {
@@ -327,8 +330,9 @@ fun DetailsOverlay(
                     }
                 }
                 var userSelectedTab by remember(details.url) { mutableStateOf(false) }
-                var activeTabIndex by remember(details.url) {
-                    mutableIntStateOf(if (hasEpisodes) 1 else 0)
+                val preferEpisodesFirst = hasEpisodes && state.settings.streamingPrefs.openDetailsOnEpisodes
+                var activeTabIndex by remember(details.url, preferEpisodesFirst) {
+                    mutableIntStateOf(if (preferEpisodesFirst) 1 else 0)
                 }
                 LaunchedEffect(listState, activeTabIndex, tabs, state.hasMoreRelated, state.isLoadingMoreRelated, state.isLoadingRelated) {
                     snapshotFlow {
@@ -345,8 +349,8 @@ fun DetailsOverlay(
                             }
                         }
                 }
-                LaunchedEffect(hasEpisodes, tabs.size) {
-                    if (!userSelectedTab && hasEpisodes) {
+                LaunchedEffect(hasEpisodes, tabs.size, preferEpisodesFirst) {
+                    if (!userSelectedTab && preferEpisodesFirst) {
                         val epIdx = tabs.indexOf("Episodes")
                         if (epIdx >= 0) activeTabIndex = epIdx
                     } else if (activeTabIndex >= tabs.size) {
@@ -719,61 +723,24 @@ fun DetailsOverlay(
                                 add(Triple(Icons.Rounded.Schedule, "Soon", "Status"))
                             }
                         }
-                        if (statItems.size >= 2) {
-                            LiquidGlassPanel(
-                                shape = RoundedCornerShape(22.dp),
-                                cornerRadiusForSheen = 22.dp,
-                                elevated = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 13.dp, horizontal = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    statItems.take(4).forEachIndexed { idx, (icon, value, label) ->
-                                        if (idx > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(0.7.dp)
-                                                    .height(26.dp)
-                                                    .background(ScoldColors.GlassBorder)
-                                            )
-                                        }
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    icon,
-                                                    contentDescription = null,
-                                                    tint = if (label == "Rating") ScoldColors.Gold else ScoldColors.CrimsonBright,
-                                                    modifier = Modifier.size(13.5.dp)
-                                                )
-                                                Text(
-                                                    text = value,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = ScoldColors.TextPrimary
-                                                )
-                                            }
-                                            Text(
-                                                text = label,
-                                                fontSize = 10.sp,
-                                                color = ScoldColors.TextMuted
-                                            )
-                                        }
-                                    }
-                                }
+                        val layoutPreset = state.settings.streamingPrefs.detailsLayoutStyle
+                        if (statItems.size >= 2 && layoutPreset != "Classic") {
+                            val scoldFacts = statItems.take(4).map { (_, value, label) ->
+                                com.scold.app.ui.components.ScoldFact(
+                                    label = label,
+                                    value = value,
+                                    icon = if (label == "Rating") com.scold.app.ui.theme.ScoldIconKind.STAR else null
+                                )
                             }
+                            com.scold.app.ui.components.ScoldFactStrip(
+                                facts = scoldFacts,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = if (layoutPreset == "Key-Art Stage") 14.dp else 8.dp,
+                                    bottom = if (layoutPreset == "Key-Art Stage") 14.dp else 10.dp
+                                )
+                            )
                         }
                     }
 
@@ -793,23 +760,17 @@ fun DetailsOverlay(
                                 // Luminous Instant Play / Resume Pill
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .height(52.dp)
+                                        .liquidPress(enabled = true)
                                         .adaptiveShadow(elevation = 12.dp, shape = CircleShape, ambientAlpha = 0.65f, spotAlpha = 0.80f)
                                         .clip(CircleShape)
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(
-                                                    Color.White,
-                                                    Color(0xFFEAEFF7)
-                                                )
+                                                listOf(Color.White, Color(0xFFEAEFF7))
                                             )
                                         )
-                                        .border(
-                                            0.9.dp,
-                                            Color.White.copy(alpha = 0.85f),
-                                            CircleShape
-                                        )
+                                        .border(0.9.dp, Color.White.copy(alpha = 0.85f), CircleShape)
                                         .liquidCombinedClickable(
                                             pressedScale = 0.96f,
                                             haptic = true,
@@ -832,13 +793,12 @@ fun DetailsOverlay(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
+                                        com.scold.app.ui.theme.ScoldIcon(
+                                            kind = com.scold.app.ui.theme.ScoldIconKind.PLAY_FILLED,
                                             tint = Color(0xFF0E1116),
-                                            modifier = Modifier.size(23.dp)
+                                            size = 18.dp
                                         )
                                         Text(
                                             text = when {
@@ -847,57 +807,56 @@ fun DetailsOverlay(
                                                 primaryEp != null -> "Play S${primaryEp.season} E${primaryEp.episode}"
                                                 else -> "Watch Now"
                                             },
-                                            color = Color(0xFF0E1116),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.5.sp
+                                            style = com.scold.app.ui.theme.ScoldType.CardTitle.copy(fontSize = 15.5.sp),
+                                            color = Color(0xFF0E1116)
                                         )
                                     }
                                 }
-
-                                GlassCircleButton(
-                                    icon = Icons.Rounded.Tune,
-                                    contentDescription = "Choose Source",
-                                    onClick = {
-                                        if (!primaryData.isNullOrBlank()) {
-                                            onPlayClicked(details, primaryData, primaryEp, false, true)
-                                        } else {
-                                            onTriggerPrimaryAction(mediaItem, false, true)
-                                        }
-                                    },
-                                    size = 52.dp,
-                                    iconSize = 20.dp,
-                                    tint = Color.White,
-                                    containerColor = ScoldColors.SurfaceElevated
-                                )
-
-                                GlassCircleButton(
-                                    icon = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
-                                    contentDescription = if (inMyList) "Saved" else "Add to List",
-                                    onClick = { onToggleMyList(mediaItem) },
-                                    size = 52.dp,
-                                    iconSize = 22.dp,
-                                    tint = if (inMyList) ScoldColors.CrimsonBright else Color.White,
-                                    containerColor = if (inMyList) ScoldColors.CrimsonSoft else ScoldColors.SurfaceElevated
-                                )
-
-                                GlassCircleButton(
-                                    icon = Icons.Rounded.Download,
-                                    contentDescription = "Download",
-                                    onClick = {
-                                        if (playableEpisodes.size > 1) {
-                                            showBatchDownloadSheet = true
-                                        } else if (!primaryData.isNullOrBlank()) {
-                                            onPlayClicked(details, primaryData, primaryEp, true, false)
-                                        } else {
-                                            onTriggerPrimaryAction(mediaItem, true, false)
-                                        }
-                                    },
-                                    size = 52.dp,
-                                    iconSize = 21.dp,
-                                    tint = Color.White,
-                                    containerColor = ScoldColors.SurfaceElevated
-                                )
                             }
+
+                            // Handset-store 4-column quick action tile grid
+                            com.scold.app.ui.components.ScoldActionTileGrid(
+                                actions = listOf(
+                                    com.scold.app.ui.components.ScoldTileAction(
+                                        label = "Sources",
+                                        icon = com.scold.app.ui.theme.ScoldIconKind.SOURCES,
+                                        onClick = {
+                                            if (!primaryData.isNullOrBlank()) {
+                                                onPlayClicked(details, primaryData, primaryEp, false, true)
+                                            } else {
+                                                onTriggerPrimaryAction(mediaItem, false, true)
+                                            }
+                                        }
+                                    ),
+                                    com.scold.app.ui.components.ScoldTileAction(
+                                        label = if (inMyList) "Saved" else "Save",
+                                        icon = if (inMyList) com.scold.app.ui.theme.ScoldIconKind.BOOKMARK_FILLED else com.scold.app.ui.theme.ScoldIconKind.BOOKMARK,
+                                        active = inMyList,
+                                        onClick = { onToggleMyList(mediaItem) }
+                                    ),
+                                    com.scold.app.ui.components.ScoldTileAction(
+                                        label = "Download",
+                                        icon = com.scold.app.ui.theme.ScoldIconKind.DOWNLOAD,
+                                        onClick = {
+                                            if (playableEpisodes.size > 1) {
+                                                showBatchDownloadSheet = true
+                                            } else if (!primaryData.isNullOrBlank()) {
+                                                onPlayClicked(details, primaryData, primaryEp, true, false)
+                                            } else {
+                                                onTriggerPrimaryAction(mediaItem, true, false)
+                                            }
+                                        }
+                                    ),
+                                    com.scold.app.ui.components.ScoldTileAction(
+                                        label = "Switch",
+                                        icon = com.scold.app.ui.theme.ScoldIconKind.REFRESH,
+                                        onClick = {
+                                            onSwitchProviderSearch(details.title, "All")
+                                        }
+                                    )
+                                ),
+                                perRow = 4
+                            )
 
                             if (cwItem != null && cwItem.durationMs > 0L) {
                                 Row(
@@ -1493,30 +1452,68 @@ fun DetailsOverlay(
                                 }
                             }
 
-                            itemsIndexed(
-                                visibleEpisodes,
-                                key = { idx, it -> "${idx}_${it.season}_${it.episode}_${it.data}" }
-                            ) { _, ep ->
-                                val epKey = com.scold.app.data.model.episodeProgressKey(
-                                    mediaId = mediaId,
-                                    episodeData = ep.data,
-                                    season = ep.season,
-                                    episode = ep.episode
-                                )
-                                val epProgress = state.episodeProgress[epKey]?.progress
-                                    ?: if (cwItem != null &&
-                                        cwItem.season == ep.season &&
-                                        cwItem.episode == ep.episode &&
-                                        cwItem.episodeData == ep.data
-                                    ) cwItem.progress else 0f
-                                EpisodeCard(
-                                    episode = ep,
-                                    fallbackPoster = details.backgroundUrl ?: details.posterUrl,
-                                    headers = details.posterHeaders,
-                                    progress = epProgress,
-                                    onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
-                                    onDownload = { onPlayClicked(details, ep.data, ep, true, false) }
-                                )
+                            if (state.settings.streamingPrefs.episodeLayoutStyle == "Horizontal") {
+                                item(key = "episodes_horizontal_row") {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        itemsIndexed(
+                                            visibleEpisodes,
+                                            key = { idx, it -> "h_${idx}_${it.season}_${it.episode}_${it.data}" }
+                                        ) { _, ep ->
+                                            val epKey = com.scold.app.data.model.episodeProgressKey(
+                                                mediaId = mediaId,
+                                                episodeData = ep.data,
+                                                season = ep.season,
+                                                episode = ep.episode
+                                            )
+                                            val epProgress = state.episodeProgress[epKey]?.progress
+                                                ?: if (cwItem != null &&
+                                                    cwItem.season == ep.season &&
+                                                    cwItem.episode == ep.episode &&
+                                                    cwItem.episodeData == ep.data
+                                                ) cwItem.progress else 0f
+                                            EpisodeCard(
+                                                episode = ep,
+                                                fallbackPoster = details.backgroundUrl ?: details.posterUrl,
+                                                headers = details.posterHeaders,
+                                                progress = epProgress,
+                                                hideSpoiler = state.settings.streamingPrefs.hideSpoilers && epProgress < 0.85f,
+                                                onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
+                                                onDownload = { onPlayClicked(details, ep.data, ep, true, false) },
+                                                modifier = Modifier.width(292.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                itemsIndexed(
+                                    visibleEpisodes,
+                                    key = { idx, it -> "${idx}_${it.season}_${it.episode}_${it.data}" }
+                                ) { _, ep ->
+                                    val epKey = com.scold.app.data.model.episodeProgressKey(
+                                        mediaId = mediaId,
+                                        episodeData = ep.data,
+                                        season = ep.season,
+                                        episode = ep.episode
+                                    )
+                                    val epProgress = state.episodeProgress[epKey]?.progress
+                                        ?: if (cwItem != null &&
+                                            cwItem.season == ep.season &&
+                                            cwItem.episode == ep.episode &&
+                                            cwItem.episodeData == ep.data
+                                        ) cwItem.progress else 0f
+                                    EpisodeCard(
+                                        episode = ep,
+                                        fallbackPoster = details.backgroundUrl ?: details.posterUrl,
+                                        headers = details.posterHeaders,
+                                        progress = epProgress,
+                                        hideSpoiler = state.settings.streamingPrefs.hideSpoilers && epProgress < 0.85f,
+                                        onPlay = { onPlayClicked(details, ep.data, ep, false, false) },
+                                        onDownload = { onPlayClicked(details, ep.data, ep, true, false) }
+                                    )
+                                }
                             }
                         }
 
@@ -1938,15 +1935,18 @@ private fun EpisodeCard(
     fallbackPoster: String?,
     headers: Map<String, String> = emptyMap(),
     progress: Float,
+    hideSpoiler: Boolean = false,
     onPlay: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     LiquidGlassPanel(
-        shape = RoundedCornerShape(18.dp),
-        cornerRadiusForSheen = 18.dp,
-        modifier = Modifier
+        shape = RoundedCornerShape(com.scold.app.ui.theme.ScoldDimens.CardRadius),
+        cornerRadiusForSheen = com.scold.app.ui.theme.ScoldDimens.CardRadius,
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .padding(horizontal = if (modifier === Modifier) 16.dp else 0.dp, vertical = 5.dp)
+            .liquidPress(enabled = true)
             .liquidClickable(pressedScale = 0.985f, haptic = true, onClick = onPlay)
     ) {
         Row(
@@ -1956,36 +1956,50 @@ private fun EpisodeCard(
         ) {
             Box(
                 modifier = Modifier
-                    .width(128.dp)
+                    .width(124.dp)
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(12.dp))
                     .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
             ) {
-                ScoldImage(
-                    url = episode.posterUrl ?: fallbackPoster,
-                    headers = headers,
-                    contentDescription = episode.name,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x40000000)),
-                    contentAlignment = Alignment.Center
-                ) {
+                if (hideSpoiler) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xDDFFFFFF)),
+                            .fillMaxSize()
+                            .background(ScoldColors.SurfaceElevated),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = "Play",
-                            tint = Color(0xFF07080B),
-                            modifier = Modifier.size(19.dp)
+                        com.scold.app.ui.theme.ScoldIcon(
+                            kind = com.scold.app.ui.theme.ScoldIconKind.EYE_OFF,
+                            tint = ScoldColors.TextMuted,
+                            size = 20.dp
                         )
+                    }
+                } else {
+                    ScoldImage(
+                        url = episode.posterUrl ?: fallbackPoster,
+                        headers = headers,
+                        contentDescription = episode.name,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x40000000)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xDDFFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            com.scold.app.ui.theme.ScoldIcon(
+                                kind = com.scold.app.ui.theme.ScoldIconKind.PLAY_FILLED,
+                                tint = Color(0xFF07080B),
+                                size = 14.dp
+                            )
+                        }
                     }
                 }
                 Surface(
@@ -1997,8 +2011,7 @@ private fun EpisodeCard(
                 ) {
                     Text(
                         "E${episode.episode}",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
@@ -2026,8 +2039,9 @@ private fun EpisodeCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = episode.name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                    text = if (hideSpoiler) "Episode ${episode.episode}" else episode.name,
+                    style = com.scold.app.ui.theme.ScoldType.CardTitle.copy(fontSize = 14.sp),
+                    color = ScoldColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2036,28 +2050,34 @@ private fun EpisodeCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     episode.rating?.let { r ->
-                        Text("★ $r", fontSize = 10.5.sp, color = ScoldColors.Gold, fontWeight = FontWeight.Bold)
+                        Text("★ $r", style = com.scold.app.ui.theme.ScoldType.Telemetry.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = ScoldColors.Gold)
                     }
                     episode.dubStatus?.let { d ->
-                        Text(d, fontSize = 10.5.sp, color = ScoldColors.CrimsonBright, fontWeight = FontWeight.SemiBold)
+                        Text(d, style = com.scold.app.ui.theme.ScoldType.TileLabel.copy(fontSize = 10.5.sp), color = ScoldColors.CrimsonBright)
                     }
                 }
-                if (!episode.description.isNullOrBlank()) {
+                if (!hideSpoiler && !episode.description.isNullOrBlank()) {
                     Text(
                         text = episode.description,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = com.scold.app.ui.theme.ScoldType.BodySmall.copy(fontSize = 11.5.sp),
+                        color = ScoldColors.TextSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                } else if (hideSpoiler) {
+                    Text(
+                        text = "Spoiler hidden",
+                        style = com.scold.app.ui.theme.ScoldType.BodySmall.copy(fontSize = 11.sp),
+                        color = ScoldColors.TextMuted
                     )
                 }
             }
 
             IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Rounded.Download,
-                    contentDescription = "Download episode",
+                com.scold.app.ui.theme.ScoldIcon(
+                    kind = com.scold.app.ui.theme.ScoldIconKind.DOWNLOAD,
                     tint = ScoldColors.TextSecondary,
-                    modifier = Modifier.size(19.dp)
+                    size = 18.dp
                 )
             }
         }

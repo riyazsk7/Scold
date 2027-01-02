@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scold.app.data.model.ScoldSettings
 import com.scold.app.ui.theme.ScoldColors
+import com.scold.app.ui.theme.ScoldIcon
+import com.scold.app.ui.theme.ScoldIconKind
+import com.scold.app.ui.theme.ScoldType
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -65,14 +68,15 @@ data class DockItemSpec(
     val id: String,
     val label: String,
     val icon: ImageVector,
-    val selectedIcon: ImageVector
+    val selectedIcon: ImageVector,
+    val iconKind: ScoldIconKind? = null,
+    val selectedIconKind: ScoldIconKind? = null
 )
 
 /**
- * Ultra-realistic iOS 27-inspired sliding Liquid Glass navigation dock.
- * Supports tap AND horizontal finger-slide with elastic mercury droplet stretch,
- * live refraction specular sheen, haptic ticks, 4 dock styles, 4 indicator styles,
- * 3 sizes, optional labels, custom opacity/radius/border, and Settings gear toggle.
+ * Ultra-realistic handset-store + iOS Liquid Glass sliding navigation dock.
+ * Supports tap AND horizontal finger-slide with elastic droplet stretch,
+ * real-time Haze/AGSL lens refraction, unified ScoldIcons, and haptic ticks.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -93,7 +97,9 @@ fun LiquidGlassDock(
     val glowAmt = ScoldColors.glowIntensity.coerceIn(0f, 2.0f)
     val isAmoled = ScoldColors.isAmoledMode
     val isLightTone = ScoldColors.glassColorTone == "Light Translucent"
-    val reducedMotion = rememberReducedMotion()
+    val reducedMotion = rememberScoldReducedMotion()
+    val performHaptic = rememberScoldHaptics()
+    val dockHapticsOn = settings.dockHaptics
     val haptics = LocalHapticFeedback.current
 
     val style = settings.dockStyle
@@ -693,23 +699,39 @@ fun LiquidGlassDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = tint,
-                                    modifier = Modifier
-                                        .size(iconSize)
-                                        .graphicsLayer {
+                                val chosenKind = if (selected) tab.selectedIconKind ?: tab.iconKind else tab.iconKind
+                                if (chosenKind != null) {
+                                    ScoldIcon(
+                                        kind = chosenKind,
+                                        tint = tint,
+                                        size = iconSize,
+                                        strokeWidth = 1.9.dp,
+                                        modifier = Modifier.graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
                                         }
-                                )
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = tint,
+                                        modifier = Modifier
+                                            .size(iconSize)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
+                                    )
+                                }
                                 if (settings.dockShowLabels) {
                                     Text(
                                         text = tab.label,
+                                        style = ScoldType.TileLabel.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
                                         color = tint,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1
                                     )
                                 }
@@ -724,31 +746,28 @@ fun LiquidGlassDock(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(percent = 50))
-                                .liquidClickable(pressedScale = 0.90f, haptic = settings.dockHaptics, onClick = onSettingsClick),
+                                .liquidClickable(pressedScale = 0.90f, haptic = dockHapticsOn, onClick = onSettingsClick),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Settings",
+                                ScoldIcon(
+                                    kind = ScoldIconKind.SETTINGS,
                                     tint = if (isLight) ScoldColors.TextSecondary else Color(0xFFB5B9C2),
-                                    modifier = Modifier.size(
-                                        when (settings.dockSize) {
-                                            "Compact" -> 22.dp
-                                            "Large" -> 27.dp
-                                            else -> 24.dp
-                                        }
-                                    )
+                                    size = when (settings.dockSize) {
+                                        "Compact" -> 21.dp
+                                        "Large" -> 25.dp
+                                        else -> 23.dp
+                                    },
+                                    strokeWidth = 1.85.dp
                                 )
                                 if (settings.dockShowLabels) {
                                     Text(
                                         text = "Settings",
+                                        style = ScoldType.TileLabel.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
                                         color = if (isLight) ScoldColors.TextSecondary else Color(0xFFB5B9C2),
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1
                                     )
                                 }
@@ -759,7 +778,7 @@ fun LiquidGlassDock(
             }
         }
 
-        // Detached circular floating Settings gear button (exact Image 3 match)
+        // Detached circular floating Settings gear button (handset-store crisp stroke style)
         if (!isUnified && showGear) {
             val gearShape = CircleShape
             Surface(
@@ -768,6 +787,7 @@ fun LiquidGlassDock(
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .size(baseHeight)
+                    .liquidPress(enabled = !isPreview)
                     .unifiedGlassSurface(
                         shape = gearShape,
                         cornerRadiusForSheen = baseHeight / 2,
@@ -778,20 +798,18 @@ fun LiquidGlassDock(
                         fallbackFillBrush = dockFill,
                         fallbackBorderBrush = if (isMinimal) null else dockBorder
                     )
-                    .liquidClickable(pressedScale = 0.90f, haptic = settings.dockHaptics, onClick = onSettingsClick)
+                    .liquidClickable(pressedScale = 0.90f, haptic = dockHapticsOn, onClick = onSettingsClick)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Settings",
+                    ScoldIcon(
+                        kind = ScoldIconKind.SETTINGS,
                         tint = if (isLight) ScoldColors.TextPrimary else Color(0xFFDCDFE5),
-                        modifier = Modifier.size(
-                            when (settings.dockSize) {
-                                "Compact" -> 22.dp
-                                "Large" -> 27.dp
-                                else -> 25.dp
-                            }
-                        )
+                        size = when (settings.dockSize) {
+                            "Compact" -> 21.dp
+                            "Large" -> 25.dp
+                            else -> 23.dp
+                        },
+                        strokeWidth = 1.9.dp
                     )
                 }
             }

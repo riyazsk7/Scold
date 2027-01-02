@@ -2,7 +2,9 @@ package com.scold.app.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -10,6 +12,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,10 +20,148 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scold.app.R
+
+/** Global preference overrides driven by ScoldSettings.streamingPrefs. */
+val LocalReducedMotionOverride = compositionLocalOf { false }
+val LocalListStaggerEnabled = compositionLocalOf { true }
+val LocalHapticsEnabled = compositionLocalOf { true }
+val LocalStatusBarBlurEnabled = compositionLocalOf { true }
+
+/** Exact spatial constants from handset-store's Hardware UI grid. */
+object ScoldDimens {
+    val KeyRadius = 22.dp
+    val CardRadius = 20.dp
+    val WellRadius = 14.dp
+    val BadgeRadius = 12.dp
+    val SheetRadius = 28.dp
+    val DockHeight = 60.dp
+    val TopBarHeight = 48.dp
+    val ScreenPad = 20.dp
+    val CardGap = 14.dp
+}
+
+/** handset-store variable font families (SIL OFL-1.1). */
+@OptIn(ExperimentalTextApi::class)
+val PlusJakartaFamily = FontFamily(
+    Font(R.font.plus_jakarta_var, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.plus_jakarta_var, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.plus_jakarta_var, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.plus_jakarta_var, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.plus_jakarta_var, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800)))
+)
+
+@OptIn(ExperimentalTextApi::class)
+val SpaceGroteskFamily = FontFamily(
+    Font(R.font.space_grotesk_var, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.space_grotesk_var, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.space_grotesk_var, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.space_grotesk_var, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+
+@OptIn(ExperimentalTextApi::class)
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono_var, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.jetbrains_mono_var, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.jetbrains_mono_var, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.jetbrains_mono_var, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+
+/** handset-store type tokens for crisp hierarchy and tabular numerals. */
+object ScoldType {
+    val HeroTotal = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp
+    )
+    val ScreenTitle = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp
+    )
+    val PageTitle = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 24.sp,
+        lineHeight = 29.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.35).sp
+    )
+    val PostTitle = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp
+    )
+    val CardTitle = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp
+    )
+    val FactValue = TextStyle(
+        fontFamily = SpaceGroteskFamily,
+        fontSize = 15.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum"
+    )
+    val Body = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Normal
+    )
+    val BodySmall = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal
+    )
+    val TileLabel = TextStyle(
+        fontFamily = PlusJakartaFamily,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    val MonoData = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum"
+    )
+    val Telemetry = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontSize = 11.5.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.3.sp,
+        fontFeatureSettings = "tnum"
+    )
+}
+
+val ScoldShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(ScoldDimens.WellRadius),
+    medium = RoundedCornerShape(ScoldDimens.CardRadius),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(ScoldDimens.SheetRadius)
+)
 
 /**
  * Nuvio-inspired adaptive design system supporting:
@@ -183,11 +324,11 @@ object ScoldColors {
     var TextMuted by mutableStateOf(Color(0xFF737985))
         private set
 
-    val Success = Color(0xFF34D399)
-    val Warning = Color(0xFFFBBF24)
-    val Danger = Color(0xFFFF6B81)
-    val Verified = Color(0xFF4DA3FF)
-    val Gold = Color(0xFFFCD34D)
+    val Success = Color(0xFF30D158)
+    val Warning = Color(0xFFFF9F0A)
+    val Danger = Color(0xFFFF453A)
+    val Verified = Color(0xFF64D2FF)
+    val Gold = Color(0xFFFFD60A)
 
     val OnAccent: Color
         get() {
@@ -727,52 +868,61 @@ object ScoldColors {
 
 private fun buildTypography(textPrimary: Color, textSecondary: Color, textMuted: Color) = Typography(
     displaySmall = TextStyle(
-        fontSize = 28.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.7).sp,
-        lineHeight = 32.sp,
+        fontFamily = PlusJakartaFamily,
+        fontSize = 30.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
+        lineHeight = 35.sp,
         color = textPrimary
     ),
     headlineMedium = TextStyle(
-        fontSize = 23.sp,
+        fontFamily = PlusJakartaFamily,
+        fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
-        lineHeight = 28.sp,
+        letterSpacing = (-0.35).sp,
+        lineHeight = 29.sp,
         color = textPrimary
     ),
     titleLarge = TextStyle(
+        fontFamily = PlusJakartaFamily,
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-0.3).sp,
         color = textPrimary
     ),
     titleMedium = TextStyle(
+        fontFamily = PlusJakartaFamily,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         color = textPrimary
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
+        fontFamily = PlusJakartaFamily,
+        fontSize = 14.5.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 20.sp,
         color = textSecondary
     ),
     bodySmall = TextStyle(
-        fontSize = 12.sp,
+        fontFamily = PlusJakartaFamily,
+        fontSize = 12.5.sp,
         fontWeight = FontWeight.Normal,
-        lineHeight = 16.sp,
+        lineHeight = 17.sp,
         color = textMuted
     ),
     labelMedium = TextStyle(
+        fontFamily = PlusJakartaFamily,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.1.sp,
         color = textPrimary
     ),
     labelSmall = TextStyle(
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.5.sp,
+        fontFamily = JetBrainsMonoFamily,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.35.sp,
+        fontFeatureSettings = "tnum",
         color = textSecondary
     )
 )
@@ -798,6 +948,10 @@ fun ScoldTheme(
     detailsAmbientEnabled: Boolean = true,
     detailsPosterBlurEnabled: Boolean = true,
     glassRefractionStrength: Float = 1.0f,
+    reducedMotionOverride: Boolean = false,
+    listStaggerEnabled: Boolean = true,
+    hapticsEnabled: Boolean = true,
+    statusBarBlurEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -894,10 +1048,17 @@ fun ScoldTheme(
         buildTypography(ScoldColors.TextPrimary, ScoldColors.TextSecondary, ScoldColors.TextMuted)
     }
 
-    CompositionLocalProvider(LocalDensity provides customDensity) {
+    CompositionLocalProvider(
+        LocalDensity provides customDensity,
+        LocalReducedMotionOverride provides reducedMotionOverride,
+        LocalListStaggerEnabled provides listStaggerEnabled,
+        LocalHapticsEnabled provides hapticsEnabled,
+        LocalStatusBarBlurEnabled provides statusBarBlurEnabled
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = typography,
+            shapes = ScoldShapes,
             content = content
         )
     }

@@ -134,34 +134,30 @@ fun MyListScreen(
     }
 
     if (showClearDownloadsDialog) {
-        AlertDialog(
+        com.scold.app.ui.components.ScoldGlassDialog(
             onDismissRequest = { showClearDownloadsDialog = false },
-            containerColor = if (ScoldColors.isLightMode) Color(0xF5F7F8FA) else Color(0xEB14161A),
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Clear all downloads?", color = ScoldColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text("Clear all downloads?", style = com.scold.app.ui.theme.ScoldType.PostTitle, color = ScoldColors.TextPrimary) },
             text = {
                 Text(
                     "This will permanently delete all ${state.downloads.size} downloaded item${if (state.downloads.size == 1) "" else "s"} (${formatBytes(state.downloadStorageBytes)}) from your device.",
-                    color = ScoldColors.TextSecondary,
-                    fontSize = 13.5.sp
+                    style = com.scold.app.ui.theme.ScoldType.Body,
+                    color = ScoldColors.TextSecondary
                 )
             },
             confirmButton = {
-                Button(
+                com.scold.app.ui.components.ScoldPillButton(
+                    label = "Clear All",
+                    containerColor = ScoldColors.Danger,
+                    contentColor = Color.White,
                     onClick = {
                         showClearDownloadsDialog = false
                         onClearAllDownloads()
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ScoldColors.Danger,
-                        contentColor = Color.White
-                    )
-                ) { Text("Clear All", fontWeight = FontWeight.Bold) }
+                    }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showClearDownloadsDialog = false }) {
-                    Text("Cancel", color = ScoldColors.TextSecondary)
+                    Text("Cancel", color = ScoldColors.TextSecondary, style = com.scold.app.ui.theme.ScoldType.TileLabel)
                 }
             }
         )
@@ -173,79 +169,44 @@ fun MyListScreen(
             .then(if (embeddedInProfile) Modifier else Modifier.statusBarsPadding())
     ) {
         if (!embeddedInProfile && s.libraryShowHeaderTitle) {
-            Text(
-                "Library",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            com.scold.app.ui.components.ScoldLargeHeader(
+                title = "Library",
+                subtitle = when (selectedTab) {
+                    0 -> "${state.myList.size} saved"
+                    1 -> "${state.continueWatching.size} watched"
+                    else -> "${state.downloads.size} offline · ${formatBytes(state.downloadStorageBytes)}"
+                },
+                includeStatusBarPadding = false
             )
         } else if (!embeddedInProfile) {
             Spacer(Modifier.height(10.dp))
         }
 
-        // Clean 3-section segmented pill bar with optional counts and smooth sliding pill
+        // Handset-store stretchy sliding capsule with geometric ScoldIcons
         val tabLabels = remember(s.libraryShowTabCounts, state.myList.size, state.continueWatching.size, state.downloads.size) {
             if (s.libraryShowTabCounts) {
                 listOf(
                     "Saved (${state.myList.size})",
                     "History (${state.continueWatching.size})",
-                    "Downloads (${state.downloads.size})"
+                    "Offline (${state.downloads.size})"
                 )
             } else {
                 listOf("Saved", "History", "Downloads")
             }
         }
-        val animTabPos by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = selectedTab.toFloat(),
-            animationSpec = com.scold.app.ui.components.LiquidMotion.SpringDockStretch,
-            label = "lib_tab_pos"
+        com.scold.app.ui.components.ScoldSegmentedTabs(
+            labels = tabLabels,
+            icons = listOf(
+                com.scold.app.ui.theme.ScoldIconKind.BOOKMARK,
+                com.scold.app.ui.theme.ScoldIconKind.HISTORY,
+                com.scold.app.ui.theme.ScoldIconKind.DOWNLOAD
+            ),
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+            heightDp = 46.dp,
+            modifier = Modifier.padding(horizontal = com.scold.app.ui.theme.ScoldDimens.ScreenPad)
         )
-        LiquidGlassPanel(
-            shape = CircleShape,
-            cornerRadiusForSheen = 28.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .padding(4.dp)
-            ) {
-                val slotW = maxWidth / tabLabels.size
-                Box(
-                    modifier = Modifier
-                        .offset(x = slotW * animTabPos)
-                        .width(slotW)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(ScoldColors.TextPrimary, CircleShape)
-                )
-                Row(modifier = Modifier.fillMaxSize()) {
-                    tabLabels.forEachIndexed { idx, label ->
-                        val selected = idx == selectedTab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .liquidClickable(pressedScale = 0.95f, haptic = true) { selectedTab = idx },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = if (s.libraryShowTabCounts) 11.5.sp else 12.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) ScoldColors.Background else ScoldColors.TextSecondary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        Spacer(Modifier.height(6.dp))
 
         // Sliding Remove action bar emerging straight from bottom of the 3-section pill (Saved multi-select ONLY!)
         androidx.compose.animation.AnimatedVisibility(

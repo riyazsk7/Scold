@@ -177,7 +177,8 @@ class MainActivity : AppCompatActivity() {
                         s.dockBottomOffset != value.dockBottomOffset ||
                         s.dockHorizontalMargin != value.dockHorizontalMargin ||
                         s.dockBorderWidth != value.dockBorderWidth ||
-                        s.toastPillStyle != value.toastPillStyle
+                        s.toastPillStyle != value.toastPillStyle ||
+                        s.streamingPrefs != value.streamingPrefs
                     ) {
                         value = s
                     }
@@ -203,7 +204,11 @@ class MainActivity : AppCompatActivity() {
                 backgroundStyle = themeConfig.backgroundStyle,
                 fontScaleMultiplier = themeConfig.fontScale,
                 uiDensity = themeConfig.uiDensity,
-                glassRefractionStrength = themeConfig.glassRefractionStrength
+                glassRefractionStrength = themeConfig.glassRefractionStrength,
+                reducedMotionOverride = themeConfig.streamingPrefs.reducedMotion,
+                listStaggerEnabled = themeConfig.streamingPrefs.listStaggerAnimations,
+                hapticsEnabled = themeConfig.streamingPrefs.hapticFeedbackEnabled,
+                statusBarBlurEnabled = themeConfig.streamingPrefs.showStatusBarProgressiveBlur
             ) {
                 val isLight = ScoldColors.isLightMode
                 LaunchedEffect(isLight) {
@@ -658,15 +663,16 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                             .statusBarsPadding()
                             .padding(start = 14.dp, top = 8.dp)
                     ) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                        com.scold.app.ui.components.ScoldCircleButton(
                             onClick = { subOverlay = SubOverlay.None },
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                            tint = ScoldColors.TextPrimary,
-                            containerColor = ScoldColors.GlassFillElevated
-                        )
+                            sizeDp = 40.dp
+                        ) {
+                            com.scold.app.ui.theme.ScoldIcon(
+                                kind = com.scold.app.ui.theme.ScoldIconKind.BACK,
+                                tint = ScoldColors.TextPrimary,
+                                size = 19.dp
+                            )
+                        }
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         ExtensionsScreen(
@@ -720,17 +726,18 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 14.dp, top = 8.dp)
+                            .padding(start = 16.dp, top = 10.dp)
                     ) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                        com.scold.app.ui.components.ScoldCircleButton(
                             onClick = { subOverlay = SubOverlay.None },
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                            tint = ScoldColors.TextPrimary,
-                            containerColor = ScoldColors.GlassFillElevated
-                        )
+                            sizeDp = 40.dp
+                        ) {
+                            com.scold.app.ui.theme.ScoldIcon(
+                                kind = com.scold.app.ui.theme.ScoldIconKind.BACK,
+                                tint = ScoldColors.TextPrimary,
+                                size = 19.dp
+                            )
+                        }
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         ProfileHubScreen(
@@ -837,9 +844,25 @@ private fun ScoldRootApp(viewModel: ScoldViewModel, isInPipMode: Boolean = false
             )
         }
 
-        // Ultra-Realistic iOS 27 Sliding Liquid Glass Dock (Home, Search, Library + optional Settings gear)
+        // Progressive frosted top status-bar blur (handset-store style, reads Tier 1 rootHazeState acyclically)
+        if (showDockChrome) {
+            com.scold.app.ui.components.ProgressiveStatusBarBlur(
+                hazeState = rootHazeState,
+                modifier = Modifier.align(Alignment.TopCenter),
+                extraHeight = 20.dp
+            )
+        }
+
+        // Ultra-Realistic handset-store + Liquid Glass Sliding Dock (Home, Search, Library + optional Settings gear)
         val dockItems = remember {
-            ScoldTab.entries.map { DockItemSpec(it.name, it.label, it.icon, it.selectedIcon) }
+            ScoldTab.entries.map { tab ->
+                val (ic, selIc) = when (tab) {
+                    ScoldTab.Home -> com.scold.app.ui.theme.ScoldIconKind.HOME to com.scold.app.ui.theme.ScoldIconKind.HOME_FILLED
+                    ScoldTab.Search -> com.scold.app.ui.theme.ScoldIconKind.SEARCH to com.scold.app.ui.theme.ScoldIconKind.SEARCH
+                    ScoldTab.Library -> com.scold.app.ui.theme.ScoldIconKind.LIBRARY to com.scold.app.ui.theme.ScoldIconKind.LIBRARY_FILLED
+                }
+                DockItemSpec(tab.name, tab.label, tab.icon, tab.selectedIcon, iconKind = ic, selectedIconKind = selIc)
+            }
         }
         AnimatedVisibility(
             visible = showDockChrome,
